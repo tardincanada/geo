@@ -46,6 +46,8 @@ namespace Planeta
         public float[] SurfaceT = new float[W * H];    // °C na superfície (com altitude)
         public float[] Albedo = new float[W * H];
         public float[] Frozen = new float[W * H];      // 0..1 neve / gelo marinho / gelo continental
+        public float[] SnowLand = new float[W * H];    // cobertura de neve se o pixel for terra (para o desenho)
+        public float[] IceSea = new float[W * H];      // gelo marinho se o pixel for mar (para o desenho)
         public float[] AnnualMean = new float[W * H];  // média do último ano completo (superfície)
         public float[] RowInsolation = new float[H];   // média diária W/m² por latitude
         public double Day;                             // dias desde 1 de janeiro do ano 0
@@ -230,7 +232,13 @@ namespace Planeta
 
         public void UpdateDiagnostics()
         {
-            for (int i = 0; i < T.Length; i++) SurfaceT[i] = T[i] - _lapse[i];
+            for (int i = 0; i < T.Length; i++)
+            {
+                float ts = T[i] - _lapse[i];
+                SurfaceT[i] = ts;
+                SnowLand[i] = _sheet[i] ? 1f : Clamp01(-ts / 10f);
+                IceSea[i] = Clamp01((-1.8f - ts) / 4f);
+            }
         }
 
         /// <summary>Média global ponderada por área (°C, superfície).</summary>

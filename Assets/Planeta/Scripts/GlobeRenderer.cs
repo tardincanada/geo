@@ -8,7 +8,7 @@ namespace Planeta
     /// <summary>Malha do globo com relevo exagerado, textura do relevo e textura da simulação.</summary>
     public class GlobeRenderer : MonoBehaviour
     {
-        public float ReliefExaggeration = 40f;
+        public float ReliefExaggeration = 30f;
         public const float EarthRadiusM = 6371000f;
 
         Material _mat;
@@ -28,7 +28,7 @@ namespace Planeta
             mr.sharedMaterial = _mat;
 
             _mf.sharedMesh = BuildMesh(data);
-            _baseTex = BuildBaseTexture(data);
+            _baseTex = LoadHighResTexture() ?? BuildBaseTexture(data);
             _mat.SetTexture("_BaseTex", _baseTex);
 
             _simTex = new Texture2D(ClimateModel.W, ClimateModel.H, TextureFormat.RGBAFloat, false, true);
@@ -43,17 +43,18 @@ namespace Planeta
 
         Mesh BuildMesh(PlanetData d)
         {
-            int nLon = 360, nLat = 180;
+            const float step = 0.5f;
+            int nLon = 720, nLat = 360;
             var verts = new Vector3[(nLon + 1) * (nLat + 1)];
             var uvs = new Vector2[verts.Length];
             int k = 0;
             for (int j = 0; j <= nLat; j++)
             {
-                float lat = -90f + j;              // de sul para norte
+                float lat = -90f + j * step;       // de sul para norte
                 for (int i = 0; i <= nLon; i++, k++)
                 {
-                    float lon = -180f + i;
-                    float h = SurfaceAtVertex(d, lat, lon);
+                    float lon = -180f + i * step;
+                    float h = SurfaceBilinear(d, lat, lon);
                     float r = 1f + ReliefExaggeration * h / EarthRadiusM;
                     verts[k] = LatLonToLocal(lat, lon) * r;
                     uvs[k] = new Vector2(i / (float)nLon, j / (float)nLat);
@@ -78,16 +79,47 @@ namespace Planeta
             return m;
         }
 
-        /// <summary>Altura média das 4 células de 1° em volta do vértice.</summary>
-        static float SurfaceAtVertex(PlanetData d, float lat, float lon)
+        /// <summary>Altura da superfície interpolada entre os centros das células de 1°.</summary>
+        static float SurfaceBilinear(PlanetData d, float lat, float lon)
         {
-            int rowN = Mathf.FloorToInt(90f - lat - 0.5f);   // célula ao norte do vértice
-            int colW = Mathf.FloorToInt(lon + 180f - 0.5f);  // célula a oeste
-            float s = 0f;
-            for (int dr = 0; dr < 2; dr++)
-            for (int dc = 0; dc < 2; dc++)
-                s += d.Surface(d.Index(rowN + dr, colW + dc));
-            return s * 0.25f;
+            float fr = 89.5f - lat, fc = lon + 179.5f;
+            int r0 = Mathf.FloorToInt(fr), c0 = Mathf.FloorToInt(fc);
+            float tr = fr - r0, tc = fc - c0;
+            float a = d.Surface(d.Index(r0, c0)), b = d.Surface(d.Index(r0, c0 + 1));
+            float c = d.Surface(d.Index(r0 + 1, c0)), e = d.Surface(d.Index(r0 + 1, c0 + 1));
+            return Mathf.Lerp(Mathf.Lerp(a, b, tc), Mathf.Lerp(c, e, tc), tr);
+        }
+
+        /// <summary>
+        /// Textura de 5400x2700 (cerca de 7 km por pixel): cores de relevo e batimetria (ETOPO1)
+        /// e, no canal alfa, a máscara terra/mar de alta resolução (GSHHS).
+        /// </summary>
+        static Texture2D LoadHighResTexture()
+        {
+            var colorAsset = Resources.Load<TextAsset>("earth_color");
+            var maskAsset = Resources.Load<TextAsset>("earth_mask");
+            if (colorAsset == null || maskAsset == null) return null;
+
+            var color = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+            var mask = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+            if (!color.LoadImage(colorAsset.bytes) || !mask.LoadImage(maskAsset.bytes)) return null;
+            if (color.width != mask.width || color.height != mask.height) return null;
+
+            int w = color.width, h = color.height;
+            var cp = color.GetPixels32();
+            var mp = mask.GetPixels32();
+            for (int i = 0; i < cp.Length; i++) cp[i].a = mp[i].r;   // 255 = terra
+            Destroy(mask);
+            Destroy(color);
+
+            var tex = new Texture2D(w, h, TextureFormat.RGBA32, true);
+            tex.SetPixels32(cp);
+            tex.wrapModeU = TextureWrapMode.Repeat;
+            tex.wrapModeV = TextureWrapMode.Clamp;
+            tex.filterMode = FilterMode.Trilinear;
+            tex.anisoLevel = 8;
+            tex.Apply(true, true);
+            return tex;
         }
 
         /// <summary>Latitude/longitude (graus) para um ponto na esfera unitária (Y = polo norte).</summary>
@@ -131,6 +163,7 @@ namespace Planeta
                     float slope = ((eW - eE) + (eN - eS)) / 4000f;
                     c *= Mathf.Clamp(1f + slope, 0.7f, 1.3f);
                 }
+                c.a = bed >= 0f || d.Ice[i] > 100f ? 1f : 0f;
                 // a textura vai de sul (v=0) para norte (v=1)
                 px[(h - 1 - row) * w + col] = c;
             }
@@ -167,8 +200,8 @@ namespace Planeta
                         case DataLayer.Albedo: v = m.Albedo[i]; break;
                         default: v = 0f; break;
                     }
-                    // neve sazonal só sobre terra e gelo marinho; gelo continental já está no relevo
-                    _simPixels[dst + c] = new Color(v, m.Frozen[i], ins / 500f, 1f);
+                    // g = neve sobre terra, a = gelo sobre o mar; o shader escolhe pela máscara de alta resolução
+                    _simPixels[dst + c] = new Color(v, m.SnowLand[i], ins / 500f, m.IceSea[i]);
                 }
             }
             _simTex.SetPixels(_simPixels);

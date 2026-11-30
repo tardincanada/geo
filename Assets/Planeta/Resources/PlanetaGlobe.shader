@@ -96,10 +96,11 @@ Shader "Planeta/Globe"
                 float3 v = normalize(i.viewObj);
                 float3 sunDir = normalize(_SunDir.xyz);
 
-                float3 baseCol = tex2D(_BaseTex, i.uv).rgb;
-                float4 sim = tex2D(_SimTex, i.uv); // r = valor da camada (0..1), g = neve/gelo, b = insolação diária (0..1)
+                float4 baseS = tex2D(_BaseTex, i.uv);   // rgb = relevo, a = terra (1) ou mar (0)
+                float4 sim = tex2D(_SimTex, i.uv);     // r = camada (0..1), g = neve na terra, b = insolação diária, a = gelo no mar
+                float frozen = lerp(sim.a, sim.g, baseS.a);
 
-                float3 col = lerp(baseCol, float3(0.93, 0.95, 0.98), saturate(sim.g) * 0.9);
+                float3 col = lerp(baseS.rgb, float3(0.93, 0.95, 0.98), saturate(frozen) * 0.9);
 
                 int layer = (int)round(_Layer);
                 if (layer == 1 || layer == 2) col = lerp(col, rampTemperature(sim.r), 0.85);

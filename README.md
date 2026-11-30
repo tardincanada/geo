@@ -6,7 +6,7 @@ Plano completo do projeto (arquitetura e marcos M1 a M6): https://claude.ai/arti
 
 ## O que já funciona (marco M1)
 
-- Relevo e batimetria reais da Terra em grade de 1°, com o relevo exagerado 40 vezes no globo.
+- Textura da Terra com cerca de 7 km por pixel (relevo e fundo do mar do ETOPO1) e costas nítidas; relevo da malha exagerado 30 vezes.
 - Órbita com inclinação do eixo, excentricidade e periélio: as estações do ano saem da geometria, não de tabela.
 - Balanço de energia em cada célula de 2°: insolação, albedo, radiação de onda longa, efeito estufa do CO2 e transporte de calor entre latitudes e entre terra e mar.
 - Oceano com mais inércia térmica que os continentes, neve sazonal, gelo marinho e calotas, que aumentam o albedo.
@@ -67,3 +67,5 @@ Ao abrir, o modelo roda 6 anos simulados em segundo plano para equilibrar o clim
 ## Dados
 
 Relevo, batimetria e espessura de gelo vêm do modelo LITHO1.0 (Pasyanos, Masters, Laske e Ma, 2014, *Journal of Geophysical Research*), distribuído no pacote Python `litho1pt0`, reamostrado para 1°.
+
+A textura do globo (`earth_color.bytes`, cores de relevo e batimetria do ETOPO1, NOAA) e a máscara terra/mar (`earth_mask.bytes`, GSHHS) vêm do pacote Python `basemap-data`. São carregadas em tempo de execução para escapar do limite de 2048 px do importador de texturas do Unity.
