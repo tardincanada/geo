@@ -70,3 +70,26 @@ Ao abrir, o modelo roda 6 anos simulados em segundo plano para equilibrar o clim
 Relevo, batimetria e espessura de gelo vêm do modelo LITHO1.0 (Pasyanos, Masters, Laske e Ma, 2014, *Journal of Geophysical Research*), distribuído no pacote Python `litho1pt0`, reamostrado para 1°.
 
 A textura do globo (`earth_color.bytes`, cores de relevo e batimetria do ETOPO1, NOAA) e a máscara terra/mar (`earth_mask.bytes`, GSHHS) vêm do pacote Python `basemap-data`. São carregadas em tempo de execução para escapar do limite de 2048 px do importador de texturas do Unity.
+
+## Dados NOAA
+
+Dados reais usados para forçar e calibrar o oceano (marco M3). Todos são refeitos com `python Tools/fetch_noaa.py` (precisa de `numpy` e `netCDF4`; o ETOPO precisa também de `tifffile` e `imagecodecs`). Os downloads ficam em `Tools/noaa_cache/`, fora do git.
+
+**Formato** de cada `Assets/Planeta/Resources/noaa_<nome>.bytes`: 4 bytes ASCII `NOAA`, depois `int32` little-endian W, H, N (camadas) e N×W×H valores little-endian (`float32`; `int16` no ETOPO). A camada k ocupa os valores de k·W·H a (k+1)·W·H. Grade de 1°: centros de célula, linha 0 = 89,5° N, coluna 0 = 179,5° W (igual a `earth_1deg.bytes`). Valor ausente ou terra = NaN.
+
+| Arquivo | Fonte | Camadas (ordem) | Unidade |
+| --- | --- | --- | --- |
+| `noaa_taux`, `noaa_tauy` | NCEP/NCAR Reanálise 1, médias mensais 1991-2020 (`uflx`, `vflx`), PSL | 12 meses (jan a dez) | N/m², tensão do vento **sobre o oceano**, leste/norte positivos |
+| `noaa_precip` | NCEP/NCAR R1 `prate` | 12 meses | m/s de água |
+| `noaa_evap` | NCEP/NCAR R1 `lhtfl` ÷ 2,5×10⁶ J/kg ÷ 1000 kg/m³ | 12 meses | m/s de água (positivo = evaporação) |
+| `noaa_sst` | NOAA OISST v2.1, climatologia mensal 1991-2020, média de blocos 4×4 de 0,25° | 12 meses | °C |
+| `noaa_woa_temp`, `noaa_woa_salt` | World Ocean Atlas 2023, 1°, normal climática 1991-2020 (`decav91C0`), campo analisado | 96 = 12 meses × 8 profundidades; camada = mês·8 + nível; níveis 0, 50, 100, 200, 500, 1000, 2000, 3000 m | °C / salinidade prática (PSS-78) |
+| `noaa_etopo` | ETOPO 2022, 60″, média para 1/4° (1440×720; linha 0 = 89,875° N, coluna 0 = 179,875° W) | 2: superfície (topo do gelo), embasamento rochoso | m (int16) |
+| `Tools/data/oni.csv` | Índice ONI, CPC/NCEP | uma linha por mês (mês central da média de 3 meses) | °C |
+
+**Convenções e cuidados**
+
+- No NCEP, `uflx`/`vflx` são fluxo de momento positivo para cima (a atmosfera ganha momento). A tensão sobre o oceano é o negativo: `tau = -flx`. O script confere: alísios do Pacífico Norte saem com τx ≈ −0,06 N/m² e os ventos de oeste a 50° S com ≈ +0,17 N/m².
+- Os campos do NCEP (vento, chuva e evaporação) foram interpolados bilinearmente da grade gaussiana T62 e **existem também sobre terra**, para não deixar buracos onde a costa do modelo difere da do NCEP. O modelo aplica a própria máscara de mar.
+- Os arquivos mensais do WOA23 só vão até 1500 m; 2000 e 3000 m vêm do arquivo da estação que contém o mês (jan-mar, abr-jun, jul-set, out-dez).
+- No OISST, a célula de 1° vira NaN quando menos da metade das 16 células de 0,25° é mar.
