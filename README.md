@@ -20,7 +20,8 @@ Ainda não há vento, umidade, chuva nem correntes oceânicas: entram no M2 e no
 1. Instale o **Unity Hub** e o **Unity 6.3 LTS (6000.3.29f1)**. Evite a 6000.0.40f1: ela tem alerta de segurança (CVE-2025-59489).
 2. Baixe este repositório (Code > Download ZIP, ou `git clone`).
 3. No Unity Hub: **Add > Add project from disk** e escolha a pasta do repositório. O projeto está marcado para a 6000.3.29f1.
-4. Com o projeto aberto, crie uma cena vazia (**File > New Scene > Basic**), salve como `Assets/Main.unity` e aperte **Play**. O globo aparece sozinho; dá para testar no monitor antes de ir para o VR.
+4. Para não perder o estado ao atualizar o código, em **Edit > Preferences > General > Script Changes While Playing** escolha **Recompile After Finished Playing**.
+5. Com o projeto aberto, crie uma cena vazia (**File > New Scene > Basic**), salve como `Assets/Main.unity` e aperte **Play**. O globo aparece sozinho; dá para testar no monitor antes de ir para o VR.
 
 ## Como ligar o VR (uma vez só)
 

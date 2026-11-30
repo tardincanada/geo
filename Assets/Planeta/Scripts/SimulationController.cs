@@ -214,6 +214,15 @@ namespace Planeta
 
         void Update()
         {
+            // Se os scripts forem recompilados com o Play ligado (ex.: depois de um git pull),
+            // o Unity recarrega o código e o estado da simulação se perde. Paramos em vez de gerar erros.
+            if (_model == null || _globe == null || _globeT == null)
+            {
+                Debug.LogWarning("Planeta: os scripts foram recarregados durante o Play. Pare o Play e aperte de novo.");
+                enabled = false;
+                return;
+            }
+
             _vr = AppInput.XRActive;
             if (_vr) _input.UpdateXR();
 
