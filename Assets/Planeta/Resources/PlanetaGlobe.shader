@@ -1,0 +1,131 @@
+// Globo: cor do relevo + neve/gelo + camada de dados + iluminação do Sol + borda de atmosfera.
+// Pipeline embutido (Built-in), compatível com VR Single Pass Instanced.
+Shader "Planeta/Globe"
+{
+    Properties
+    {
+        _BaseTex ("Relevo", 2D) = "white" {}
+        _SimTex ("Simulação", 2D) = "black" {}
+        _Layer ("Camada", Float) = 0
+        _ShadeMode ("Iluminação (0 instantânea, 1 média diária, 2 total)", Float) = 0
+        _SunDir ("Direção do Sol (espaço do objeto)", Vector) = (1,0,0,0)
+    }
+    SubShader
+    {
+        Tags { "RenderType"="Opaque" "Queue"="Geometry" }
+        Pass
+        {
+            CGPROGRAM
+            #pragma vertex vert
+            #pragma fragment frag
+            #pragma multi_compile_instancing
+            #include "UnityCG.cginc"
+
+            sampler2D _BaseTex;
+            sampler2D _SimTex;
+            float _Layer;
+            float _ShadeMode;
+            float4 _SunDir;
+
+            struct appdata
+            {
+                float4 vertex : POSITION;
+                float3 normal : NORMAL;
+                float2 uv : TEXCOORD0;
+                UNITY_VERTEX_INPUT_INSTANCE_ID
+            };
+
+            struct v2f
+            {
+                float4 pos : SV_POSITION;
+                float2 uv : TEXCOORD0;
+                float3 nObj : TEXCOORD1;
+                float3 viewObj : TEXCOORD2;
+                UNITY_VERTEX_OUTPUT_STEREO
+            };
+
+            v2f vert (appdata v)
+            {
+                v2f o;
+                UNITY_SETUP_INSTANCE_ID(v);
+                UNITY_INITIALIZE_OUTPUT(v2f, o);
+                UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);
+                o.pos = UnityObjectToClipPos(v.vertex);
+                o.uv = v.uv;
+                o.nObj = v.normal;
+                o.viewObj = ObjSpaceViewDir(v.vertex);
+                return o;
+            }
+
+            // Paletas: t em 0..1
+            float3 rampTemperature(float t)
+            {
+                // roxo -> azul -> ciano -> branco (0 °C no meio) -> amarelo -> laranja -> vermelho
+                float3 c0 = float3(0.35, 0.10, 0.55);
+                float3 c1 = float3(0.10, 0.30, 0.85);
+                float3 c2 = float3(0.45, 0.80, 0.95);
+                float3 c3 = float3(0.97, 0.97, 0.97);
+                float3 c4 = float3(1.00, 0.85, 0.35);
+                float3 c5 = float3(0.95, 0.45, 0.15);
+                float3 c6 = float3(0.70, 0.08, 0.10);
+                float s = saturate(t) * 6.0;
+                if (s < 1) return lerp(c0, c1, s);
+                if (s < 2) return lerp(c1, c2, s - 1);
+                if (s < 3) return lerp(c2, c3, s - 2);
+                if (s < 4) return lerp(c3, c4, s - 3);
+                if (s < 5) return lerp(c4, c5, s - 4);
+                return lerp(c5, c6, s - 5);
+            }
+
+            float3 rampSun(float t)
+            {
+                float3 c0 = float3(0.05, 0.03, 0.15);
+                float3 c1 = float3(0.65, 0.15, 0.30);
+                float3 c2 = float3(1.00, 0.55, 0.10);
+                float3 c3 = float3(1.00, 0.95, 0.60);
+                float s = saturate(t) * 3.0;
+                if (s < 1) return lerp(c0, c1, s);
+                if (s < 2) return lerp(c1, c2, s - 1);
+                return lerp(c2, c3, s - 2);
+            }
+
+            fixed4 frag (v2f i) : SV_Target
+            {
+                UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
+                float3 n = normalize(i.nObj);
+                float3 v = normalize(i.viewObj);
+                float3 sunDir = normalize(_SunDir.xyz);
+
+                float3 baseCol = tex2D(_BaseTex, i.uv).rgb;
+                float4 sim = tex2D(_SimTex, i.uv); // r = valor da camada (0..1), g = neve/gelo, b = insolação diária (0..1)
+
+                float3 col = lerp(baseCol, float3(0.93, 0.95, 0.98), saturate(sim.g) * 0.9);
+
+                int layer = (int)round(_Layer);
+                if (layer == 1 || layer == 2) col = lerp(col, rampTemperature(sim.r), 0.85);
+                else if (layer == 3) col = lerp(col, rampSun(sim.r), 0.9);
+                else if (layer == 4) col = lerp(col, sim.rrr, 0.9);
+
+                float shade = 1.0;
+                float daylight = 1.0;
+                if (_ShadeMode < 0.5)
+                {
+                    float l = dot(n, sunDir);
+                    daylight = smoothstep(-0.08, 0.15, l);
+                    shade = 0.12 + 0.88 * (0.35 * daylight + 0.65 * saturate(l));
+                }
+                else if (_ShadeMode < 1.5)
+                {
+                    daylight = saturate(sim.b * 1.4);
+                    shade = 0.2 + 0.8 * daylight;
+                }
+
+                float rim = pow(1.0 - saturate(dot(n, v)), 3.0);
+                float3 atmosphere = float3(0.35, 0.6, 1.0) * rim * (0.25 + 0.75 * daylight) * 0.8;
+
+                return fixed4(col * shade + atmosphere, 1);
+            }
+            ENDCG
+        }
+    }
+}
