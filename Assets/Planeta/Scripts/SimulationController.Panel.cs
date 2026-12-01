@@ -183,11 +183,11 @@ namespace Planeta
         class History
         {
             public readonly List<float> Day = new List<float>(), T = new List<float>(), IceN = new List<float>(),
-                IceS = new List<float>(), VMax = new List<float>();
+                IceS = new List<float>(), VMax = new List<float>(), Amoc = new List<float>();
             public float Interval = 2f;   // dias simulados entre amostras
             public float NextDay = float.NegativeInfinity;
 
-            public void Clear() { Day.Clear(); T.Clear(); IceN.Clear(); IceS.Clear(); VMax.Clear(); Interval = 2f; NextDay = float.NegativeInfinity; }
+            public void Clear() { Day.Clear(); T.Clear(); IceN.Clear(); IceS.Clear(); VMax.Clear(); Amoc.Clear(); Interval = 2f; NextDay = float.NegativeInfinity; }
 
             public void Add(Snapshot s)
             {
@@ -197,11 +197,11 @@ namespace Planeta
                 float vmax = 0f;
                 var X = s.OceanVX; var Y = s.OceanVY; var Z = s.OceanVZ;
                 for (int i = 0; i < X.Length; i++) { float q = X[i] * X[i] + Y[i] * Y[i] + Z[i] * Z[i]; if (q > vmax) vmax = q; }
-                Day.Add(day); T.Add(s.GlobalMeanT); IceN.Add(s.FrozenN * 100f); IceS.Add(s.FrozenS * 100f); VMax.Add(Mathf.Sqrt(vmax));
+                Day.Add(day); T.Add(s.GlobalMeanT); IceN.Add(s.FrozenN * 100f); IceS.Add(s.FrozenS * 100f); VMax.Add(Mathf.Sqrt(vmax)); Amoc.Add(s.AmocSv);
                 if (Day.Count > 3000)
                 {
                     // guarda a história toda com metade da resolução
-                    Halve(Day); Halve(T); Halve(IceN); Halve(IceS); Halve(VMax);
+                    Halve(Day); Halve(T); Halve(IceN); Halve(IceS); Halve(VMax); Halve(Amoc);
                     Interval *= 2f;
                 }
             }
@@ -269,6 +269,8 @@ namespace Planeta
         static readonly Color[] RampCurrent = { new Color(0.02f, 0.05f, 0.15f), new Color(0.05f, 0.35f, 0.60f), new Color(0.30f, 0.85f, 0.95f), Color.white };
         static readonly Color[] RampThermo = { new Color(0.10f, 0.25f, 0.75f), new Color(0.92f, 0.92f, 0.92f), new Color(0.80f, 0.15f, 0.20f) };
         static readonly Color[] RampGray = { Color.black, Color.white };
+        static readonly Color[] RampSalt = { new Color(0.10f, 0.45f, 0.40f), new Color(0.92f, 0.92f, 0.88f), new Color(0.90f, 0.45f, 0.10f) };
+        static readonly Color[] RampDensity = { new Color(0.95f, 0.90f, 0.55f), new Color(0.30f, 0.65f, 0.75f), new Color(0.08f, 0.12f, 0.45f), new Color(1f, 0.3f, 0.8f) };
 
         void Legend(out Color[] stops, out string lo, out string hi, out string text)
         {
@@ -293,6 +295,12 @@ namespace Planeta
                 case DataLayer.Thermocline:
                     stops = RampThermo; lo = "150 m mais rasa"; hi = "150 m mais funda";
                     text = "Profundidade da água quente. Rasa: água fria\nsobe. Funda: água quente se acumula."; break;
+                case DataLayer.Salinity:
+                    stops = RampSalt; lo = "32 g/kg (mais doce)"; hi = "38 g/kg (mais salgado)";
+                    text = "Sal na água de cima. A evaporação concentra,\na chuva dilui, as correntes misturam."; break;
+                case DataLayer.Density:
+                    stops = RampDensity; lo = "leve"; hi = "densa · rosa = afundando";
+                    text = "Água fria e salgada é densa e afunda (rosa):\né o motor da circulação profunda (AMOC)."; break;
                 default:
                     text = "Relevo, mares, neve e gelo."; break;
             }
@@ -303,8 +311,8 @@ namespace Planeta
             float y = a.y;
             for (int i = 0; i < LayerCount; i++)
             {
-                if (ui.Button(new Rect(a.x, y, a.width, 8f), LayerNames[i], (int)_layer == i, 3.5f)) _layer = (DataLayer)i;
-                y += 9f;
+                if (ui.Button(new Rect(a.x, y, a.width, 7f), LayerNames[i], (int)_layer == i, 3.3f)) _layer = (DataLayer)i;
+                y += 7.8f;
             }
             y += 2f;
             Legend(out var stops, out var lo, out var hi, out var text);
@@ -409,12 +417,13 @@ namespace Planeta
                 h.IceN.Count > 0 ? $"N {F(h.IceN[h.IceN.Count - 1], "0")}%  S {F(h.IceS[h.IceS.Count - 1], "0")}%" : "", "%", "0",
                 (h.IceN, new Color(0.45f, 0.75f, 1f)), (h.IceS, new Color(0.95f, 0.95f, 0.95f)));
             y += ch + 3f;
-            Chart(ui, new Rect(a.x, y, a.width, ch), "Corrente oceânica mais rápida", last(h.VMax, "0.00", " m/s"), " m/s", "0.00",
-                (h.VMax, new Color(0.35f, 0.9f, 0.95f)));
+            Chart(ui, new Rect(a.x, y, a.width, ch), "AMOC a 26° N (Terra real: ~17 Sv)", last(h.Amoc, "0.0", " Sv"), " Sv", "0.0",
+                (h.Amoc, new Color(0.35f, 0.9f, 0.95f)));
             y += ch + 3f;
             float years = h.Day.Count > 1 ? (h.Day[h.Day.Count - 1] - h.Day[0]) / (float)ClimateModel.DaysPerYear : 0f;
             ui.Text(new Rect(a.x, y, a.width, 10f),
-                $"Gráficos desde que você abriu: {F(years, "0.0")} {(years < 2f ? "ano simulado" : "anos simulados")}.\nEm breve: força da AMOC e índice do El Niño.", 2.9f, UiPanel.TextDim, TextAnchor.UpperLeft);
+                $"Gráficos desde que você abriu: {F(years, "0.0")} {(years < 2f ? "ano simulado" : "anos simulados")}.\n" +
+                (Ready ? $"Água afundando: norte {F(_snap.SinkNorthSv, "0.0")} Sv, sul {F(_snap.SinkSouthSv, "0.0")} Sv. Em breve: El Niño." : ""), 2.9f, UiPanel.TextDim, TextAnchor.UpperLeft);
         }
 
         void Chart(UiPanel ui, Rect r, string title, string value, string unit, string fmt, params (List<float> data, Color color)[] series)
@@ -493,6 +502,8 @@ namespace Planeta
                 float sp = Mathf.Sqrt(u * u + v * v);
                 rows.Add(("Corrente", sp < 0.005f ? "quase parada" : $"{F(sp, "0.00")} m/s para {Compass(u, v)}"));
                 float hh = s.OceanH[_runner.Ocean.Grid.LocateLatLon(lat, lon, out _, out _)];
+ int io = _runner.Ocean.Grid.LocateLatLon(lat, lon, out _, out _);
+                rows.Add(("Salinidade e densidade", $"{F(s.OceanS[io], "0.00")} g/kg · {F(1000f + s.OceanSigma[io], "0.00")} kg/m³" + (s.OceanSink[io] > 0f ? " · afundando" : "")));
                 rows.Add(("Termoclina", Mathf.Abs(hh) < 5f ? "no normal" : $"{F(Mathf.Abs(hh), "0")} m mais {(hh > 0 ? "funda" : "rasa")} que o normal"));
             }
             foreach (var (label, value) in rows)

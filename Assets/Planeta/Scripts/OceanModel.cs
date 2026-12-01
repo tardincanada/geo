@@ -18,7 +18,7 @@ namespace Planeta
     /// Esquema: avançado-atrasado (h primeiro, depois velocidades com o h novo),
     /// Coriolis Crank-Nicolson (neutro).
     /// </summary>
-    public class OceanModel
+    public partial class OceanModel
     {
         public const float StepSeconds = 3600f;
 
@@ -59,6 +59,7 @@ namespace Planeta
         {
             Grid = grid; Cells = grid.CellCount; Verts = grid.VertexCount;
             Hd = new float[Cells]; _hN = new float[Cells]; Ocean = new bool[Cells];
+            S = new float[Cells]; _sN = new float[Cells]; Sigma = new float[Cells]; Sink = new float[Cells];
             VelX = new float[Verts]; VelY = new float[Verts]; VelZ = new float[Verts]; Wet = new bool[Verts];
             _vxN = new float[Verts]; _vyN = new float[Verts]; _vzN = new float[Verts];
             _f = new float[Verts]; _lapW = new float[4 * Verts];
@@ -90,6 +91,7 @@ namespace Planeta
             }
             for (int c = 0; c < Cells; c++) Ocean[c] = terrain.IsOcean(c);
             ComputeWet();
+            ResetSalt();
             Array.Clear(Hd, 0, Hd.Length);
             Array.Clear(VelX, 0, Verts); Array.Clear(VelY, 0, Verts); Array.Clear(VelZ, 0, Verts);
         }
@@ -187,6 +189,7 @@ namespace Planeta
                 if (!wet) { VelX[v] = VelY[v] = VelZ[v] = 0f; }
                 return buf;
             }, _ => { });
+            FindStraits();
         }
 
         // ---------- Estado salvo ----------
@@ -199,24 +202,28 @@ namespace Planeta
         {
             uint h = 2166136261u;
             void Add(byte x) { h ^= x; h *= 16777619u; }
-            Add((byte)Grid.N); Add(3);   // 3 = versão do formato do oceano
+            Add((byte)Grid.N); Add(4);   // 4 = versão do formato do oceano (com sal)
             for (int i = 0; i < Wet.Length; i++) Add(Wet[i] ? (byte)1 : (byte)0);
             Add(OmegaRadS >= 0 ? (byte)1 : (byte)0);
             Add(UsingObservedWind ? (byte)1 : (byte)0);
+            Add(HasSaltData ? (byte)1 : (byte)0);
+            foreach (var b in BitConverter.GetBytes(DeepSigma)) Add(b);
+            foreach (var b in BitConverter.GetBytes(SaltRestoreYears)) Add(b);
             return h;
         }
 
-        /// <summary>"OCC1", N, chave, depois h (células) e vx, vy, vz (vértices) em float32.</summary>
+        /// <summary>"OCC1", N, chave, depois h (células), vx, vy, vz (vértices) e sal (células) em float32.</summary>
         public bool LoadState(byte[] b)
         {
             if (b == null || b.Length < 12 || b[0] != 'O' || b[1] != 'C' || b[2] != 'C' || b[3] != '1') return false;
             if (BitConverter.ToInt32(b, 4) != Grid.N || BitConverter.ToUInt32(b, 8) != StateKey()) return false;
-            if (b.Length < 12 + 4 * (Cells + 3 * Verts)) return false;
+            if (b.Length < 12 + 4 * (2 * Cells + 3 * Verts)) return false;
             int o = 12;
             Buffer.BlockCopy(b, o, Hd, 0, 4 * Cells); o += 4 * Cells;
             Buffer.BlockCopy(b, o, VelX, 0, 4 * Verts); o += 4 * Verts;
             Buffer.BlockCopy(b, o, VelY, 0, 4 * Verts); o += 4 * Verts;
-            Buffer.BlockCopy(b, o, VelZ, 0, 4 * Verts);
+            Buffer.BlockCopy(b, o, VelZ, 0, 4 * Verts); o += 4 * Verts;
+            Buffer.BlockCopy(b, o, S, 0, 4 * Cells);
             for (int c = 0; c < Cells; c++) if (!Ocean[c]) Hd[c] = 0f;
             for (int v = 0; v < Verts; v++) if (!Wet[v]) VelX[v] = VelY[v] = VelZ[v] = 0f;
             return true;
@@ -224,7 +231,7 @@ namespace Planeta
 
         public byte[] SaveState()
         {
-            var b = new byte[12 + 4 * (Cells + 3 * Verts)];
+            var b = new byte[12 + 4 * (2 * Cells + 3 * Verts)];
             b[0] = (byte)'O'; b[1] = (byte)'C'; b[2] = (byte)'C'; b[3] = (byte)'1';
             Buffer.BlockCopy(BitConverter.GetBytes(Grid.N), 0, b, 4, 4);
             Buffer.BlockCopy(BitConverter.GetBytes(StateKey()), 0, b, 8, 4);
@@ -232,7 +239,8 @@ namespace Planeta
             Buffer.BlockCopy(Hd, 0, b, o, 4 * Cells); o += 4 * Cells;
             Buffer.BlockCopy(VelX, 0, b, o, 4 * Verts); o += 4 * Verts;
             Buffer.BlockCopy(VelY, 0, b, o, 4 * Verts); o += 4 * Verts;
-            Buffer.BlockCopy(VelZ, 0, b, o, 4 * Verts);
+            Buffer.BlockCopy(VelZ, 0, b, o, 4 * Verts); o += 4 * Verts;
+            Buffer.BlockCopy(S, 0, b, o, 4 * Cells);
             return b;
         }
 
@@ -311,6 +319,7 @@ namespace Planeta
         public void Step(float lagDeclinationDeg, double dayOfYear)
         {
             if (_obsE != null) InterpolateObservedWind(dayOfYear); else ComputeWind(lagDeclinationDeg);
+            UpdateDensityAndSinking();
             float dt = StepSeconds;
             float R = (float)RadiusM;
             var g = Grid;
@@ -328,9 +337,10 @@ namespace Planeta
                     div += vn * (float)g.EdgeLen[s];
                 }
                 div /= (float)g.Area[c] * R;
-                _hN[c] = Hd[c] - dt * H0 * div - dt * Hd[c] / TauH;
+                _hN[c] = Hd[c] - dt * H0 * div - dt * Hd[c] / TauH - dt * Sink[c];
             });
             Array.Copy(_hN, Hd, Cells);
+            StepStraits(dt);
 
             // 2) momento com o h novo, por vértice
             Parallel.For(0, Verts, v =>
@@ -372,6 +382,9 @@ namespace Planeta
                 _vzN[v] = (rz - a * kxrz) / den;
             });
             Array.Copy(_vxN, VelX, Verts); Array.Copy(_vyN, VelY, Verts); Array.Copy(_vzN, VelZ, Verts);
+
+            // 3) sal: transporte pelas correntes, chuva e evaporação
+            StepSalt(dt, dayOfYear);
         }
 
         // ---------- Consultas ----------

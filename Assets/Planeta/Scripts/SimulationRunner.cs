@@ -33,6 +33,8 @@ namespace Planeta
         public float[] SurfaceT, SnowLand, IceSea, Albedo, AnnualMean, Insolation;
         // oceano: h por célula, velocidade por vértice da malha do oceano
         public float[] OceanH, OceanVX, OceanVY, OceanVZ;
+        public float[] OceanS, OceanSigma, OceanSink;
+        public float AmocSv, SinkNorthSv, SinkSouthSv;
 
         public Snapshot(int climateCells, int oceanCells, int oceanVerts)
         {
@@ -40,6 +42,7 @@ namespace Planeta
             Albedo = new float[climateCells]; AnnualMean = new float[climateCells]; Insolation = new float[climateCells];
             OceanH = new float[oceanCells];
             OceanVX = new float[oceanVerts]; OceanVY = new float[oceanVerts]; OceanVZ = new float[oceanVerts];
+            OceanS = new float[oceanCells]; OceanSigma = new float[oceanCells]; OceanSink = new float[oceanCells];
         }
     }
 
@@ -77,7 +80,7 @@ namespace Planeta
 
         /// <summary>Pasta onde o equilíbrio do oceano calculado no próprio PC fica guardado (null = não guarda).</summary>
         public string CacheDir;
-        public int OceanSpinupYears = 12;
+        public int OceanSpinupYears = 10;
 
         public SimulationRunner(PlanetGrids planet, byte[] oceanSpinup, int spinupYears)
         {
@@ -86,10 +89,25 @@ namespace Planeta
             _spinupYears = spinupYears;
             Climate = new ClimateModel(planet.ClimateGrid, planet.ClimateTerrain);
             Ocean = new OceanModel(planet.OceanGrid, planet.OceanTerrain);
-            _climateToOceanVertex = new int[Climate.Count];
-            for (int c = 0; c < Climate.Count; c++) _climateToOceanVertex[c] = planet.ClimateGrid.CenterVertexIn(planet.OceanGrid, c);
+            _climateToOceanVertex = ClimateToOceanVertex(planet);
+            CoupleOceanToClimate(Ocean, Climate, planet);
             _front = NewSnapshot(); _back = NewSnapshot(); _reading = NewSnapshot();
             _thread = new Thread(Loop) { IsBackground = true, Name = "Simulação do planeta", Priority = ThreadPriority.BelowNormal };
+        }
+
+        public static int[] ClimateToOceanVertex(PlanetGrids p)
+        {
+            var map = new int[p.ClimateGrid.CellCount];
+            for (int c = 0; c < map.Length; c++) map[c] = p.ClimateGrid.CenterVertexIn(p.OceanGrid, c);
+            return map;
+        }
+
+        /// <summary>O oceano lê a temperatura do clima (para a densidade da água).</summary>
+        public static void CoupleOceanToClimate(OceanModel ocean, ClimateModel climate, PlanetGrids p)
+        {
+            ocean.ClimateT = climate.T;
+            ocean.ClimateCell = new int[ocean.Cells];
+            for (int c = 0; c < ocean.Cells; c++) ocean.ClimateCell[c] = p.ClimateGrid.Parent(p.OceanGrid, c);
         }
 
         Snapshot NewSnapshot() => new Snapshot(Climate.Count, Ocean.Cells, Ocean.Verts);
@@ -176,14 +194,14 @@ namespace Planeta
         }
 
         bool SpinupOceanOrLoadCache() =>
-            EquilibrateOcean(Ocean, Climate, CacheDir, OceanSpinupYears, p => Status = $"equilibrando o oceano: {p}%", () => _resetRequested || !_running);
+            EquilibrateOcean(Ocean, Climate, _climateToOceanVertex, CacheDir, OceanSpinupYears, p => Status = $"equilibrando o oceano: {p}%", () => _resetRequested || !_running);
 
         /// <summary>
-        /// Sem estado pronto para esta configuração (planeta novo ou editado), o oceano gira sozinho
-        /// alguns anos até equilibrar, e o resultado fica guardado no PC para a próxima vez.
-        /// Devolve false se foi cancelado.
+        /// Sem estado pronto para esta configuração (planeta novo ou editado), oceano e clima giram
+        /// juntos alguns anos até equilibrar (a densidade da água depende da temperatura), e o
+        /// oceano fica guardado no PC para a próxima vez. Devolve false se foi cancelado.
         /// </summary>
-        public static bool EquilibrateOcean(OceanModel ocean, ClimateModel climate, string cacheDir, int years,
+        public static bool EquilibrateOcean(OceanModel ocean, ClimateModel climate, int[] climateToOceanVertex, string cacheDir, int years,
                                             Action<int> progress = null, Func<bool> cancel = null)
         {
             string path = null;
@@ -194,16 +212,16 @@ namespace Planeta
                 catch (Exception) { }
             }
             int steps = (int)(years * ClimateModel.DaysPerYear * 86400.0 / ClimateModel.StepSeconds);
-            double day = 0;
             for (int s = 0; s < steps; s++)
             {
                 if (cancel != null && cancel()) return false;
                 if (s % 2000 == 0) progress?.Invoke(100 * s / steps);
-                double doy = day - Math.Floor(day / ClimateModel.DaysPerYear) * ClimateModel.DaysPerYear;
+                double doy = climate.DayOfYear;
                 double lag = doy - 25.0; if (lag < 0) lag += ClimateModel.DaysPerYear;
                 climate.SunPosition(lag, out double dec, out _);
                 ocean.Step((float)(dec * 180.0 / Math.PI), doy);
-                day += ClimateModel.StepSeconds / 86400.0;
+                SampleOcean(ocean, climate, climateToOceanVertex);
+                climate.Step();
             }
             if (path != null)
             {
@@ -259,6 +277,11 @@ namespace Planeta
             Array.Copy(Ocean.VelX, b.OceanVX, b.OceanVX.Length);
             Array.Copy(Ocean.VelY, b.OceanVY, b.OceanVY.Length);
             Array.Copy(Ocean.VelZ, b.OceanVZ, b.OceanVZ.Length);
+            Array.Copy(Ocean.S, b.OceanS, b.OceanS.Length);
+            Array.Copy(Ocean.Sigma, b.OceanSigma, b.OceanSigma.Length);
+            Array.Copy(Ocean.Sink, b.OceanSink, b.OceanSink.Length);
+            Ocean.UpdateDiagnostics();
+            b.AmocSv = Ocean.Amoc26Sv; b.SinkNorthSv = Ocean.SinkNorthSv; b.SinkSouthSv = Ocean.SinkSouthSv;
             lock (_lock)
             {
                 var t = _front; _front = _back; _back = t;   // _reading não é tocado

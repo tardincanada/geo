@@ -113,6 +113,28 @@ Shader "Planeta/Globe"
                 return lerp(c1, c2, s - 1);
             }
 
+            float3 rampSalt(float t)
+            {
+                // doce = verde-azulado, médio = branco, salgado = laranja
+                float3 c0 = float3(0.10, 0.45, 0.40);
+                float3 c1 = float3(0.92, 0.92, 0.88);
+                float3 c2 = float3(0.90, 0.45, 0.10);
+                float s = saturate(t) * 2.0;
+                if (s < 1) return lerp(c0, c1, s);
+                return lerp(c1, c2, s - 1);
+            }
+
+            float3 rampDensity(float t)
+            {
+                // leve = amarelo-claro, denso = azul-escuro
+                float3 c0 = float3(0.95, 0.90, 0.55);
+                float3 c1 = float3(0.30, 0.65, 0.75);
+                float3 c2 = float3(0.08, 0.12, 0.45);
+                float s = saturate(t) * 2.0;
+                if (s < 1) return lerp(c0, c1, s);
+                return lerp(c1, c2, s - 1);
+            }
+
             fixed4 frag (v2f i) : SV_Target
             {
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
@@ -127,11 +149,18 @@ Shader "Planeta/Globe"
                 float3 col = lerp(baseS.rgb, float3(0.93, 0.95, 0.98), saturate(frozen) * 0.9);
 
                 int layer = (int)round(_Layer);
+                float ocean = 1 - baseS.a;
                 if (layer == 1 || layer == 2) col = lerp(col, rampTemperature(sim.r), 0.85);
                 else if (layer == 3) col = lerp(col, rampSun(sim.r), 0.9);
                 else if (layer == 4) col = lerp(col, sim.rrr, 0.9);
                 else if (layer == 5) col = lerp(col, rampCurrent(sim.r), 0.9 * (1 - baseS.a));
-                else if (layer == 6) col = lerp(col, rampThermocline(sim.r), 0.9 * (1 - baseS.a));
+                else if (layer == 6) col = lerp(col, rampThermocline(sim.r), 0.9 * ocean);
+                else if (layer == 7) col = lerp(col, rampSalt(sim.r), 0.9 * ocean);
+                else if (layer == 8)
+                {
+                    float3 d = sim.r > 1.0 ? lerp(float3(1.0, 0.3, 0.8), float3(1.0, 1.0, 1.0), saturate(sim.r - 1.05)) : rampDensity(sim.r);
+                    col = lerp(col, d, 0.9 * ocean);
+                }
 
                 float shade = 1.0;
                 float daylight = 1.0;

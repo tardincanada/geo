@@ -28,11 +28,19 @@ namespace Planeta
             ocean.SetObservedWind(NoaaField.Load("noaa_taux"), NoaaField.Load("noaa_tauy"));
             var swWet = Stopwatch.StartNew();
             ocean.SetHighResElevation(grids.HiResSurface, grids.HiW, grids.HiH);
+            ocean.SetSaltData(NoaaField.Load("noaa_evap"), NoaaField.Load("noaa_precip"), NoaaField.Load("noaa_woa_salt"));
+            SimulationRunner.CoupleOceanToClimate(ocean, climate, grids);
+            if (float.TryParse(Environment.GetEnvironmentVariable("PLANETA_DEEP_SIGMA"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float ds)) ocean.DeepSigma = ds;
+            if (float.TryParse(Environment.GetEnvironmentVariable("PLANETA_STRAIT_SPEED"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float ss)) ocean.StraitSpeed = ss;
+            var map = new int[climate.Count];
+            for (int c = 0; c < climate.Count; c++) map[c] = grids.ClimateGrid.CenterVertexIn(grids.OceanGrid, c);
+            Log($"DeepSigma {ocean.DeepSigma}, StraitSpeed {ocean.StraitSpeed}, dados de sal: {ocean.HasSaltData}");
+            Log($"estreitos achados: {ocean.StraitCount}");
+            foreach (var st in ocean.StraitList())
+                Log($"  estreito {st.latA:0.0},{st.lonA:0.0} <-> {st.latB:0.0},{st.lonB:0.0}");
             int wetN = 0; foreach (var w in ocean.Wet) if (w) wetN++;
             int oceanN = 0; foreach (var o in ocean.Ocean) if (o) oceanN++;
             Log($"vento observado: {ocean.UsingObservedWind}, células de oceano {oceanN}, vértices molhados {wetN}, estreitos em {swWet.Elapsed.TotalSeconds:0.0} s");
-            var map = new int[climate.Count];
-            for (int c = 0; c < climate.Count; c++) map[c] = grids.ClimateGrid.CenterVertexIn(grids.OceanGrid, c);
 
             Log("passagens (true = a água passa): " +
                 $"Panamá {Connected(ocean, 15.5, -75.5, 4.5, -85.5, -2, 25, -100, -65)}, " +
@@ -47,7 +55,11 @@ namespace Planeta
                 // mesmo equilíbrio que o jogo usa (calcula e guarda na primeira vez)
                 var swE = Stopwatch.StartNew();
                 string cache = System.IO.Path.Combine(Application.persistentDataPath, "equilibrio");
-                SimulationRunner.EquilibrateOcean(ocean, climate, cache, 12);
+                int eqYears = 10;
+                int.TryParse(Environment.GetEnvironmentVariable("PLANETA_EQ_YEARS"), out var ey);
+                if (ey > 0) eqYears = ey;
+                SimulationRunner.EquilibrateOcean(ocean, climate, map, cache, eqYears,
+                    p => { Log($"  equilibrando {p}%: AMOC {ocean.NorthwardTransportSv(26.5f, -82f, -12f):0.0} Sv, afunda N {ocean.SinkNorthSv:0.0} S {ocean.SinkSouthSv:0.0} Sv"); });
                 Log($"oceano equilibrado em {swE.Elapsed.TotalSeconds:0.0} s (chave {ocean.StateKey():x8}, pasta {cache})");
             }
 
@@ -78,6 +90,9 @@ namespace Planeta
                     uMax = Mathf.Max(uMax, sp);
                     if (g.VLat[v] >= 30 && g.VLat[v] < 45 && g.VLon[v] >= -80 && g.VLon[v] < -50) gulf = Mathf.Max(gulf, sp);
                 }
+                ocean.UpdateDiagnostics();
+                Log($"  AMOC 26,5N {ocean.Amoc26Sv:0.0} Sv; afundamento N {ocean.SinkNorthSv:0.0} Sv, S {ocean.SinkSouthSv:0.0} Sv; onde mais afunda: {TopSinks(ocean)}");
+                Log($"  sal (modelo/WOA): Atl N 60N30W {SaltAt(ocean, 60, -30)}, Atl subtrop 26N50W {SaltAt(ocean, 26.5f, -50)}, Pac N 50N160W {SaltAt(ocean, 50, -160)}, Mediterrâneo 35N18E {SaltAt(ocean, 35, 18)}, Austral 60S0E {SaltAt(ocean, -60, 0)}");
                 bool finite = !float.IsNaN(hMin) && !float.IsInfinity(hMax);
                 Log($"ano {yr + 1}: h {hMin:0.0}..{hMax:0.0} m, vel max {uMax:0.000} m/s, Golfo {gulf:0.000} m/s, " +
                     $"T global {climate.GlobalMean(climate.SurfaceT):0.0} C, finito {finite}");
@@ -91,6 +106,33 @@ namespace Planeta
         }
 
         static float At(ClimateModel m, float lat, float lon) => m.At(m.SurfaceT, lat, lon);
+
+        static string SaltAt(OceanModel o, float lat, float lon)
+        {
+            int c = o.Grid.LocateLatLon(lat, lon, out _, out _);
+            return o.Ocean[c] ? $"{o.S[c]:0.00}/sigma {o.Sigma[c]:0.00}" : "terra";
+        }
+
+        static string TopSinks(OceanModel o)
+        {
+            var idx = new System.Collections.Generic.List<int>();
+            for (int c = 0; c < o.Cells; c++) if (o.Sink[c] > 0f) idx.Add(c);
+            idx.Sort((a, b) => o.Sink[b].CompareTo(o.Sink[a]));
+            var sb = new System.Text.StringBuilder();
+            // agrupa por regiões de ~10°
+            var used = new System.Collections.Generic.List<(float, float)>();
+            foreach (int c in idx)
+            {
+                float la = o.Grid.Lat[c], lo = o.Grid.Lon[c];
+                bool near = false;
+                foreach (var (ula, ulo) in used) if (Math.Abs(ula - la) < 10 && Math.Abs(Mathf.DeltaAngle(ulo, lo)) < 15) { near = true; break; }
+                if (near) continue;
+                used.Add((la, lo));
+                sb.Append($"({la:0},{lo:0}) ");
+                if (used.Count >= 6) break;
+            }
+            return sb.ToString();
+        }
 
         /// <summary>A água vai do ponto A ao ponto B sem sair da caixa? (arestas com algum vértice molhado)</summary>
         static bool Connected(OceanModel o, double latA, double lonA, double latB, double lonB, double lat0, double lat1, double lon0, double lon1)
