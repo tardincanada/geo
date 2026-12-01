@@ -276,19 +276,35 @@ namespace Planeta
         /// buffers de estado), regravado só quando algum parâmetro muda: assim o custo na CPU
         /// por passo é quase nada.
         /// </summary>
-        public void Step()
+        public void Step() => Advance(1);
+
+        /// <summary>
+        /// Avança n passos. Blocos de StepsPerCommand passos vão num só CommandBuffer (menos
+        /// trabalho na CPU e menos idas e vindas com a placa); a insolação e o mar são atualizados
+        /// entre os blocos.
+        /// </summary>
+        public void Advance(int n)
         {
-            if (!HeldSuarez) UpdateBoundary();
             var key = ParamValues();
             if (_cb0 == null || !SameParams(key, _cbKey)) RebuildCommands(key);
-            Graphics.ExecuteCommandBuffer(_parity == 0 ? _cb0 : _cb1);
-            SwapState();
-            _parity ^= 1;
-            if (!HeldSuarez) _accSteps++;
-            Day += StepSeconds / 86400.0;
+            while (n > 0)
+            {
+                if (!HeldSuarez) UpdateBoundary();
+                bool big = n >= StepsPerCommand;
+                int m = big ? StepsPerCommand : 1;
+                Graphics.ExecuteCommandBuffer(big ? (_parity == 0 ? _cbBig0 : _cbBig1) : (_parity == 0 ? _cb0 : _cb1));
+                for (int i = 0; i < m; i++) SwapState();
+                _parity ^= m & 1;
+                if (!HeldSuarez) _accSteps += m;
+                Day += m * StepSeconds / 86400.0;
+                n -= m;
+            }
         }
 
-        UnityEngine.Rendering.CommandBuffer _cb0, _cb1;
+        /// <summary>Passos gravados juntos num bloco (15 x 240 s = 1 hora simulada).</summary>
+        public int StepsPerCommand = 15;
+
+        UnityEngine.Rendering.CommandBuffer _cb0, _cb1, _cbBig0, _cbBig1;
         float[] _cbKey;
         int _parity;
 
@@ -335,17 +351,21 @@ namespace Planeta
 
         void RebuildCommands(float[] key)
         {
-            _cb0?.Release(); _cb1?.Release();
+            _cb0?.Release(); _cb1?.Release(); _cbBig0?.Release(); _cbBig1?.Release();
             // os gravadores usam as referências atuais; a paridade 1 é o estado depois de uma troca
-            _cb0 = Record(key, "Atmosfera (par)");
+            int steps = Math.Max(1, StepsPerCommand);
+            _cb0 = Record(key, "Atmosfera (par)", 1);
+            _cbBig0 = Record(key, "Atmosfera, bloco (par)", steps);
             SwapState();
-            _cb1 = Record(key, "Atmosfera (ímpar)");
+            _cb1 = Record(key, "Atmosfera (ímpar)", 1);
+            _cbBig1 = Record(key, "Atmosfera, bloco (ímpar)", steps);
             SwapState();
             _parity = 0;
             _cbKey = key;
         }
 
-        UnityEngine.Rendering.CommandBuffer Record(float[] key, string name)
+        /// <summary>Grava n passos a partir das referências atuais (e as devolve como estavam).</summary>
+        UnityEngine.Rendering.CommandBuffer Record(float[] key, string name, int n)
         {
             var cb = new UnityEngine.Rendering.CommandBuffer { name = name };
             for (int i = 0; i < ParamNames.Length; i++)
@@ -355,6 +375,8 @@ namespace Planeta
                 else cb.SetComputeFloatParam(_cs, ParamNames[i], key[i]);
             }
             float dt = StepSeconds;
+            for (int step = 0; step < n; step++)
+            {
             Stage(cb, _ps0, _pt0, _pq0, _v0, _psA, _ptA, _pqA, _vA, dt / 3f);
             Stage(cb, _psA, _ptA, _pqA, _vA, _psB, _ptB, _pqB, _vB, dt / 2f);
             Stage(cb, _psB, _ptB, _pqB, _vB, _psC, _ptC, _pqC, _vC, dt);
@@ -374,6 +396,9 @@ namespace Planeta
                 cb.SetComputeBufferParam(_cs, _kHsV, "VRW", _vC);
                 cb.DispatchCompute(_cs, _kHsV, _gV, 1, 1);
             }
+            SwapState();
+            }
+            for (int s = 0; s < n; s++) SwapState();
             return cb;
         }
 
@@ -534,7 +559,7 @@ namespace Planeta
 
         public void Dispose()
         {
-            _cb0?.Release(); _cb1?.Release(); _cb0 = _cb1 = null;
+            _cb0?.Release(); _cb1?.Release(); _cbBig0?.Release(); _cbBig1?.Release(); _cb0 = _cb1 = _cbBig0 = _cbBig1 = null;
             foreach (var b in new[] { _ps0, _psA, _psB, _psC, _pt0, _ptA, _ptB, _ptC, _v0, _vA, _vB, _vC, _dps, _dpt, _diag, _sdot, _dv,
                                       _cellVert, _cellNb, _edgeLen, _diffW, _edgeN, _edgeT, _area, _phiS, _cellPos,
                                       _vertCells, _vertNb, _gw, _lapW, _vertPos, _cor, _sigMid, _dSig, _sigInt,

@@ -60,6 +60,15 @@ namespace Planeta
             atm.Setup();
             if (sst != null) atm.SetObservedSst(sst);
             atm.ResetRest();
+            // velocidade pura: 10 dias sem ler nada da placa, depois uma leitura (espera a placa terminar)
+            {
+                var b = Stopwatch.StartNew();
+                int st = Mathf.RoundToInt(10f * 86400f / dt);
+                atm.Advance(st);
+                atm.ReadBack();
+                Log($"velocidade pura: {b.Elapsed.TotalMilliseconds / st:0.000} ms por passo, {b.Elapsed.TotalSeconds / 10.0 * 365.0:0.0} s por ano simulado (inclui gravar os comandos)");
+                atm.ResetRest();
+            }
             atm.ReadBack();
             double mass0 = atm.TotalMass();
             Log($"--- {(hs ? "Held-Suarez" : "física real, mar prescrito")}, rotação {(sign > 0 ? "normal" : "INVERTIDA")}, {days} dias, passo {dt} s, " +
@@ -80,11 +89,9 @@ namespace Planeta
             int total = Mathf.RoundToInt(days * stepsPerDay);
             var sw = Stopwatch.StartNew();
             float maxWind = 0f;
-            for (int n = 1; n <= total; n++)
+            for (int day = 1; day <= total / stepsPerDay; day++)
             {
-                atm.Step();
-                if (n % stepsPerDay != 0) continue;
-                int day = n / stepsPerDay;
+                atm.Advance(stepsPerDay);
                 atm.ReadBack();
                 float vmax = 0f; bool bad = false;
                 foreach (var v in atm.Vel) { float m = v.magnitude; if (float.IsNaN(m) || float.IsInfinity(m)) bad = true; else if (m > vmax) vmax = m; }
