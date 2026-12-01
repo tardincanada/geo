@@ -302,7 +302,7 @@ namespace Planeta
             string path = null;
             if (!string.IsNullOrEmpty(cacheDir))
             {
-                path = System.IO.Path.Combine(cacheDir, $"oceano_{ocean.StateKey():x8}_{years}anos.bytes");   // anos de equilíbrio no nome
+                path = System.IO.Path.Combine(cacheDir, $"oceano_{ocean.StateKey():x8}_{climate.ParamKey():x8}_{years}anos.bytes");   // clima e anos de equilíbrio no nome
                 try { if (System.IO.File.Exists(path) && ocean.LoadState(System.IO.File.ReadAllBytes(path))) return true; }
                 catch (Exception) { }
             }
