@@ -8,6 +8,7 @@ namespace Planeta
     /// Teste sem janela da física (oceano + clima), para comparar com os protótipos em Python.
     /// Uso: Unity.exe -batchmode -nographics -projectPath ... -executeMethod Planeta.SimTest.Run -quit -logFile log.txt
     /// Anos simulados: variável de ambiente PLANETA_TEST_YEARS (padrão 2).
+    /// Parte do oceano já aquecido (earth_ocean_spinup); PLANETA_TEST_COLD=1 parte do repouso.
     /// </summary>
     public static class SimTest
     {
@@ -22,6 +23,11 @@ namespace Planeta
             var ocean = new OceanModel(earth);
             ocean.SetObservedWind(NoaaField.Load("noaa_taux"), NoaaField.Load("noaa_tauy"));
             Log($"vento observado: {ocean.UsingObservedWind}");
+            if (Environment.GetEnvironmentVariable("PLANETA_TEST_COLD") != "1")
+            {
+                var spin = Resources.Load<TextAsset>("earth_ocean_spinup");
+                Log($"estado inicial do oceano carregado: {spin != null && ocean.LoadState(spin.bytes)}");
+            }
 
             int stepsPerYear = (int)(ClimateModel.DaysPerYear * 86400.0 / ClimateModel.StepSeconds);
             var swO = new Stopwatch(); var swC = new Stopwatch();
