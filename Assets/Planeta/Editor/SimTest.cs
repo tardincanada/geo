@@ -190,17 +190,17 @@ namespace Planeta
                         if (!seen[n]) { seen[n] = true; q.Enqueue(n); }   // estreito mais fino que a malha
             }
             // diagnóstico: estreitos dentro da caixa e se cada ponta é alcançada saindo de A
-            var sb = new System.Text.StringBuilder("False (");
+            var diag = new System.Text.StringBuilder("False (");
             int reached = 0; for (int i = 0; i < seen.Length; i++) if (seen[i]) reached++;
-            sb.Append($"{reached} células alcançadas de A; estreitos na caixa:");
-            foreach (var (sa, sb2) in o.StraitCells())
+            diag.Append($"{reached} células alcançadas de A; estreitos na caixa:");
+            foreach (var (da, db) in o.StraitCells())
             {
-                bool inA = g.Lat[sa] >= lat0 && g.Lat[sa] <= lat1 && g.Lon[sa] >= lon0 && g.Lon[sa] <= lon1;
-                bool inB = g.Lat[sb2] >= lat0 && g.Lat[sb2] <= lat1 && g.Lon[sb2] >= lon0 && g.Lon[sb2] <= lon1;
+                bool inA = g.Lat[da] >= lat0 && g.Lat[da] <= lat1 && g.Lon[da] >= lon0 && g.Lon[da] <= lon1;
+                bool inB = g.Lat[db] >= lat0 && g.Lat[db] <= lat1 && g.Lon[db] >= lon0 && g.Lon[db] <= lon1;
                 if (!inA && !inB) continue;
-                sb.Append($" [{g.Lat[sa]:0.0},{g.Lon[sa]:0.0}{(seen[sa] ? "*" : "")} - {g.Lat[sb2]:0.0},{g.Lon[sb2]:0.0}{(seen[sb2] ? "*" : "")}]");
+                diag.Append($" [{g.Lat[da]:0.0},{g.Lon[da]:0.0}{(seen[da] ? "*" : "")} - {g.Lat[db]:0.0},{g.Lon[db]:0.0}{(seen[db] ? "*" : "")}]");
             }
-            return sb.Append(")").ToString();
+            return diag.Append(")").ToString();
         }
 
         static void Log(string s) => UnityEngine.Debug.Log("[SimTest] " + s);
