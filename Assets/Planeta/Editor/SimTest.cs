@@ -92,7 +92,7 @@ namespace Planeta
                 int.TryParse(Environment.GetEnvironmentVariable("PLANETA_EQ_YEARS"), out var ey);
                 if (ey > 0) eqYears = ey;
                 SimulationRunner.EquilibrateOcean(ocean, climate, map, cache, eqYears,
-                    p => { Log($"  equilibrando {p}%: AMOC {ocean.NorthwardTransportSv(26.5f, -82f, -12f):0.0} Sv, afunda N {ocean.SinkNorthSv:0.0} S {ocean.SinkSouthSv:0.0} Sv"); });
+                    p => { Log($"  equilibrando {p}% (dia {climate.Day:0}): AMOC {ocean.NorthwardTransportSv(26.5f, -82f, -12f):0.0} Sv, afunda N {ocean.SinkNorthSv:0.0} S {ocean.SinkSouthSv:0.0} Sv, T global {climate.GlobalMean(climate.T):0.00} C, mar {SeaMean(climate):0.00} C, gelo N {IceArea(climate, true):0.0} S {IceArea(climate, false):0.0} Mkm²"); });
                 Log($"oceano equilibrado em {swE.Elapsed.TotalSeconds:0.0} s (chave {ocean.StateKey():x8}, pasta {cache})");
                 // como no jogo: o clima recomeça e se ajusta 4 anos com as correntes paradas no estado equilibrado
                 // (assim o resultado é o mesmo vindo do cache ou calculado agora)
@@ -215,6 +215,21 @@ namespace Planeta
         {
             int c = o.Grid.LocateLatLon(lat, lon, out _, out _);
             return o.Ocean[c] ? $"{o.S[c]:0.00}/{o.ObservedSalt(c):0.00} sigma {o.Sigma[c]:0.00}" : "terra";
+        }
+
+        static double IceArea(ClimateModel m, bool north)
+        {
+            double a = 0, R2 = 6.371e6 * 6.371e6 / 1e12;
+            for (int c = 0; c < m.Count; c++)
+                if (m.IsOcean(c) && (m.Grid.Lat[c] >= 0) == north) a += Math.Min(1f, m.IceThick[c] / 0.5f) * m.Grid.Area[c] * R2;
+            return a;
+        }
+
+        static double SeaMean(ClimateModel m)
+        {
+            double s = 0, w = 0;
+            for (int c = 0; c < m.Count; c++) if (m.IsOcean(c)) { s += m.T[c] * m.Grid.Area[c]; w += m.Grid.Area[c]; }
+            return w > 0 ? s / w : 0;
         }
 
         static string EkAt(OceanModel o, ClimateModel m, float lat, float lon)
