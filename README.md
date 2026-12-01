@@ -119,7 +119,7 @@ Dados reais usados para forçar e calibrar o oceano (marco M3). Todos são refei
 Ela acha sozinha as manchas de erro (células vizinhas com o mesmo erro acima de um limite), dá nome à região e grava um ranking em `Validacao/ultimo/relatorio.md` (mais `relatorio.json`, `metricas.tsv` e mapas de erro em PNG), comparando com a validação anterior.
 
 ```
-"C:\Program Files\Unity\Hub\Editor\6000.3.29f1\Editor\Unity.exe" -batchmode -nographics -projectPath C:\experimentos\geo-ci -executeMethod Planeta.Validacao.Run -quit -logFile val.log
+"C:\Program Files\Unity\Hub\Editor\6000.3.29f1\Editor\Unity.exe" -batchmode -nographics -projectPath C:\experimentos\geo-val -executeMethod Planeta.Validacao.Run -quit -logFile val.log
 ```
 
 No Claude Code, o agente **validador-clima** (`.claude/agents/validador-clima.md`) faz tudo isso no PC, vigia a GPU e explica as maiores discrepâncias com hipóteses de causa, sem mexer na física. As observações extras vêm de `python Tools/fetch_validacao.py`.

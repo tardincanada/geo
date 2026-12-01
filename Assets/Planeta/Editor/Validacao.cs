@@ -90,11 +90,32 @@ namespace Planeta
             runner.CacheDir = Path.Combine(Application.persistentDataPath, "equilibrio");
             var swPrep = Stopwatch.StartNew();
             runner.PrepareBlocking(null);
-            string startFrom = runner.LoadedStartFrom ?? "calculada agora (e guardada no cache)";
-            Log($"partida {runner.StartKey():x8}: {startFrom} ({swPrep.Elapsed.TotalSeconds:0} s)");
             var climate = runner.Climate; var ocean = runner.Ocean;
             var cg = climate.Grid; var og = ocean.Grid;
             var map = SimulationRunner.ClimateToOceanVertex(runner.Planet);
+            string startFrom = runner.LoadedStartFrom;
+            // estabilidade: guarda o primeiro momento em que a temperatura sai do plausível
+            string blowPhase = null; double blowDay = 0; int blowCell = -1; float blowVal = 0;
+            void CheckBlow(string phase)
+            {
+                if (blowPhase != null) return;
+                for (int c = 0; c < climate.Count; c++)
+                {
+                    float t = climate.T[c];
+                    if (float.IsNaN(t) || Math.Abs(t) > 90f) { blowPhase = phase; blowDay = climate.Day; blowCell = c; blowVal = t; return; }
+                }
+            }
+            if (startFrom == null)
+            {
+                // Sem partida salva, PrepareBlocking não aquece o clima (o laço do aquecimento para porque
+                // _resetRequested começa true fora da thread) e não salva a partida. Aqui o clima é aquecido
+                // como o jogo faz (correntes paradas no oceano equilibrado), para a medida valer.
+                int warm = (int)(SimulationController.DefaultSpinupYears * ClimateModel.DaysPerYear * 86400.0 / ClimateModel.StepSeconds);
+                SimulationRunner.SampleOcean(ocean, climate, map);
+                for (int s = 0; s < warm; s++) { climate.Step(); if (s % 6 == 0) CheckBlow("aquecimento do clima"); }
+                startFrom = $"sem partida salva: oceano do cache/equilíbrio, clima aquecido {SimulationController.DefaultSpinupYears} anos aqui";
+            }
+            Log($"partida {runner.StartKey():x8}: {startFrom} ({swPrep.Elapsed.TotalSeconds:0} s)");
 
             // 2) roda e tira médias mensais
             int C = climate.Count, O = ocean.Cells;
@@ -118,6 +139,7 @@ namespace Planeta
 
                 if (s % 6 == 3)
                 {
+                    CheckBlow("ano medido");
                     climate.UpdateDiagnostics();
                     int m = MonthOf(climate.DayOfYear);
                     var st = sumT[m]; var si = sumIce[m];
@@ -148,13 +170,14 @@ namespace Planeta
             double runSec = swRun.Elapsed.TotalSeconds;
             Log($"{years} ano(s) medidos em {runSec:0} s");
 
-            var modelT = new float[12][]; var modelIce = new float[12][];
+            var modelT = new float[12][]; var modelIce = new float[12][]; var badT = new bool[C];
             for (int m = 0; m < 12; m++)
             {
                 modelT[m] = new float[C]; modelIce[m] = new float[C];
                 for (int c = 0; c < C; c++)
                 {
                     modelT[m][c] = nM[m] > 0 ? (float)(sumT[m][c] / nM[m]) : float.NaN;
+                    if (Math.Abs(modelT[m][c]) > 90f) { modelT[m][c] = float.NaN; badT[c] = true; }   // valor que explodiu: fora das comparações
                     modelIce[m][c] = nM[m] > 0 ? (float)(sumIce[m][c] / nM[m]) : float.NaN;
                 }
             }
@@ -270,7 +293,7 @@ namespace Planeta
             scalars.Add(("Florida", "Corrente da Flórida a 27 N", tr[1], 31f, 6f, "Sv", "cabo da Flórida, Meinen et al. 2010"));
             scalars.Add(("Bering", "Vazão no estreito de Bering (para o norte)", tr[2], 0.9f, 0.35f, "Sv", "Woodgate 2018"));
             scalars.Add(("Indonesia", "Passagem da Indonésia a 9 S (negativo = para o Índico)", tr[3], -15f, 5f, "Sv", "INSTANT, Gordon et al. 2010"));
-            float tGlob = 0; { double s = 0, w = 0; for (int m = 0; m < 12; m++) for (int c = 0; c < C; c++) { s += (modelT[m][c] - lapse[c]) * cg.Area[c]; w += cg.Area[c]; } tGlob = (float)(s / w); }
+            float tGlob = 0; { double s = 0, w = 0; for (int m = 0; m < 12; m++) for (int c = 0; c < C; c++) { if (float.IsNaN(modelT[m][c])) continue; s += (modelT[m][c] - lapse[c]) * cg.Area[c]; w += cg.Area[c]; } tGlob = w > 0 ? (float)(s / w) : float.NaN; }
             scalars.Add(("T_global", "Temperatura média global da superfície", tGlob, 14.5f, 1f, "°C", "NOAA 1991-2020 (aprox.)"));
             if (obsIce != null)
             {
@@ -294,6 +317,20 @@ namespace Planeta
                     Kind = "numero", Key = sc.key, Title = sc.name, Where = "global", Severity = sev,
                     Model = sc.model, Obs = sc.obs, Err = e,
                     Detail = $"modelo {sc.model.ToString("0.0", Inv)} {sc.unit}, real {sc.obs.ToString("0.0", Inv)} {sc.unit} ({sc.src}); tolerância ±{sc.tol.ToString("0.0", Inv)}"
+                });
+            }
+
+            if (blowPhase != null)
+            {
+                int nBad = badT.Count(b => b);
+                findings.Add(new Finding
+                {
+                    Kind = "instabilidade", Key = "T_instavel", Severity = 100f,
+                    Title = "Temperatura instável: o clima explode numericamente",
+                    Where = $"{PlaceName(cg.Lat[blowCell], cg.Lon[blowCell])} ({LatLon(cg.Lat[blowCell], cg.Lon[blowCell])})",
+                    Lat = cg.Lat[blowCell], Lon = cg.Lon[blowCell], Model = blowVal,
+                    Detail = $"passou de 90 °C em módulo pela primeira vez durante o {blowPhase}, no dia {blowDay:0} da simulação (valor {blowVal.ToString("G3", Inv)} °C); " +
+                             $"{nBad} células do clima ficaram fora do plausível na média de algum mês e saíram das comparações de temperatura. Sinal alternado de célula em célula = instabilidade do passo explícito (pesos de vizinhos somando mais que 1)."
                 });
             }
 
