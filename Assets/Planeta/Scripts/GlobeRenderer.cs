@@ -3,7 +3,7 @@ using UnityEngine.Rendering;
 
 namespace Planeta
 {
-    public enum DataLayer { Natural = 0, Temperature = 1, AnnualTemperature = 2, Insolation = 3, Albedo = 4 }
+    public enum DataLayer { Natural = 0, Temperature = 1, AnnualTemperature = 2, Insolation = 3, Albedo = 4, Currents = 5, Thermocline = 6 }
 
     /// <summary>Malha do globo com relevo exagerado, textura do relevo e textura da simulação.</summary>
     public class GlobeRenderer : MonoBehaviour
@@ -31,11 +31,11 @@ namespace Planeta
             _baseTex = LoadHighResTexture() ?? BuildBaseTexture(data);
             _mat.SetTexture("_BaseTex", _baseTex);
 
-            _simTex = new Texture2D(ClimateModel.W, ClimateModel.H, TextureFormat.RGBAFloat, false, true);
+            _simTex = new Texture2D(OceanModel.W, OceanModel.H, TextureFormat.RGBAFloat, false, true);
             _simTex.wrapModeU = TextureWrapMode.Repeat;
             _simTex.wrapModeV = TextureWrapMode.Clamp;
             _simTex.filterMode = FilterMode.Bilinear;
-            _simPixels = new Color[ClimateModel.W * ClimateModel.H];
+            _simPixels = new Color[OceanModel.W * OceanModel.H];
             _mat.SetTexture("_SimTex", _simTex);
         }
 
@@ -179,18 +179,20 @@ namespace Planeta
 
         // ---------- Atualização a partir do modelo ----------
 
-        public void UpdateFromModel(ClimateModel m, DataLayer layer, int shadeMode, Vector3 sunDirLocal)
+        public void UpdateFromSnapshot(Snapshot m, DataLayer layer, int shadeMode, Vector3 sunDirLocal)
         {
-            int W = ClimateModel.W, H = ClimateModel.H;
+            // textura de 1° (360x180); campos do clima (2°) repetidos em blocos 2x2
+            int W = OceanModel.W, H = OceanModel.H, CW = ClimateModel.W;
             float[] T = m.SurfaceT;
             float[] annual = m.HasAnnualMean ? m.AnnualMean : m.SurfaceT;
             for (int r = 0; r < H; r++)
             {
-                float ins = m.RowInsolation[r];
+                int cr = r >> 1;
+                float ins = m.RowInsolation[cr];
                 int dst = (H - 1 - r) * W;
                 for (int c = 0; c < W; c++)
                 {
-                    int i = r * W + c;
+                    int i = cr * CW + (c >> 1);
                     float v;
                     switch (layer)
                     {
@@ -198,6 +200,15 @@ namespace Planeta
                         case DataLayer.AnnualTemperature: v = (annual[i] + 40f) / 80f; break;
                         case DataLayer.Insolation: v = ins / 550f; break;
                         case DataLayer.Albedo: v = m.Albedo[i]; break;
+                        case DataLayer.Currents:
+                        {
+                            int cw = c == 0 ? W - 1 : c - 1;
+                            float uu = m.OceanU[r * W + c] + m.OceanU[r * W + cw], vv = m.OceanV[r * W + c] + m.OceanV[r * W + cw];
+                            if (r > 0) { uu += m.OceanU[(r - 1) * W + c] + m.OceanU[(r - 1) * W + cw]; vv += m.OceanV[(r - 1) * W + c] + m.OceanV[(r - 1) * W + cw]; }
+                            v = Mathf.Sqrt(uu * uu + vv * vv) * 0.25f / 0.4f;   // 0,4 m/s = cor máxima
+                            break;
+                        }
+                        case DataLayer.Thermocline: v = 0.5f + m.OceanH[r * W + c] / 300f; break;   // ±150 m
                         default: v = 0f; break;
                     }
                     // g = neve sobre terra, a = gelo sobre o mar; o shader escolhe pela máscara de alta resolução
@@ -207,6 +218,10 @@ namespace Planeta
             _simTex.SetPixels(_simPixels);
             _simTex.Apply(false);
             _mat.SetFloat("_Layer", (float)layer);
+        }
+
+        public void SetLighting(int shadeMode, Vector3 sunDirLocal)
+        {
             _mat.SetFloat("_ShadeMode", shadeMode);
             _mat.SetVector("_SunDir", sunDirLocal);
         }

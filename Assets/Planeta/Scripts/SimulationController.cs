@@ -1,5 +1,4 @@
 using System;
-using System.Threading.Tasks;
 using UnityEngine;
 
 namespace Planeta
@@ -20,12 +19,12 @@ namespace Planeta
 
         // ---------- Configuração ----------
         public float GlobeRadius = 0.35f;      // metros em VR
-        public int SpinupYears = 6;
-        public int MaxStepsPerFrame = 48;
+        public int SpinupYears = 4;
 
         static readonly float[] Speeds = { 1f / 24f, 0.25f, 1f, 5f, 15f, 30f, 60f, 120f }; // dias simulados por segundo
         static readonly string[] SpeedNames = { "1 hora/s", "6 horas/s", "1 dia/s", "5 dias/s", "15 dias/s", "1 mês/s", "2 meses/s", "4 meses/s" };
-        static readonly string[] LayerNames = { "Natural", "Temperatura agora", "Temperatura média do ano", "Insolação (média do dia)", "Albedo" };
+        static readonly string[] LayerNames = { "Natural", "Temperatura agora", "Temperatura média do ano", "Insolação (média do dia)", "Albedo", "Correntes do oceano", "Profundidade da termoclina" };
+        const int LayerCount = 7;
         static readonly string[] MonthNames = { "jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez" };
         static readonly int[] MonthStart = { 0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334 };
         static readonly string[] ShadeNames = { "dia e noite", "média do dia", "luz total" };
@@ -35,7 +34,11 @@ namespace Planeta
 
         // ---------- Estado ----------
         PlanetData _earth;
-        ClimateModel _model;
+        SimulationRunner _runner;
+        ClimateModel _model;      // parâmetros (a física roda na thread do _runner)
+        Snapshot _snap;
+        CurrentParticles _particles;
+        bool _errorLogged;
         GlobeRenderer _globe;
         Transform _globeT, _rig, _sun, _hudT;
         Camera _cam;
@@ -43,13 +46,11 @@ namespace Planeta
         Transform _leftMarker, _rightMarker;
         readonly AppInput _input = new AppInput();
 
-        Task _spinup;
         int _speedIndex = 4;
         bool _paused;
         DataLayer _layer = DataLayer.Natural;
         int _lightOverride = -1;      // -1 automático, 0..2 fixo
         Param _param = Param.Obliquity;
-        double _stepDebt;
         float _effectiveSpeed;
         bool _vr, _centered;
         float _xrStartTime = -1f;
@@ -63,7 +64,10 @@ namespace Planeta
         {
             Application.targetFrameRate = -1;
             _earth = PlanetData.LoadEarth();
-            _model = new ClimateModel(_earth);
+            var spin = Resources.Load<TextAsset>("earth_ocean_spinup");
+            _runner = new SimulationRunner(_earth, spin != null ? spin.bytes : null, SpinupYears);
+            _runner.Ocean.SetObservedWind(NoaaField.Load("noaa_taux"), NoaaField.Load("noaa_tauy"));
+            _model = _runner.Climate;
 
             BuildRig();
             BuildGlobe();
@@ -71,8 +75,20 @@ namespace Planeta
             BuildSun();
             BuildHud();
             BuildHandMarkers();
+            BuildParticles();
 
-            StartSpinup();
+            _runner.Start();
+        }
+
+        void OnDestroy() { _runner?.Dispose(); }
+
+        void BuildParticles()
+        {
+            var go = new GameObject("Partículas das correntes");
+            go.transform.SetParent(_globeT, false);
+            _particles = go.AddComponent<CurrentParticles>();
+            _particles.Init(_runner.Ocean.Ocean, new Material(Shader.Find("Planeta/Unlit")));
+            go.SetActive(false);
         }
 
         // ---------- Construção da cena ----------
@@ -203,56 +219,32 @@ namespace Planeta
 
         // ---------- Simulação ----------
 
-        void StartSpinup()
-        {
-            var m = _model;
-            int years = SpinupYears;
-            _spinup = Task.Run(() => { m.ResetTemperature(); m.Spinup(years); m.UpdateDiagnostics(); });
-        }
-
-        bool Ready => _spinup == null || _spinup.IsCompleted;
+        bool Ready => _runner.Ready && _snap != null;
 
         void Update()
         {
             // Se os scripts forem recompilados com o Play ligado (ex.: depois de um git pull),
             // o Unity recarrega o código e o estado da simulação se perde. Paramos em vez de gerar erros.
-            if (_model == null || _globe == null || _globeT == null)
+            if (_runner == null || _globe == null || _globeT == null)
             {
                 Debug.LogWarning("Planeta: os scripts foram recarregados durante o Play. Pare o Play e aperte de novo.");
                 enabled = false;
                 return;
             }
+            if (_runner.Error != null && !_errorLogged) { Debug.LogException(_runner.Error); _errorLogged = true; }
 
             _vr = AppInput.XRActive;
             if (_vr) _input.UpdateXR();
-
             if (_vr) HandleVR(); else HandleDesktop();
 
-            if (_spinup != null && _spinup.IsFaulted)
-            {
-                Debug.LogException(_spinup.Exception);
-                _spinup = null;
-            }
+            var s = _runner.TakeSnapshot();
+            if (s != null) { _snap = s; _particles.SetSnapshot(s); }
 
-            if (Ready)
-            {
-                AdvanceTime(Time.deltaTime);
-                _model.UpdateDiagnostics();
-            }
+            if (_runner.Ready && !_paused) _runner.AddTime(Speeds[_speedIndex] * Time.deltaTime * 86400.0);
+            _runner.UpdateRate();
+            _effectiveSpeed = _paused ? 0f : _runner.MeasuredDaysPerSecond;
 
             UpdateVisuals();
-        }
-
-        void AdvanceTime(float dt)
-        {
-            if (_paused) { _effectiveSpeed = 0f; return; }
-            double daysWanted = Speeds[_speedIndex] * dt;
-            _stepDebt += daysWanted * 86400.0 / ClimateModel.StepSeconds;
-            int steps = (int)Math.Floor(_stepDebt);
-            if (steps > MaxStepsPerFrame) { steps = MaxStepsPerFrame; _stepDebt = 0; }
-            else _stepDebt -= steps;
-            for (int i = 0; i < steps; i++) _model.Step();
-            _effectiveSpeed = dt > 0 ? (float)(steps * ClimateModel.StepSeconds / 86400.0 / dt) : 0f;
         }
 
         int ShadeMode
@@ -266,7 +258,8 @@ namespace Planeta
 
         Vector3 SunDirLocal()
         {
-            double doy = _model.DayOfYear;
+            double day = _snap != null ? _snap.Day : 0.0;
+            double doy = day - Math.Floor(day / ClimateModel.DaysPerYear) * ClimateModel.DaysPerYear;
             _model.SunPosition(doy, out double dec, out _);
             double hourUtc = (doy - Math.Floor(doy)) * 24.0;
             float subLon = (float)((12.0 - hourUtc) * 15.0);
@@ -276,7 +269,9 @@ namespace Planeta
         void UpdateVisuals()
         {
             var sunLocal = SunDirLocal();
-            if (Ready) _globe.UpdateFromModel(_model, _layer, ShadeMode, sunLocal);
+            if (Ready) _globe.UpdateFromSnapshot(_snap, _layer, ShadeMode, sunLocal);
+            _globe.SetLighting(ShadeMode, sunLocal);
+            _particles.gameObject.SetActive(Ready && _layer == DataLayer.Currents);
 
             // Sol visível na direção real; escondido quando o tempo corre rápido demais para o ciclo dia/noite
             var sunWorld = _globeT.TransformDirection(sunLocal).normalized;
@@ -299,28 +294,30 @@ namespace Planeta
         string Title()
         {
             if (!Ready) return "Equilibrando o clima da Terra...";
-            double doy = _model.DayOfYear;
+            double doy = _snap.Day - Math.Floor(_snap.Day / ClimateModel.DaysPerYear) * ClimateModel.DaysPerYear;
             int d = (int)doy, mo = 11;
             for (int i = 11; i >= 0; i--) if (d >= MonthStart[i]) { mo = i; break; }
             int dayOfMonth = d - MonthStart[mo] + 1;
-            int year = (int)(_model.Day / ClimateModel.DaysPerYear) + 1;
+            int year = (int)(_snap.Day / ClimateModel.DaysPerYear) + 1;
             string speed = _paused ? "pausado" : SpeedNames[_speedIndex];
             return $"{dayOfMonth} {MonthNames[mo]}, ano {year}   ·   {speed}";
         }
 
         string Body()
         {
-            if (!Ready) return $"rodando {SpinupYears} anos antes de começar";
+            if (!Ready) return string.IsNullOrEmpty(_runner.Status) ? "iniciando" : _runner.Status;
             string legend = _layer switch
             {
                 DataLayer.Temperature => "roxo -40 °C · branco 0 °C · vermelho +40 °C",
-                DataLayer.AnnualTemperature => _model.HasAnnualMean ? "média do último ano completo · -40 a +40 °C" : "aguardando o primeiro ano completo",
+                DataLayer.AnnualTemperature => _snap.HasAnnualMean ? "média do último ano completo · -40 a +40 °C" : "aguardando o primeiro ano completo",
+                DataLayer.Currents => _runner.Ocean.UsingObservedWind ? "parado azul · 0,4 m/s branco · vento NOAA/NCEP" : "parado azul · 0,4 m/s branco · vento aproximado",
+                DataLayer.Thermocline => "azul rasa (água fria sobe) · vermelho funda (água quente acumulada)",
                 DataLayer.Insolation => "escuro 0 · amarelo 550 W/m²",
                 DataLayer.Albedo => "preto 0 · branco 0,8",
                 _ => "relevo, mares, neve e gelo",
             };
-            float gm = _model.GlobalMean(_model.SurfaceT);
-            float iceN = _model.FrozenFraction(true) * 100f, iceS = _model.FrozenFraction(false) * 100f;
+            float gm = _snap.GlobalMeanT;
+            float iceN = _snap.FrozenN * 100f, iceS = _snap.FrozenS * 100f;
             string Mark(Param p) => _param == p ? "> " : "  ";
             string ctrl = _vr
                 ? "A camada · B pausa · X parâmetro · stick esq ajusta · stick dir velocidade · grip gira · Y centraliza · clique stick esq reinicia"
@@ -369,12 +366,12 @@ namespace Planeta
             _model.Eccentricity = 0.0167f;
             _model.SolarConstant = 1361f;
             _model.Co2Ppm = 420f;
-            _model.LoadSurface(_earth);
             _globeT.rotation = Quaternion.Euler(0f, _globeT.eulerAngles.y, -_model.ObliquityDeg);
-            StartSpinup();
+            _snap = null;
+            _runner.RequestReset();
         }
 
-        void NextLayer() => _layer = (DataLayer)(((int)_layer + 1) % 5);
+        void NextLayer() => _layer = (DataLayer)(((int)_layer + 1) % LayerCount);
         void CycleLight() => _lightOverride = _lightOverride >= 2 ? -1 : _lightOverride + 1;
         void NextParam(int dir) => _param = (Param)((((int)_param + dir) % 4 + 4) % 4);
 

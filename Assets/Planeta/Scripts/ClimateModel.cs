@@ -70,6 +70,11 @@ namespace Planeta
 
         public bool IsOcean(int i) => _ocean[i];
 
+        /// <summary>Correntes do oceano no centro de cada célula de 2° (m/s). Transportam calor no mar.</summary>
+        public float[] OceanU = new float[W * H];
+        public float[] OceanV = new float[W * H];
+        public const double RadiusM = 6.371e6;
+
         public ClimateModel(PlanetData earth)
         {
             for (int r = 0; r < H; r++)
@@ -207,8 +212,21 @@ namespace Planeta
                     float tr = T[rowStart + (c == W - 1 ? 0 : c + 1)];
                     float kz = zonalBase / cap; if (kz > ZonalCap) kz = ZonalCap;
 
+                    // advecção de calor pelas correntes (upwind), só no mar sem gelo
+                    float adv = 0f;
+                    if (ocean && t > -1.8f)
+                    {
+                        float uo = OceanU[i], vo = OceanV[i];
+                        float te = _ocean[rowStart + (c == W - 1 ? 0 : c + 1)] ? tr : t;
+                        float tw = _ocean[rowStart + (c == 0 ? W - 1 : c - 1)] ? tl : t;
+                        float tn = (r > 0 && _ocean[i - W]) ? T[i - W] : t;
+                        float tsn = (r < H - 1 && _ocean[i + W]) ? T[i + W] : t;
+                        float dx = (float)(RadiusM * cosC * dLam), dy = (float)(RadiusM * _dPhi);
+                        adv = -((uo > 0 ? uo * (t - tw) : uo * (te - t)) / dx + (vo > 0 ? vo * (t - tsn) : vo * (tn - t)) / dy);
+                    }
+
                     float net = q * (1f - a) - (A + B * t);
-                    _next[i] = t + dt * (net + merid) / cap + (tl + tr - 2f * t) * kz;
+                    _next[i] = t + dt * (net + merid) / cap + (tl + tr - 2f * t) * kz + dt * adv;
 
                     Albedo[i] = a;
                     Frozen[i] = frozen;

@@ -13,7 +13,16 @@ Plano completo do projeto (arquitetura e marcos M1 a M6): https://claude.ai/arti
 - Camadas: natural, temperatura agora, temperatura média do ano, insolação e albedo.
 - Parâmetros editáveis durante a simulação: inclinação do eixo, CO2, constante solar e excentricidade.
 
-Ainda não há vento, umidade, chuva nem correntes oceânicas: entram no M2 e no M3.
+## Oceano (M3, parte 1)
+
+- Correntes de superfície movidas pela tensão do vento observada (NOAA/NCEP, média mensal 1991-2020), com força de Coriolis e costas reais: giros subtropicais e subpolares, Corrente do Golfo, Kuroshio, Agulhas, Corrente do Brasil, correntes equatoriais e a circumpolar antártica surgem da física, sem serem desenhadas à mão.
+- A profundidade da termoclina (onde a água quente de cima encontra a fria de baixo) sobe e desce com o vento.
+- As correntes carregam calor no modelo de clima: a Europa Ocidental fica mais quente que o Labrador na mesma latitude.
+- Camadas novas: **Correntes do oceano** (com partículas animadas seguindo as correntes) e **Profundidade da termoclina**.
+- O modelo é genérico: costas, fundo do mar, raio e sentido de rotação do planeta entram como dados. Para outros planetas sem dados de vento, ele usa ventos aproximados que seguem o sentido da rotação.
+- A física roda numa thread separada, então o VR não trava mesmo com o tempo acelerado.
+
+Ainda faltam no oceano: salinidade e circulação profunda (AMOC) e o El Niño. A atmosfera (vento, umidade, chuva calculados) vem no M2.
 
 ## Como abrir
 
@@ -38,7 +47,7 @@ Ainda não há vento, umidade, chuva nem correntes oceânicas: entram no M2 e no
 | --- | --- | --- |
 | Grip (uma mão) | Arrastar com o mouse | Girar o globo |
 | Grip nas duas mãos | Roda do mouse | Aumentar / diminuir |
-| A | L | Trocar camada |
+| A | L | Trocar camada (natural, temperatura, média anual, insolação, albedo, correntes, termoclina) |
 | B | Espaço | Pausar |
 | Stick direito para os lados | + / - | Velocidade do tempo (1 hora/s até 4 meses/s) |
 | X | Tab ou setas cima/baixo | Escolher parâmetro |
@@ -63,7 +72,11 @@ Ao abrir, o modelo roda 6 anos simulados em segundo plano para equilibrar o clim
 - `Assets/Planeta/Scripts/SimulationController.cs`: monta a cena, avança o tempo, painel e controles.
 - `Assets/Planeta/Scripts/AppInput.cs`: controles do Quest e teclado/mouse.
 - `Assets/Planeta/Resources/`: shaders e os dados da Terra (`earth_1deg.bytes`).
-- `Tools/`: scripts Python que geraram a grade da Terra e o protótipo usado para calibrar o modelo.
+- `Assets/Planeta/Scripts/OceanModel.cs`: o oceano (correntes e termoclina).
+- `Assets/Planeta/Scripts/SimulationRunner.cs`: roda clima e oceano numa thread própria.
+- `Assets/Planeta/Scripts/CurrentParticles.cs`: partículas que seguem as correntes.
+- `Assets/Planeta/Resources/earth_ocean_spinup.bytes`: estado do oceano depois de 15 anos simulados, para não esperar o oceano se formar a cada Play.
+- `Tools/`: scripts Python que geraram os dados e os protótipos usados para calibrar os modelos (`ocean_prototype.py` usa exatamente o mesmo esquema numérico do `OceanModel.cs`).
 
 ## Dados
 
