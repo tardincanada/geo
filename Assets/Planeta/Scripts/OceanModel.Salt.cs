@@ -353,6 +353,10 @@ namespace Planeta
         /// liga por água (caminho curto, até ~3°). Cada par de bacias ganha uma ligação entre as
         /// células mais próximas dos dois lados. Genérico: depende só do relevo.
         /// </summary>
+        int[] _basin;
+        /// <summary>Bacia da malha de cada célula (para testes; -1 = terra).</summary>
+        public int BasinOf(int c) => _basin != null ? _basin[c] : -1;
+
         void FindStraits()
         {
             _straits.Clear(); _straitQ.Clear();
@@ -361,6 +365,7 @@ namespace Planeta
 
             // bacias da malha: células ligadas por arestas com algum vértice molhado
             var basin = new int[Cells];
+            _basin = basin;
             for (int c = 0; c < Cells; c++) basin[c] = -1;
             int nb = 0;
             var stack = new Stack<int>();

@@ -45,6 +45,24 @@ namespace Planeta
             int oceanN = 0; foreach (var o in ocean.Ocean) if (o) oceanN++;
             Log($"vento observado: {ocean.UsingObservedWind}, células de oceano {oceanN}, vértices molhados {wetN}, estreitos em {swWet.Elapsed.TotalSeconds:0.0} s");
 
+            // mapa das bacias em volta do estreito de Bering (uma letra por bacia, '.' = terra)
+            {
+                var ids = new System.Collections.Generic.Dictionary<int, char>();
+                for (float la = 68f; la >= 62.5f; la -= 0.5f)
+                {
+                    var row = new System.Text.StringBuilder();
+                    for (float lo = -176f; lo <= -160f; lo += 0.5f)
+                    {
+                        int c = ocean.Grid.LocateLatLon(la, lo, out _, out _);
+                        int b = ocean.BasinOf(c);
+                        if (b < 0) { row.Append('.'); continue; }
+                        if (!ids.TryGetValue(b, out char ch)) ids[b] = ch = (char)('A' + ids.Count % 26);
+                        row.Append(ch);
+                    }
+                    Log($"  Bering {la,5:0.0}N  {row}");
+                }
+                Log("  (colunas de 176W a 160W, a cada 0,5 grau)");
+            }
             Log("passagens (true = a água passa): " +
                 $"Panamá {Connected(ocean, 15.5, -75.5, 4.5, -85.5, -2, 25, -100, -65)}, " +
                 $"Suez {Connected(ocean, 33.5, 30.5, 25.5, 35.5, 20, 40, 20, 45)}, " +
