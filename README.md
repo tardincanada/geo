@@ -106,3 +106,20 @@ Dados reais usados para forçar e calibrar o oceano (marco M3). Todos são refei
 - Os campos do NCEP (vento, chuva e evaporação) foram interpolados bilinearmente da grade gaussiana T62 e **existem também sobre terra**, para não deixar buracos onde a costa do modelo difere da do NCEP. O modelo aplica a própria máscara de mar.
 - Os arquivos mensais do WOA23 só vão até 1500 m; 2000 e 3000 m vêm do arquivo da estação que contém o mês (jan-mar, abr-jun, jul-set, out-dez).
 - No OISST, a célula de 1° vira NaN quando menos da metade das 16 células de 0,25° é mar.
+
+## Validação contra o clima real
+
+`Planeta.Validacao` (menu **Planeta > Validar contra dados reais**, ou em lote) roda a Terra a partir da mesma partida equilibrada do jogo, mede 1 ano e compara com observações da NOAA:
+
+- temperatura do ar sobre a terra (10 mil estações GHCN-M, 1991-2020), temperatura do mar (OISST), gelo marinho (OISST), salinidade da superfície e forma da termoclina tropical (WOA23);
+- AMOC a 26,5° N, Corrente da Flórida, Bering, passagem da Indonésia, extensão do gelo em março e setembro, temperatura média global;
+- passagens que devem estar abertas ou fechadas (Panamá, Suez, Gibraltar, Bering, Drake, Malaca, Dinamarca, Bab-el-Mandeb, Flórida);
+- serrilhado de malha na termoclina e na salinidade.
+
+Ela acha sozinha as manchas de erro (células vizinhas com o mesmo erro acima de um limite), dá nome à região e grava um ranking em `Validacao/ultimo/relatorio.md` (mais `relatorio.json`, `metricas.tsv` e mapas de erro em PNG), comparando com a validação anterior.
+
+```
+"C:\Program Files\Unity\Hub\Editor\6000.3.29f1\Editor\Unity.exe" -batchmode -nographics -projectPath C:\experimentos\geo-val -executeMethod Planeta.Validacao.Run -quit -logFile val.log
+```
+
+No Claude Code, o agente **validador-clima** (`.claude/agents/validador-clima.md`) faz tudo isso no PC, vigia a GPU e explica as maiores discrepâncias com hipóteses de causa, sem mexer na física. As observações extras vêm de `python Tools/fetch_validacao.py`.
