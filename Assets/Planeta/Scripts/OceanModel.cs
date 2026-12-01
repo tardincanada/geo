@@ -52,8 +52,10 @@ namespace Planeta
         /// </summary>
         public float[] EkmanW { get; private set; }
         readonly float[] _mx, _my, _mz;
-        /// <summary>|f| mínimo para o transporte de Ekman (latitude em graus), que diverge no equador.</summary>
+        /// <summary>Atrito de Ekman como latitude (graus): M = tau x k f / (rho (f² + r²)), r = 2 Omega sen(lat); some suave no equador.</summary>
         public float EkmanMinLatDeg = 3f;
+        /// <summary>Profundidade da termoclina (m) numa célula de oceano.</summary>
+        public float ThermoclineDepth(int c) => H0 + Hd[c];
 
         public readonly CubeGrid Grid;
         public readonly int Cells, Verts;
@@ -448,15 +450,13 @@ namespace Planeta
             {
                 if (!Wet[v] || fMin <= 0f) { _mx[v] = _my[v] = _mz[v] = 0f; return; }
                 float f = _f[v];
-                float fa = Math.Max(Math.Abs(f), fMin);
-                float fr = (f < 0f || (f == 0f && OmegaRadS < 0)) ? -fa : fa;
                 float px = (float)g.VX[v], py = (float)g.VY[v], pz = (float)g.VZ[v];
-                float k = 1f / (Rho * fr);
+                float k = f / (Rho * (f * f + fMin * fMin));
                 _mx[v] = (_ty[v] * pz - _tz[v] * py) * k;
                 _my[v] = (_tz[v] * px - _tx[v] * pz) * k;
                 _mz[v] = (_tx[v] * py - _ty[v] * px) * k;
             });
-            const float WMax = 6e-5f;   // ~5 m/dia
+            const float WMax = 3e-5f;   // ~2,6 m/dia
             Parallel.For(0, Cells, c =>
             {
                 if (!Ocean[c]) { EkmanW[c] = 0f; return; }

@@ -63,8 +63,11 @@ namespace Planeta
         public float DeepOceanHeat = 2f; // estabilidade da difusão explícita nas células menores
         /// <summary>Temperatura da água que sobe de baixo da termoclina (°C).</summary>
         public float UpwellT = 4f;
-        /// <summary>Quanto a água que sobe já se misturou com a de cima antes de chegar (0 = chega com UpwellT, 1 = sem efeito).</summary>
-        public float UpwellBlend = 0.5f;
+        /// <summary>
+        /// Escala (m) da termoclina para a água que sobe: ela chega com T = tw + (UpwellT - tw)·exp(-D/escala),
+        /// D = profundidade da termoclina. Termoclina rasa (Pacífico leste, costas) traz água fria; funda quase não muda nada.
+        /// </summary>
+        public float UpwellScaleM = 100f;
         /// <summary>Multiplica a subida de Ekman no calor (0 desliga).</summary>
         public float UpwellFactor = 1f;
         const float MixDepth = 60f;     // camada de mistura (m), a mesma de COcean
@@ -85,6 +88,8 @@ namespace Planeta
         public float[] OceanVX, OceanVY, OceanVZ;
         /// <summary>Subida de água por Ekman na base da camada de mistura (m/s, positiva = sobe), do oceano.</summary>
         public float[] Upwelling;
+        /// <summary>Profundidade da termoclina do oceano (m).</summary>
+        public float[] ThermoclineDepth;
 
         readonly float[] _next, _annualAcc;
         double _annualSeconds;
@@ -105,7 +110,8 @@ namespace Planeta
             Grid = grid; Count = grid.CellCount;
             T = new float[Count]; SurfaceT = new float[Count]; Albedo = new float[Count]; Frozen = new float[Count];
             SnowLand = new float[Count]; IceSea = new float[Count]; IceThick = new float[Count]; AnnualMean = new float[Count]; Insolation = new float[Count];
-            OceanVX = new float[Count]; OceanVY = new float[Count]; OceanVZ = new float[Count]; Upwelling = new float[Count];
+            OceanVX = new float[Count]; OceanVY = new float[Count]; OceanVZ = new float[Count]; Upwelling = new float[Count]; ThermoclineDepth = new float[Count];
+            for (int c = 0; c < Count; c++) ThermoclineDepth[c] = 400f;
             _next = new float[Count]; _annualAcc = new float[Count];
             _ocean = new bool[Count]; _sheet = new bool[Count];
             _lapse = new float[Count]; _baseAlbedo = new float[Count];
@@ -171,7 +177,7 @@ namespace Planeta
             uint h = 2166136261u;
             void Add(float x) { foreach (var b in BitConverter.GetBytes(x)) { h ^= b; h *= 16777619u; } }
             Add(PhysicsVersion); Add(Grid.N); Add(ObliquityDeg); Add(Eccentricity); Add(PerihelionLonDeg);
-            Add(SolarConstant); Add(Co2Ppm); Add((float)RadiusM); Add(WindSpeed); Add(RotationSign); Add(OceanHeatFactor); Add(DeepOceanHeat); Add(UpwellT); Add(UpwellBlend); Add(UpwellFactor);
+            Add(SolarConstant); Add(Co2Ppm); Add((float)RadiusM); Add(WindSpeed); Add(RotationSign); Add(OceanHeatFactor); Add(DeepOceanHeat); Add(UpwellT); Add(UpwellScaleM); Add(UpwellFactor);
             for (int i = 0; i < Count; i++) { Add(_lapse[i]); h ^= (byte)((_ocean[i] ? 1 : 0) | (_sheet[i] ? 2 : 0)); h *= 16777619u; }
             return h;
         }
@@ -309,7 +315,11 @@ namespace Planeta
                 if (ocean && UpwellFactor > 0f)
                 {
                     float wu = Upwelling[i] * UpwellFactor;
-                    if (wu > 0f) up = wu / MixDepth * (1f - UpwellBlend) * (UpwellT - tw);   // K/s na camada de mistura
+                    if (wu > 0f)
+                    {
+                        float dep = Math.Max(50f, ThermoclineDepth[i]);
+                        up = wu / MixDepth * (float)Math.Exp(-dep / UpwellScaleM) * (UpwellT - tw);   // K/s na camada de mistura
+                    }
                 }
                 // passo explícito: a soma dos pesos dos vizinhos precisa ficar abaixo de 1 (senão vira xadrez
                 // que explode); nas células de terra pequenas, difusão + vento passavam disso
