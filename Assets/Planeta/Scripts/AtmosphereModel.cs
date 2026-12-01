@@ -43,9 +43,9 @@ namespace Planeta
         public float RefClear = 0.08f;        // sol refletido pelo ar limpo
         public float CloudAlb = 0.40f;        // refletividade de uma cobertura total de nuvens
         public float AbsSwDry = 0.06f, AbsSwVap = 0.16f;
-        public float TauDry = 0.8f;           // infravermelho dos gases bem misturados com CO2 de 280 ppm
+        public float TauDry = 0.5f;           // infravermelho dos gases bem misturados com CO2 de 280 ppm
         public float TauCo2PerLn = 0.2f;      // acréscimo por ln(CO2/280)
-        public float KappaVap = 0.07f;        // m²/kg de vapor
+        public float KappaVap = 0.045f;       // m²/kg de vapor
         public float CloudTau = 1.5f;
         public float RhCloud = 0.85f, RhCloudHigh = 0.9f, RhConv = 0.8f;
         public float CdSea = 1.3e-3f, CdLand = 3e-3f, Gust = 2f;
