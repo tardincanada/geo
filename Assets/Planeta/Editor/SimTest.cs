@@ -82,6 +82,13 @@ namespace Planeta
                 SimulationRunner.EquilibrateOcean(ocean, climate, map, cache, eqYears,
                     p => { Log($"  equilibrando {p}%: AMOC {ocean.NorthwardTransportSv(26.5f, -82f, -12f):0.0} Sv, afunda N {ocean.SinkNorthSv:0.0} S {ocean.SinkSouthSv:0.0} Sv"); });
                 Log($"oceano equilibrado em {swE.Elapsed.TotalSeconds:0.0} s (chave {ocean.StateKey():x8}, pasta {cache})");
+                // como no jogo: o clima recomeça e se ajusta 4 anos com as correntes paradas no estado equilibrado
+                // (assim o resultado é o mesmo vindo do cache ou calculado agora)
+                climate.ResetTemperature();
+                SimulationRunner.SampleOcean(ocean, climate, map);
+                int warm = (int)(SimulationController.DefaultSpinupYears * ClimateModel.DaysPerYear * 86400.0 / ClimateModel.StepSeconds);
+                for (int s = 0; s < warm; s++) climate.Step();
+                Log($"clima ajustado {SimulationController.DefaultSpinupYears} anos: T global {climate.GlobalMean(climate.T):0.0} C");
             }
 
             int stepsPerYear = (int)(ClimateModel.DaysPerYear * 86400.0 / ClimateModel.StepSeconds);

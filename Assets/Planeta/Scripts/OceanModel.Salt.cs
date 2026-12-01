@@ -387,6 +387,8 @@ namespace Planeta
                 }
                 nb++;
             }
+            var basinSize = new int[nb];
+            for (int c = 0; c < Cells; c++) if (basin[c] >= 0) basinSize[basin[c]]++;
 
             // busca em largura no relevo fino, saindo da água de todas as bacias ao mesmo tempo
             int W = _hiW, H = _hiH, np = W * H;
@@ -407,7 +409,9 @@ namespace Planeta
                 }
             }
             int maxSteps = Math.Max(4, (int)(3.0 / (360.0 / W)));   // ~3 graus
-            var found = new Dictionary<(int, int), (int a, int b, int d)>();
+            // candidatos por par de bacias e célula do lado da bacia maior: um bolsão pequeno (ex.: o canal
+            // de um estreito) pode tocar a mesma bacia grande dos dois lados e precisa de uma ligação em cada
+            var found = new Dictionary<(int, int, int), (int a, int b, int d)>();
             while (queue.Count > 0)
             {
                 int p = queue.Dequeue();
@@ -429,16 +433,41 @@ namespace Planeta
                     {
                         int ba = basin[o], bb = basin[owner[q]];
                         if (ba == bb) continue;
-                        var key = ba < bb ? (ba, bb) : (bb, ba);
+                        int big = basinSize[ba] >= basinSize[bb] ? o : owner[q];
+                        var key = ba < bb ? (ba, bb, big) : (bb, ba, big);
                         int d = dist[p] + dist[q];
                         if (!found.TryGetValue(key, out var old) || d < old.d) found[key] = (o, owner[q], d);
                     }
                 }
             }
+            // por par: a melhor ligação sempre; num par com bolsão pequeno, também outras ligações a mais de
+            // 2 células de distância das já aceitas (do lado da bacia grande)
+            const int PocketCells = 40;
+            double minDot = Math.Cos(2.5 * (Math.PI / 2) / g.N);
+            var byPair = new Dictionary<(int, int), List<(int a, int b, int d, int big)>>();
             foreach (var kv in found)
             {
-                _straits.Add(new Strait { A = kv.Value.a, B = kv.Value.b });
-                _straitQ.Add(0f);
+                var pk = (kv.Key.Item1, kv.Key.Item2);
+                if (!byPair.TryGetValue(pk, out var l)) byPair[pk] = l = new List<(int, int, int, int)>();
+                l.Add((kv.Value.a, kv.Value.b, kv.Value.d, kv.Key.Item3));
+            }
+            foreach (var kv in byPair)
+            {
+                var l = kv.Value;
+                l.Sort((x, y) => x.d.CompareTo(y.d));
+                bool pocket = Math.Min(basinSize[kv.Key.Item1], basinSize[kv.Key.Item2]) <= PocketCells;
+                var accepted = new List<int>();
+                foreach (var cand in l)
+                {
+                    bool far = true;
+                    foreach (int bc in accepted)
+                        if (g.CX[bc] * g.CX[cand.big] + g.CY[bc] * g.CY[cand.big] + g.CZ[bc] * g.CZ[cand.big] > minDot) { far = false; break; }
+                    if (!far) continue;
+                    accepted.Add(cand.big);
+                    _straits.Add(new Strait { A = cand.a, B = cand.b });
+                    _straitQ.Add(0f);
+                    if (!pocket) break;
+                }
             }
         }
 
