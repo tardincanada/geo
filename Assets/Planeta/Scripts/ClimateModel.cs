@@ -34,6 +34,12 @@ namespace Planeta
         /// O sentido depende da rotação (RotationSign = -1 inverte tudo). 0 desliga.
         /// </summary>
         public float WindSpeed = 6f;
+        /// <summary>
+        /// Quantas vezes a camada de mistura (60 m) é a espessura de água quente que as correntes carregam.
+        /// As correntes levam toda a camada de cima (centenas de metros), não só a parte que troca calor com
+        /// o ar; 1 = só a camada de mistura (subestima o calor levado ao norte).
+        /// </summary>
+        public float OceanHeatFactor = 1f;
         public float RotationSign = 1f;
 
         // ---------- Constantes calibradas ----------
@@ -138,7 +144,7 @@ namespace Planeta
         /// Versão da física do clima: aumentar sempre que uma mudança no código alterar o resultado,
         /// para que partidas salvas em disco sejam recalculadas.
         /// </summary>
-        public const int PhysicsVersion = 3;   // 3 = ventos dominantes com passo estável
+        public const int PhysicsVersion = 4;   // 3 = ventos dominantes com passo estável
 
         /// <summary>Impressão digital dos parâmetros que mudam o clima equilibrado.</summary>
         public uint ParamKey()
@@ -146,7 +152,7 @@ namespace Planeta
             uint h = 2166136261u;
             void Add(float x) { foreach (var b in BitConverter.GetBytes(x)) { h ^= b; h *= 16777619u; } }
             Add(PhysicsVersion); Add(Grid.N); Add(ObliquityDeg); Add(Eccentricity); Add(PerihelionLonDeg);
-            Add(SolarConstant); Add(Co2Ppm); Add((float)RadiusM); Add(WindSpeed); Add(RotationSign);
+            Add(SolarConstant); Add(Co2Ppm); Add((float)RadiusM); Add(WindSpeed); Add(RotationSign); Add(OceanHeatFactor);
             for (int i = 0; i < Count; i++) { Add(_lapse[i]); h ^= (byte)((_ocean[i] ? 1 : 0) | (_sheet[i] ? 2 : 0)); h *= 16777619u; }
             return h;
         }
@@ -278,7 +284,7 @@ namespace Planeta
                 // passo explícito: a soma dos pesos dos vizinhos precisa ficar abaixo de 1 (senão vira xadrez
                 // que explode); nas células de terra pequenas, difusão + vento passavam disso
                 if (wsum > MaxTotalWeight) { float k = MaxTotalWeight / wsum; diff *= k; air *= k; }
-                _next[i] = t + net * k0 + diff + dt * adv + air;
+                _next[i] = t + net * k0 + diff + dt * adv * OceanHeatFactor + air;
                 Albedo[i] = a;
                 Frozen[i] = frozen;
             }

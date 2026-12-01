@@ -38,9 +38,10 @@ namespace Planeta
             if (Environment.GetEnvironmentVariable("PLANETA_UPWELL") == "0") ocean.UniformUpwelling = false;
             if (float.TryParse(Environment.GetEnvironmentVariable("PLANETA_SALT_MIN_THICK"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float smt)) ocean.MinThickForSalt = smt;
             if (float.TryParse(Environment.GetEnvironmentVariable("PLANETA_WIND"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float wu)) climate.WindSpeed = wu;
+            if (float.TryParse(Environment.GetEnvironmentVariable("PLANETA_OHT"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float oht)) climate.OceanHeatFactor = oht;
             var map = new int[climate.Count];
             for (int c = 0; c < climate.Count; c++) map[c] = grids.ClimateGrid.CenterVertexIn(grids.OceanGrid, c);
-            Log($"vento dominante {climate.WindSpeed} m/s, TauH {ocean.TauHYears} anos, subida uniforme {ocean.UniformUpwelling}, HDiff {ocean.HDiff} m²/s, SinkMax {ocean.SinkMax}, DeepSigma {ocean.DeepSigma}, StraitSpeed {ocean.StraitSpeed}, dados de sal: {ocean.HasSaltData}");
+            Log($"vento dominante {climate.WindSpeed} m/s, calor das correntes x{climate.OceanHeatFactor}, TauH {ocean.TauHYears} anos, subida uniforme {ocean.UniformUpwelling}, HDiff {ocean.HDiff} m²/s, SinkMax {ocean.SinkMax}, DeepSigma {ocean.DeepSigma}, StraitSpeed {ocean.StraitSpeed}, dados de sal: {ocean.HasSaltData}");
             Log($"rios: {ocean.RiverTotalSv:0.00} Sv no total (Terra ~1,2), {ocean.RiverArcticSv:0.000} Sv ao norte de 65N (Terra ~0,1)");
             Log($"estreitos achados: {ocean.StraitCount}");
             int wetN = 0; foreach (var w in ocean.Wet) if (w) wetN++;
