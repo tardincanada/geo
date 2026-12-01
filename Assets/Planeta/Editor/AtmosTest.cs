@@ -57,6 +57,8 @@ namespace Planeta
             atm.RhConv = Env("PLANETA_ATMOS_RHCONV", atm.RhConv);
             atm.RhCloudHigh = Env("PLANETA_ATMOS_RHCLOUDHIGH", atm.RhCloudHigh);
             atm.PblSigma = Env("PLANETA_ATMOS_PBLSIGMA", atm.PblSigma);
+            atm.AlbSnow = Env("PLANETA_ATMOS_ALBSNOW", atm.AlbSnow);
+            atm.AlbSeaIce = Env("PLANETA_ATMOS_ALBSEAICE", atm.AlbSeaIce);
             atm.Setup();
             if (sst != null) atm.SetObservedSst(sst);
             atm.ResetRest();
@@ -87,6 +89,10 @@ namespace Planeta
             double gTs = 0, gOlr = 0, gIns = 0, gRef = 0, gArea = 0, gNet = 0, gP = 0, gE = 0, gC = 0, gPw = 0;
             int stepsPerDay = Mathf.RoundToInt(86400f / dt);
             int total = Mathf.RoundToInt(days * stepsPerDay);
+            // temperatura da terra (reduzida ao nível do mar) por mês, para comparar com a NOAA (GHCN)
+            var modM = new double[12][]; var modIce = new double[12][]; var modN = new int[12];
+            for (int m = 0; m < 12; m++) { modM[m] = new double[atm.NC]; modIce[m] = new double[atm.NC]; }
+            var snowJJA = new double[nb]; var snowN = new double[nb];
             var sw = Stopwatch.StartNew();
             float maxWind = 0f;
             for (int day = 1; day <= total / stepsPerDay; day++)
@@ -116,6 +122,16 @@ namespace Planeta
                 if (day <= days / 2) continue;
                 double doy = (day - 1) % 365.2422;
                 int season = doy < 59 || doy >= 334 ? 1 : (doy >= 151 && doy < 243 ? 2 : 0);
+                if (!hs)
+                {
+                    int mo = CoupledTest.Month(doy);
+                    for (int c = 0; c < atm.NC; c++)
+                    {
+                        modM[mo][c] += atm.SfcDiag[c].x - 273.15f + 0.0065f * Mathf.Max(atm.SurfaceElevM[c], 0f);
+                        if (season == 2 && atm.SurfaceKind[c] > 0.5f && atm.SurfaceKind[c] < 1.5f) { int b = Band(g.Lat[c]); snowJJA[b] += atm.Land[c].y; snowN[b]++; }
+                    }
+                    modN[mo]++;
+                }
                 for (int v = 0; v < atm.NV; v++)
                 {
                     int b = Band(g.VLat[v]);
@@ -191,6 +207,30 @@ namespace Planeta
                 Log($"médias globais: Ts {gTs / gArea - 273.15:0.0} °C (Terra ~15), OLR {gOlr / gArea:0} W/m² (Terra ~240), albedo planetário {gRef / gIns:0.000} (Terra ~0,30), " +
                     $"sol absorvido {(gIns - gRef) / gArea:0} W/m², desequilíbrio no topo {(gIns - gRef - gOlr) / gArea:+0.0;-0.0} W/m², fluxo para a superfície {gNet / gArea:+0.0;-0.0} W/m², " +
                     $"chuva {gP / gArea * 86400:0.00} mm/dia (Terra ~2,7), evaporação {gE / gArea * 86400:0.00}, nuvens {gC / gArea:0.00} (Terra ~0,65), água na coluna {gPw / gArea:0} kg/m² (Terra ~25)");
+                var sn = new StringBuilder("neve média na terra em jun-ago (kg/m², sem os mantos de gelo), 85S..85N:");
+                for (int b = 0; b < nb; b++) sn.Append($" {-85 + 10 * b}:{snowJJA[b] / Math.Max(1, snowN[b]):0}");
+                Log(sn.ToString());
+                var oLand = ObsGrid.Load("obs_t2m_terra");
+                float[][] obsLand = null;
+                if (oLand != null)
+                {
+                    obsLand = new float[12][];
+                    for (int m = 0; m < 12; m++) obsLand[m] = ObsClimatology.Bin(g, oLand, m, c => atm.SurfaceKind[c] > 0.5f);
+                }
+                CoupledTest.Compare(g, atm, modM, modIce, modN, obsLand, null, null);
+                var cities = new (string name, float lat, float lon)[]
+                {
+                    ("Reykjavik", 64.1f, -21.9f), ("Londres", 51.5f, -0.1f), ("Moscou", 55.8f, 37.6f), ("Yakutsk", 62.0f, 129.7f),
+                    ("Winnipeg", 49.9f, -97.1f), ("Vancouver", 49.3f, -123.1f), ("Cairo", 30.0f, 31.2f), ("Manaus", -3.1f, -60.0f),
+                };
+                var cs = new StringBuilder("jan/jul ao nível do mar, modelo (NOAA na célula):");
+                foreach (var (name, la, lo) in cities)
+                {
+                    int c = g.LocateLatLon(la, lo, out _, out _);
+                    string O(int m) => obsLand == null || float.IsNaN(obsLand[m][c]) ? "?" : obsLand[m][c].ToString("0");
+                    cs.Append($" {name}{(atm.SurfaceKind[c] < 0.5f ? "(mar)" : "")} {modM[0][c] / Math.Max(1, modN[0]):0}/{modM[6][c] / Math.Max(1, modN[6]):0} ({O(0)}/{O(6)});");
+                }
+                Log(cs.ToString());
                 Log("Terra (referência): jato a 200 hPa ~+30..40 m/s em 30-40° no inverno de cada hemisfério, alísios no chão -5..-7 m/s, ventos de oeste no chão ~+7 m/s em 50S; chuva máxima ~6-8 mm/dia perto do equador, mínimos ~1 em 20-30°.");
             }
             else

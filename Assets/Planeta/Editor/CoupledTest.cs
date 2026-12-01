@@ -198,10 +198,10 @@ namespace Planeta
         }
 
         static readonly double[] MonthStart = { 0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334, 366 };
-        static int Month(double doy) { int m = 0; while (m < 11 && doy >= MonthStart[m + 1]) m++; return m; }
+        internal static int Month(double doy) { int m = 0; while (m < 11 && doy >= MonthStart[m + 1]) m++; return m; }
 
         /// <summary>Modelo contra observações: erro médio e RMS (área) por estação, e os piores lugares.</summary>
-        static void Compare(CubeGrid g, AtmosphereModel atm, double[][] modM, double[][] modIce, int[] modN,
+        internal static void Compare(CubeGrid g, AtmosphereModel atm, double[][] modM, double[][] modIce, int[] modN,
                             float[][] obsLand, float[][] obsSst, float[][] obsIce)
         {
             string Stat(float[][] obs, Func<int, bool> use, int[] months, string name, int worstN)
