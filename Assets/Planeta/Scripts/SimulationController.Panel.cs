@@ -328,12 +328,12 @@ namespace Planeta
         {
             float y = a.y;
             // duas colunas: 13 camadas não cabem numa só
-            float bw = (a.width - 1f) / 2f;
+            float lbw = (a.width - 1f) / 2f;
             int rowsN = (LayerCount + 1) / 2;
             for (int i = 0; i < LayerCount; i++)
             {
                 int col = i / rowsN, row = i % rowsN;
-                if (ui.Button(new Rect(a.x + col * (bw + 1f), y + row * 7.3f, bw, 6.6f), LayerNames[i], (int)_layer == i, 2.8f)) _layer = (DataLayer)i;
+                if (ui.Button(new Rect(a.x + col * (lbw + 1f), y + row * 7.3f, lbw, 6.6f), LayerNames[i], (int)_layer == i, 2.8f)) _layer = (DataLayer)i;
             }
             y += rowsN * 7.3f;
             y += 2f;
