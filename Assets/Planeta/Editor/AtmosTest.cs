@@ -130,7 +130,7 @@ namespace Planeta
                     int mo = CoupledTest.Month(doy);
                     for (int c = 0; c < atm.NC; c++)
                     {
-                        modM[mo][c] += atm.SfcDiag[c].x - 273.15f + 0.0065f * Mathf.Max(atm.SurfaceElevM[c], 0f);
+                        modM[mo][c] += atm.SfcDiag[c].w - 273.15f + 0.0065f * Mathf.Max(atm.SurfaceElevM[c], 0f);
                         if (season == 2 && atm.SurfaceKind[c] > 0.5f && atm.SurfaceKind[c] < 1.5f) { int b = Band(g.Lat[c]); snowJJA[b] += atm.Land[c].y; snowN[b]++; }
                     }
                     modN[mo]++;

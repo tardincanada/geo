@@ -45,7 +45,7 @@ namespace Planeta
         /// <summary>
         /// Com a atmosfera ligada (AtmosphereModel), o clima vira só a superfície: no mar, a camada de
         /// mistura recebe o fluxo de calor que a atmosfera calcula (AtmHeat, W/m²) e o transporte pelas
-        /// correntes; na terra, a temperatura é a da superfície da atmosfera (AtmSurfaceTK). Saem o
+        /// correntes; na terra, a temperatura é a do ar a 2 m da atmosfera (AtmSurfaceTK). Saem o
         /// A + B T, a difusão e os ventos dominantes, que eram o papel da atmosfera.
         /// </summary>
         public bool AtmosphereFluxes;

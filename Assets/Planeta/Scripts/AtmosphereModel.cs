@@ -81,7 +81,7 @@ namespace Planeta
         public readonly float[] Ps;           // Pa, por célula
         public readonly float[] PT;           // ps * theta, camada * NC + célula
         public readonly Vector3[] Vel;        // m/s, camada * NV + vértice
-        public readonly Vector4[] SfcDiag;    // por célula: Ts (K), radiação que sai no topo (W/m²), albedo da superfície, calor sensível (W/m²)
+        public readonly Vector4[] SfcDiag;    // por célula: Ts (K), radiação que sai no topo (W/m²), albedo da superfície, ar a 2 m (K)
         public readonly Vector4[] SfcDiag2;   // sol absorvido na superfície, infravermelho líquido, fluxo líquido para a superfície, sol refletido ao espaço
         public readonly float[] PQ;           // ps * umidade específica, camada * NC + célula
         public readonly Vector4[] SfcDiag3;   // chuva+neve (kg/m²/s), evaporação (kg/m²/s), cobertura de nuvens, água na coluna (kg/m²)
@@ -499,11 +499,11 @@ namespace Planeta
             _sfcDiag.GetData(SfcDiag); _sfcDiag2.GetData(SfcDiag2); _stress.GetData(Stress);
         }
 
-        /// <summary>Temperatura da superfície (K) por célula, lida da placa agora (espera a placa terminar).</summary>
+        /// <summary>Ar a 2 m (K) por célula, lido da placa agora (espera a placa terminar).</summary>
         public void ReadSurfaceT(float[] kelvin)
         {
             _sfcDiag.GetData(SfcDiag);
-            for (int c = 0; c < NC; c++) kelvin[c] = SfcDiag[c].x;
+            for (int c = 0; c < NC; c++) kelvin[c] = SfcDiag[c].w;
         }
 
         static void Upload(ComputeBuffer b, float[] data)
@@ -537,7 +537,7 @@ namespace Planeta
         {
             public double Day;                 // fim do intervalo
             public float[] Heat, Precip, Evap, Runoff;   // por célula (W/m², kg/m²/s)
-            public float[] SurfaceT;           // temperatura da superfície no fim (K), por célula
+            public float[] SurfaceT;           // ar a 2 m no fim (K), por célula (o que as estações medem)
             public Vector3[] Stress;           // N/m² por vértice da atmosfera
             public CouplingData(int nc, int nv)
             {
@@ -576,7 +576,7 @@ namespace Planeta
             {
                 if (r.hasError) { failed = true; Finish(); return; }
                 var a = r.GetData<Vector4>();
-                for (int c = 0; c < NC; c++) d.SurfaceT[c] = a[c].x;
+                for (int c = 0; c < NC; c++) d.SurfaceT[c] = a[c].w;
                 Finish();
             });
             ClearAccumulators();
