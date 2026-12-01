@@ -541,7 +541,10 @@ namespace Planeta
         static Finding BlobFinding(List<Blob> gr)
         {
             var b = gr[0]; var v = b.V; var g = v.Grid;
-            string where = PlaceName(g.Lat[b.Peak], g.Lon[b.Peak]);
+            // nome pelo centro da mancha; se a mancha for grande, diz também onde fica a pior célula
+            string where = $"{PlaceName(b.CLat, b.CLon)} ({LatLon(b.CLat, b.CLon)})";
+            if (b.AreaKkm2 > 1500f || DistKm(b.CLat, b.CLon, g.Lat[b.Peak], g.Lon[b.Peak]) > 800)
+                where += $", mancha de {b.AreaKkm2 / 1000f:0.0} milhões de km², pior ponto em {PlaceName(g.Lat[b.Peak], g.Lon[b.Peak])} ({LatLon(g.Lat[b.Peak], g.Lon[b.Peak])})";
             string title = v.NoiseOnly ? $"{v.Name}" : $"{v.Name}: {(b.MeanErr > 0 ? v.Plus : v.Minus)}";
             var d = new StringBuilder();
             foreach (var x in gr.OrderBy(x => x.Season))
@@ -554,7 +557,7 @@ namespace Planeta
             }
             return new Finding
             {
-                Kind = "regiao", Key = v.Key, Title = title, Where = $"{where} (centro {LatLon(b.CLat, b.CLon)})", Severity = b.Severity + 0.15f * (gr.Count - 1),
+                Kind = "regiao", Key = v.Key, Title = title, Where = where, Severity = b.Severity + 0.15f * (gr.Count - 1),
                 Lat = b.CLat, Lon = b.CLon, Model = b.ModelMean, Obs = b.ObsMean, Err = b.MeanErr, Seasons = string.Join(",", gr.OrderBy(x => x.Season).Select(x => SeasonName[x.Season])),
                 Detail = d.ToString()
             };
