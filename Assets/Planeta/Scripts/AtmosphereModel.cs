@@ -270,56 +270,111 @@ namespace Planeta
             Day = 0; _insolDay = -1;
         }
 
-        /// <summary>Um passo de tempo (StepSeconds): 3 estágios de Runge-Kutta e depois o forçamento.</summary>
+        /// <summary>
+        /// Um passo de tempo (StepSeconds): 3 estágios de Runge-Kutta e depois o forçamento.
+        /// Os comandos da placa ficam gravados num CommandBuffer (um para cada paridade dos
+        /// buffers de estado), regravado só quando algum parâmetro muda: assim o custo na CPU
+        /// por passo é quase nada.
+        /// </summary>
         public void Step()
         {
-            float dt = StepSeconds;
-            _cs.SetInt("NC", NC); _cs.SetInt("NV", NV);
-            _cs.SetFloat("Rd", Rd); _cs.SetFloat("Kappa", Rd / Cp); _cs.SetFloat("P0", P0);
-            _cs.SetFloat("Visc", Visc); _cs.SetFloat("DiffT", DiffT); _cs.SetFloat("DiffPs", DiffPs); _cs.SetFloat("TrefPs", TrefPs);
-            _cs.SetFloat("Dt", dt);
+            if (!HeldSuarez) UpdateBoundary();
+            var key = ParamValues();
+            if (_cb0 == null || !SameParams(key, _cbKey)) RebuildCommands(key);
+            Graphics.ExecuteCommandBuffer(_parity == 0 ? _cb0 : _cb1);
+            SwapState();
+            _parity ^= 1;
+            if (!HeldSuarez) _accSteps++;
+            Day += StepSeconds / 86400.0;
+        }
 
-            Stage(_ps0, _pt0, _pq0, _v0, _psA, _ptA, _pqA, _vA, dt / 3f);
-            Stage(_psA, _ptA, _pqA, _vA, _psB, _ptB, _pqB, _vB, dt / 2f);
-            Stage(_psB, _ptB, _pqB, _vB, _psC, _ptC, _pqC, _vC, dt);
+        UnityEngine.Rendering.CommandBuffer _cb0, _cb1;
+        float[] _cbKey;
+        int _parity;
+
+        void SwapState()
+        {
             (_ps0, _psC) = (_psC, _ps0); (_pt0, _ptC) = (_ptC, _pt0); (_v0, _vC) = (_vC, _v0); (_pq0, _pqC) = (_pqC, _pq0);
+        }
 
+        static bool SameParams(float[] a, float[] b)
+        {
+            if (a == null || b == null || a.Length != b.Length) return false;
+            for (int i = 0; i < a.Length; i++) if (a[i] != b[i]) return false;
+            return true;
+        }
+
+        /// <summary>Todos os parâmetros que vão para a placa, na ordem de ParamNames.</summary>
+        float[] ParamValues()
+        {
+            const float day = 86400f;
+            return new[]
+            {
+                NC, NV, Rd, Rd / Cp, P0, Visc, DiffT, DiffPs, TrefPs, StepSeconds,
+                Gravity, Cp, 5.670374e-8f, Lv, Ls, Lf, Rv, RefClear, CloudAlb, AbsSwDry, AbsSwVap,
+                TauDry + TauCo2PerLn * Mathf.Log(Mathf.Max(Co2Ppm, 1f) / 280f), KappaVap, CloudTau,
+                RhCloud, RhCloudHigh, RhConv, Gravity / Cp, CdSea, CdLand, Gust, CLand, CIce,
+                AlbSea, AlbSeaIce, AlbLand, AlbSnow, AlbSheet, SeaIceT, BucketCap,
+                PblSigma, PblRatePerDay / day, SpongePerDay / day,
+                HsT0, HsDTy, HsDThz, HsKaPerDay / day, HsKsPerDay / day, HsKfPerDay / day, HsSigmaB,
+                HeldSuarez ? 1f : 0f
+            };
+        }
+
+        static readonly string[] ParamNames =
+        {
+            "NC", "NV", "Rd", "Kappa", "P0", "Visc", "DiffT", "DiffPs", "TrefPs", "Dt",
+            "Grav", "Cpd", "SigmaSB", "Lv", "Ls", "Lf", "Rv", "RefClear", "CloudAlb", "AbsSwDry", "AbsSwVap",
+            "TauDry", "KappaVap", "CloudTau",
+            "RhCloud", "RhCloudHigh", "RhConv", "DryLapse", "CdSea", "CdLand", "Gust", "CLand", "CIce",
+            "AlbSea", "AlbSeaIce", "AlbLand", "AlbSnow", "AlbSheet", "SeaIceT", "BucketCap",
+            "PblSigma", "PblRate", "SpongeRate",
+            "HsT0", "HsDTy", "HsDThz", "HsKa", "HsKs", "HsKf", "HsSigmaB",
+            null
+        };
+
+        void RebuildCommands(float[] key)
+        {
+            _cb0?.Release(); _cb1?.Release();
+            // os gravadores usam as referências atuais; a paridade 1 é o estado depois de uma troca
+            _cb0 = Record(key, "Atmosfera (par)");
+            SwapState();
+            _cb1 = Record(key, "Atmosfera (ímpar)");
+            SwapState();
+            _parity = 0;
+            _cbKey = key;
+        }
+
+        UnityEngine.Rendering.CommandBuffer Record(float[] key, string name)
+        {
+            var cb = new UnityEngine.Rendering.CommandBuffer { name = name };
+            for (int i = 0; i < ParamNames.Length; i++)
+            {
+                if (ParamNames[i] == null) continue;
+                if (i < 2) cb.SetComputeIntParam(_cs, ParamNames[i], (int)key[i]);
+                else cb.SetComputeFloatParam(_cs, ParamNames[i], key[i]);
+            }
+            float dt = StepSeconds;
+            Stage(cb, _ps0, _pt0, _pq0, _v0, _psA, _ptA, _pqA, _vA, dt / 3f);
+            Stage(cb, _psA, _ptA, _pqA, _vA, _psB, _ptB, _pqB, _vB, dt / 2f);
+            Stage(cb, _psB, _ptB, _pqB, _vB, _psC, _ptC, _pqC, _vC, dt);
+            // depois do passo o estado novo está em C (que vira 0 na troca)
             if (!HeldSuarez)
             {
-                UpdateBoundary();
-                const float day = 86400f;
-                _cs.SetFloat("Grav", Gravity); _cs.SetFloat("Cpd", Cp); _cs.SetFloat("SigmaSB", 5.670374e-8f);
-                _cs.SetFloat("Lv", Lv); _cs.SetFloat("Ls", Ls); _cs.SetFloat("Lf", Lf); _cs.SetFloat("Rv", Rv);
-                _cs.SetFloat("RefClear", RefClear); _cs.SetFloat("CloudAlb", CloudAlb);
-                _cs.SetFloat("AbsSwDry", AbsSwDry); _cs.SetFloat("AbsSwVap", AbsSwVap);
-                _cs.SetFloat("TauDry", TauDry + TauCo2PerLn * Mathf.Log(Mathf.Max(Co2Ppm, 1f) / 280f));
-                _cs.SetFloat("KappaVap", KappaVap); _cs.SetFloat("CloudTau", CloudTau);
-                _cs.SetFloat("RhCloud", RhCloud); _cs.SetFloat("RhCloudHigh", RhCloudHigh); _cs.SetFloat("RhConv", RhConv); _cs.SetFloat("DryLapse", Gravity / Cp);
-                _cs.SetFloat("CdSea", CdSea); _cs.SetFloat("CdLand", CdLand); _cs.SetFloat("Gust", Gust);
-                _cs.SetFloat("CLand", CLand); _cs.SetFloat("CIce", CIce);
-                _cs.SetFloat("AlbSea", AlbSea); _cs.SetFloat("AlbSeaIce", AlbSeaIce); _cs.SetFloat("AlbLand", AlbLand);
-                _cs.SetFloat("AlbSnow", AlbSnow); _cs.SetFloat("AlbSheet", AlbSheet); _cs.SetFloat("SeaIceT", SeaIceT);
-                _cs.SetFloat("BucketCap", BucketCap);
-                _cs.SetFloat("PblSigma", PblSigma); _cs.SetFloat("PblRate", PblRatePerDay / day);
-                _cs.SetFloat("SpongeRate", SpongePerDay / day);
-                _cs.SetBuffer(_kPhC, "PsIn", _ps0); _cs.SetBuffer(_kPhC, "PTRW", _pt0); _cs.SetBuffer(_kPhC, "PQRW", _pq0); _cs.SetBuffer(_kPhC, "VIn", _v0);
-                _cs.Dispatch(_kPhC, _gC, 1, 1);
-                _cs.SetBuffer(_kPhV, "PsIn", _ps0); _cs.SetBuffer(_kPhV, "VRW", _v0);
-                _cs.Dispatch(_kPhV, _gV, 1, 1);
-                _accSteps++;
+                cb.SetComputeBufferParam(_cs, _kPhC, "PsIn", _psC); cb.SetComputeBufferParam(_cs, _kPhC, "PTRW", _ptC);
+                cb.SetComputeBufferParam(_cs, _kPhC, "PQRW", _pqC); cb.SetComputeBufferParam(_cs, _kPhC, "VIn", _vC);
+                cb.DispatchCompute(_cs, _kPhC, _gC, 1, 1);
+                cb.SetComputeBufferParam(_cs, _kPhV, "PsIn", _psC); cb.SetComputeBufferParam(_cs, _kPhV, "VRW", _vC);
+                cb.DispatchCompute(_cs, _kPhV, _gV, 1, 1);
             }
             else
             {
-                const float day = 86400f;
-                _cs.SetFloat("HsT0", HsT0); _cs.SetFloat("HsDTy", HsDTy); _cs.SetFloat("HsDThz", HsDThz);
-                _cs.SetFloat("HsKa", HsKaPerDay / day); _cs.SetFloat("HsKs", HsKsPerDay / day); _cs.SetFloat("HsKf", HsKfPerDay / day);
-                _cs.SetFloat("HsSigmaB", HsSigmaB);
-                _cs.SetBuffer(_kHsC, "PsIn", _ps0); _cs.SetBuffer(_kHsC, "PTRW", _pt0);
-                _cs.Dispatch(_kHsC, _gC, 1, 1);
-                _cs.SetBuffer(_kHsV, "VRW", _v0);
-                _cs.Dispatch(_kHsV, _gV, 1, 1);
+                cb.SetComputeBufferParam(_cs, _kHsC, "PsIn", _psC); cb.SetComputeBufferParam(_cs, _kHsC, "PTRW", _ptC);
+                cb.DispatchCompute(_cs, _kHsC, _gC, 1, 1);
+                cb.SetComputeBufferParam(_cs, _kHsV, "VRW", _vC);
+                cb.DispatchCompute(_cs, _kHsV, _gV, 1, 1);
             }
-            Day += dt / 86400.0;
+            return cb;
         }
 
         /// <summary>Insolação do dia e temperatura do mar (uma vez por hora simulada).</summary>
@@ -387,20 +442,22 @@ namespace Planeta
             _sst.SetData(SeaTempK);
         }
 
-        void Stage(ComputeBuffer psIn, ComputeBuffer ptIn, ComputeBuffer pqIn, ComputeBuffer vIn,
+        void Stage(UnityEngine.Rendering.CommandBuffer cb, ComputeBuffer psIn, ComputeBuffer ptIn, ComputeBuffer pqIn, ComputeBuffer vIn,
                    ComputeBuffer psOut, ComputeBuffer ptOut, ComputeBuffer pqOut, ComputeBuffer vOut, float stageDt)
         {
-            _cs.SetFloat("StageDt", stageDt);
-            _cs.SetBuffer(_kCell, "PsIn", psIn); _cs.SetBuffer(_kCell, "PTIn", ptIn); _cs.SetBuffer(_kCell, "VIn", vIn); _cs.SetBuffer(_kCell, "PQIn", pqIn);
-            _cs.Dispatch(_kCell, _gC, 1, 1);
-            _cs.SetBuffer(_kVert, "PsIn", psIn); _cs.SetBuffer(_kVert, "VIn", vIn);
-            _cs.Dispatch(_kVert, _gV, 1, 1);
-            _cs.SetBuffer(_kUpdC, "Ps0", _ps0); _cs.SetBuffer(_kUpdC, "PT0", _pt0);
-            _cs.SetBuffer(_kUpdC, "PsOut", psOut); _cs.SetBuffer(_kUpdC, "PTOut", ptOut);
-            _cs.SetBuffer(_kUpdC, "PQ0", _pq0); _cs.SetBuffer(_kUpdC, "PQOut", pqOut);
-            _cs.Dispatch(_kUpdC, _gC, 1, 1);
-            _cs.SetBuffer(_kUpdV, "V0", _v0); _cs.SetBuffer(_kUpdV, "VOut", vOut);
-            _cs.Dispatch(_kUpdV, _gV, 1, 1);
+            cb.SetComputeFloatParam(_cs, "StageDt", stageDt);
+            cb.SetComputeBufferParam(_cs, _kCell, "PsIn", psIn); cb.SetComputeBufferParam(_cs, _kCell, "PTIn", ptIn);
+            cb.SetComputeBufferParam(_cs, _kCell, "PQIn", pqIn); cb.SetComputeBufferParam(_cs, _kCell, "VIn", vIn);
+            cb.DispatchCompute(_cs, _kCell, _gC, 1, 1);
+            cb.SetComputeBufferParam(_cs, _kVert, "PsIn", psIn); cb.SetComputeBufferParam(_cs, _kVert, "VIn", vIn);
+            cb.DispatchCompute(_cs, _kVert, _gV, 1, 1);
+            cb.SetComputeBufferParam(_cs, _kUpdC, "Ps0", _ps0); cb.SetComputeBufferParam(_cs, _kUpdC, "PT0", _pt0);
+            cb.SetComputeBufferParam(_cs, _kUpdC, "PQ0", _pq0);
+            cb.SetComputeBufferParam(_cs, _kUpdC, "PsOut", psOut); cb.SetComputeBufferParam(_cs, _kUpdC, "PTOut", ptOut);
+            cb.SetComputeBufferParam(_cs, _kUpdC, "PQOut", pqOut);
+            cb.DispatchCompute(_cs, _kUpdC, _gC, 1, 1);
+            cb.SetComputeBufferParam(_cs, _kUpdV, "V0", _v0); cb.SetComputeBufferParam(_cs, _kUpdV, "VOut", vOut);
+            cb.DispatchCompute(_cs, _kUpdV, _gV, 1, 1);
         }
 
         /// <summary>Copia o estado da placa para Ps, PT e Vel (espera a placa terminar).</summary>
@@ -477,6 +534,7 @@ namespace Planeta
 
         public void Dispose()
         {
+            _cb0?.Release(); _cb1?.Release(); _cb0 = _cb1 = null;
             foreach (var b in new[] { _ps0, _psA, _psB, _psC, _pt0, _ptA, _ptB, _ptC, _v0, _vA, _vB, _vC, _dps, _dpt, _diag, _sdot, _dv,
                                       _cellVert, _cellNb, _edgeLen, _diffW, _edgeN, _edgeT, _area, _phiS, _cellPos,
                                       _vertCells, _vertNb, _gw, _lapW, _vertPos, _cor, _sigMid, _dSig, _sigInt,
