@@ -492,10 +492,64 @@ namespace Planeta
             _sfcDiag.GetData(SfcDiag); _sfcDiag2.GetData(SfcDiag2); _stress.GetData(Stress);
         }
 
+        Vector4[] _zero4; Vector3[] _zero3;
+
         void ClearAccumulators()
         {
-            _acc.SetData(new Vector4[NC]); _stressAcc.SetData(new Vector3[NV]);
+            _zero4 ??= new Vector4[NC]; _zero3 ??= new Vector3[NV];
+            _acc.SetData(_zero4); _stressAcc.SetData(_zero3);
             _accSteps = 0;
+        }
+
+        /// <summary>Médias dos fluxos de superfície num intervalo (para o oceano e o clima de superfície).</summary>
+        public class CouplingData
+        {
+            public double Day;                 // fim do intervalo
+            public float[] Heat, Precip, Evap, Runoff;   // por célula (W/m², kg/m²/s)
+            public float[] SurfaceT;           // temperatura da superfície no fim (K), por célula
+            public Vector3[] Stress;           // N/m² por vértice da atmosfera
+            public CouplingData(int nc, int nv)
+            {
+                Heat = new float[nc]; Precip = new float[nc]; Evap = new float[nc]; Runoff = new float[nc];
+                SurfaceT = new float[nc]; Stress = new Vector3[nv];
+            }
+        }
+
+        /// <summary>
+        /// Versão sem espera de TakeCouplingAverages: pede à placa as médias desde a última troca
+        /// e chama done (na thread do Unity, alguns quadros depois) quando chegarem. Não trava o VR.
+        /// </summary>
+        public bool RequestCouplingAverages(Action<CouplingData> done)
+        {
+            if (_accSteps == 0) return false;
+            float inv = 1f / _accSteps;
+            var d = new CouplingData(NC, NV) { Day = Day };
+            int pending = 3;
+            bool failed = false;
+            void Finish() { if (--pending == 0 && !failed) done(d); }
+            UnityEngine.Rendering.AsyncGPUReadback.Request(_acc, r =>
+            {
+                if (r.hasError) { failed = true; Finish(); return; }
+                var a = r.GetData<Vector4>();
+                for (int c = 0; c < NC; c++) { var v = a[c]; d.Heat[c] = v.x * inv; d.Precip[c] = v.y * inv; d.Evap[c] = v.z * inv; d.Runoff[c] = v.w * inv; }
+                Finish();
+            });
+            UnityEngine.Rendering.AsyncGPUReadback.Request(_stressAcc, r =>
+            {
+                if (r.hasError) { failed = true; Finish(); return; }
+                var a = r.GetData<Vector3>();
+                for (int v = 0; v < NV; v++) d.Stress[v] = a[v] * inv;
+                Finish();
+            });
+            UnityEngine.Rendering.AsyncGPUReadback.Request(_sfcDiag, r =>
+            {
+                if (r.hasError) { failed = true; Finish(); return; }
+                var a = r.GetData<Vector4>();
+                for (int c = 0; c < NC; c++) d.SurfaceT[c] = a[c].x;
+                Finish();
+            });
+            ClearAccumulators();
+            return true;
         }
 
         /// <summary>
@@ -522,13 +576,15 @@ namespace Planeta
         /// Tensão do vento (leste, norte; N/m²) num ponto qualquer, interpolando os vértices da
         /// malha da atmosfera (para levar ao oceano, que tem outra malha).
         /// </summary>
-        public void StressAt(double x, double y, double z, out float east, out float north)
+        public void StressAt(double x, double y, double z, out float east, out float north) => StressAt(CoupleStress, x, y, z, out east, out north);
+
+        public void StressAt(Vector3[] stress, double x, double y, double z, out float east, out float north)
         {
             int c = Grid.Locate(x, y, z, out float fi, out float fj);
             float w0 = (1 - fi) * (1 - fj), w1 = fi * (1 - fj), w2 = fi * fj, w3 = (1 - fi) * fj;
             var g = Grid;
-            Vector3 s = w0 * CoupleStress[g.CellVert[4 * c]] + w1 * CoupleStress[g.CellVert[4 * c + 1]]
-                      + w2 * CoupleStress[g.CellVert[4 * c + 2]] + w3 * CoupleStress[g.CellVert[4 * c + 3]];
+            Vector3 s = w0 * stress[g.CellVert[4 * c]] + w1 * stress[g.CellVert[4 * c + 1]]
+                      + w2 * stress[g.CellVert[4 * c + 2]] + w3 * stress[g.CellVert[4 * c + 3]];
             CubeGrid.Basis(x, y, z, out double ex, out double ey, out double ez, out double nx, out double ny, out double nz);
             east = (float)(s.x * ex + s.y * ey + s.z * ez);
             north = (float)(s.x * nx + s.y * ny + s.z * nz);
