@@ -18,6 +18,7 @@
 #pragma kernel HeldSuarezVerts
 #pragma kernel PhysicsCells
 #pragma kernel PhysicsVerts
+#pragma kernel ClearAcc
 
 #define K 8
 
@@ -654,4 +655,13 @@ void UpdateAll(uint3 id : SV_DispatchThreadID)
             VOut[k2 * NV + i] = u - dot(u, r) * r;
         }
     }
+}
+
+// zera as somas do acoplamento na placa (SetData a cada hora vazava memória temporária da placa em lote)
+[numthreads(64, 1, 1)]
+void ClearAcc(uint3 id : SV_DispatchThreadID)
+{
+    int i = (int)id.x;
+    if (i < NC) AccW[i] = float4(0, 0, 0, 0);
+    if (i < NV) StressAccW[i] = float3(0, 0, 0);
 }

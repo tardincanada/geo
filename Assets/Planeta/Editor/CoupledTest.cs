@@ -136,7 +136,7 @@ namespace Planeta
                         }
                         // médias diárias de fluxos e tensão do vento no mar
                         var g = grids.ClimateGrid;
-                        atm.ReadBack();
+                        atm.ReadSurface();
                         climate.UpdateDiagnostics();
                         {
                             int mo = Month(climate.DayOfYear);

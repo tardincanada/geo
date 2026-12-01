@@ -94,7 +94,7 @@ namespace Planeta
         float[][] _sstMonths;
 
         readonly ComputeShader _cs;
-        readonly int _kCell, _kVert, _kUpdC, _kUpdV, _kHsC, _kHsV, _kPhC, _kPhV, _kUpd;
+        readonly int _kCell, _kVert, _kUpdC, _kUpdV, _kHsC, _kHsV, _kPhC, _kPhV, _kUpd, _kClr;
         readonly int _gC, _gV, _gA;
 
         // estados: 0 = início do passo, A e B = estágios, C = fim (troca com 0)
@@ -125,9 +125,9 @@ namespace Planeta
             _kCell = _cs.FindKernel("CellColumn"); _kVert = _cs.FindKernel("VertexMomentum");
             _kUpdC = _cs.FindKernel("UpdateCells"); _kUpdV = _cs.FindKernel("UpdateVerts");
             _kHsC = _cs.FindKernel("HeldSuarezCells"); _kHsV = _cs.FindKernel("HeldSuarezVerts");
-            _kPhC = _cs.FindKernel("PhysicsCells"); _kPhV = _cs.FindKernel("PhysicsVerts"); _kUpd = _cs.FindKernel("UpdateAll");
+            _kPhC = _cs.FindKernel("PhysicsCells"); _kPhV = _cs.FindKernel("PhysicsVerts"); _kUpd = _cs.FindKernel("UpdateAll"); _kClr = _cs.FindKernel("ClearAcc");
             _gC = (NC + 63) / 64; _gV = (NV + 63) / 64; _gA = (Math.Max(NC, NV) + 63) / 64;
-            foreach (int k in new[] { _kCell, _kVert, _kUpdC, _kUpdV, _kHsC, _kHsV, _kPhC, _kPhV, _kUpd })
+            foreach (int k in new[] { _kCell, _kVert, _kUpdC, _kUpdV, _kHsC, _kHsV, _kPhC, _kPhV, _kUpd, _kClr })
                 if (!_cs.IsSupported(k)) throw new Exception("o compute shader AtmosphereDynamics não compilou nesta placa (veja os erros de shader no log)");
 
             SurfaceElevM = new float[NC];
@@ -157,7 +157,10 @@ namespace Planeta
             _vertCells = new ComputeBuffer(NV, 16); _vertNb = new ComputeBuffer(NV, 16);
             _gw = F3(4 * NV); _lapW = new ComputeBuffer(NV, 16); _vertPos = F3(NV); _cor = F(NV);
             _sigMid = F(L); _dSig = F(L); _sigInt = F(L + 1);
-            _insol = F(NC); _kind = F(NC); _sst = F(NC); _ts = F(NC);
+            // insolação e mar mudam a cada hora: memória que a CPU escreve direto (SetData repetido vazava memória temporária da placa)
+            _insol = new ComputeBuffer(NC, 4, ComputeBufferType.Structured, ComputeBufferMode.SubUpdates);
+            _sst = new ComputeBuffer(NC, 4, ComputeBufferType.Structured, ComputeBufferMode.SubUpdates);
+            _kind = F(NC); _ts = F(NC);
             _sfcDiag = new ComputeBuffer(NC, 16); _sfcDiag2 = new ComputeBuffer(NC, 16); _stress = F3(NV);
             _acc = new ComputeBuffer(NC, 16); _stressAcc = F3(NV);
             CoupleHeat = new float[NC]; CouplePrecip = new float[NC]; CoupleEvap = new float[NC]; CoupleRunoff = new float[NC];
@@ -215,7 +218,7 @@ namespace Planeta
             var sm = new float[Layers]; var ds = new float[Layers];
             for (int k = 0; k < Layers; k++) { sm[k] = SigmaMid(k); ds[k] = SigmaInt[k + 1] - SigmaInt[k]; }
             _sigMid.SetData(sm); _dSig.SetData(ds); _sigInt.SetData(SigmaInt);
-            _kind.SetData(SurfaceKind); _sst.SetData(SeaTempK);
+            _kind.SetData(SurfaceKind); Upload(_sst, SeaTempK);
 
             foreach (int k in new[] { _kCell, _kVert, _kUpdC, _kUpdV, _kHsC, _kHsV, _kPhC, _kPhV, _kUpd })
             {
@@ -422,14 +425,14 @@ namespace Planeta
             double k = SolarConstant / Math.PI / (r * r);
             for (int c = 0; c < NC; c++)
                 InsolationTop[c] = (float)ClimateModel.DailyInsolation(Math.Asin(Math.Max(-1.0, Math.Min(1.0, Grid.CZ[c]))), dec, k);
-            _insol.SetData(InsolationTop);
+            Upload(_insol, InsolationTop);
             if (_sstMonths != null)
             {
                 double m = (doy - 15.2) / 30.44;
                 int m0 = (((int)Math.Floor(m)) % 12 + 12) % 12, m1 = (m0 + 1) % 12;
                 float t = (float)(m - Math.Floor(m));
                 for (int c = 0; c < NC; c++) SeaTempK[c] = _sstMonths[m0][c] + t * (_sstMonths[m1][c] - _sstMonths[m0][c]);
-                _sst.SetData(SeaTempK);
+                Upload(_sst, SeaTempK);
             }
         }
 
@@ -469,7 +472,7 @@ namespace Planeta
         {
             _sstMonths = null;
             Array.Copy(kelvin, SeaTempK, NC);
-            _sst.SetData(SeaTempK);
+            Upload(_sst, SeaTempK);
         }
 
         void Stage(UnityEngine.Rendering.CommandBuffer cb, ComputeBuffer psIn, ComputeBuffer ptIn, ComputeBuffer pqIn, ComputeBuffer vIn,
@@ -503,12 +506,29 @@ namespace Planeta
             for (int c = 0; c < NC; c++) kelvin[c] = SfcDiag[c].x;
         }
 
+        static void Upload(ComputeBuffer b, float[] data)
+        {
+            var na = b.BeginWrite<float>(0, data.Length);
+            na.CopyFrom(data);
+            b.EndWrite<float>(data.Length);
+        }
+
+        /// <summary>Lê só os diagnósticos da superfície (leve; para testes que olham todo dia).</summary>
+        public void ReadSurface()
+        {
+            _sfcDiag.GetData(SfcDiag); _sfcDiag2.GetData(SfcDiag2); _sfcDiag3.GetData(SfcDiag3);
+        }
+
         Vector4[] _zero4; Vector3[] _zero3;
 
         void ClearAccumulators()
         {
             _zero4 ??= new Vector4[NC]; _zero3 ??= new Vector3[NV];
-            _acc.SetData(_zero4); _stressAcc.SetData(_zero3);
+            {
+                _cs.SetInt("NC", NC); _cs.SetInt("NV", NV);
+                _cs.SetBuffer(_kClr, "AccW", _acc); _cs.SetBuffer(_kClr, "StressAccW", _stressAcc);
+                _cs.Dispatch(_kClr, _gA, 1, 1);
+            }
             _accSteps = 0;
         }
 
