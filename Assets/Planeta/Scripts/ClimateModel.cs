@@ -113,6 +113,55 @@ namespace Planeta
             UpdateDiagnostics();
         }
 
+        /// <summary>
+        /// Versão da física do clima: aumentar sempre que uma mudança no código alterar o resultado,
+        /// para que partidas salvas em disco sejam recalculadas.
+        /// </summary>
+        public const int PhysicsVersion = 1;
+
+        /// <summary>Impressão digital dos parâmetros que mudam o clima equilibrado.</summary>
+        public uint ParamKey()
+        {
+            uint h = 2166136261u;
+            void Add(float x) { foreach (var b in BitConverter.GetBytes(x)) { h ^= b; h *= 16777619u; } }
+            Add(PhysicsVersion); Add(Grid.N); Add(ObliquityDeg); Add(Eccentricity); Add(PerihelionLonDeg);
+            Add(SolarConstant); Add(Co2Ppm); Add((float)RadiusM);
+            for (int i = 0; i < Count; i++) { Add(_lapse[i]); h ^= (byte)((_ocean[i] ? 1 : 0) | (_sheet[i] ? 2 : 0)); h *= 16777619u; }
+            return h;
+        }
+
+        /// <summary>Estado completo (temperatura, calendário e médias anuais), para salvar a partida.</summary>
+        public byte[] SaveState()
+        {
+            using (var ms = new System.IO.MemoryStream())
+            using (var w = new System.IO.BinaryWriter(ms))
+            {
+                w.Write(Count); w.Write(Day); w.Write(CompletedYears); w.Write(HasAnnualMean);
+                w.Write(_annualSeconds); w.Write(_accYear);
+                foreach (var arr in new[] { T, AnnualMean, _annualAcc }) foreach (float x in arr) w.Write(x);
+                w.Flush();
+                return ms.ToArray();
+            }
+        }
+
+        public bool LoadState(byte[] b)
+        {
+            try
+            {
+                using (var r = new System.IO.BinaryReader(new System.IO.MemoryStream(b)))
+                {
+                    if (r.ReadInt32() != Count) return false;
+                    Day = r.ReadDouble(); CompletedYears = r.ReadInt32(); HasAnnualMean = r.ReadBoolean();
+                    _annualSeconds = r.ReadDouble(); _accYear = r.ReadInt32();
+                    foreach (var arr in new[] { T, AnnualMean, _annualAcc }) for (int i = 0; i < Count; i++) arr[i] = r.ReadSingle();
+                }
+                ComputeInsolation(DayOfYear);
+                UpdateDiagnostics();
+                return true;
+            }
+            catch (Exception) { return false; }
+        }
+
         public void Spinup(int years)
         {
             int steps = (int)(years * DaysPerYear * 86400.0 / StepSeconds);

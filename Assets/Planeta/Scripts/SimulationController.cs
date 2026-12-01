@@ -19,7 +19,8 @@ namespace Planeta
 
         // ---------- Configuração ----------
         public float GlobeRadius = 0.35f;      // metros em VR
-        public int SpinupYears = 4;
+        public const int DefaultSpinupYears = 4;
+        public int SpinupYears = DefaultSpinupYears;
 
         static readonly float[] Speeds = { 1f / 24f, 0.25f, 1f, 5f, 15f, 30f, 60f, 120f }; // dias simulados por segundo
         static readonly string[] SpeedNames = { "1 hora/s", "6 horas/s", "1 dia/s", "5 dias/s", "15 dias/s", "1 mês/s", "2 meses/s", "4 meses/s" };
@@ -63,13 +64,10 @@ namespace Planeta
         {
             Application.targetFrameRate = -1;
             _earth = PlanetData.LoadEarth();
-            var spin = Resources.Load<TextAsset>("earth_ocean_spinup");
-            var grids = PlanetGrids.Earth(_earth);
-            _runner = new SimulationRunner(grids, spin != null ? spin.bytes : null, SpinupYears);
+            _runner = SimulationRunner.ForEarth(_earth, SpinupYears);
+            // partidas prontas: primeiro as que vêm com o jogo, depois as já calculadas neste PC
+            _runner.BakedDir = System.IO.Path.Combine(Application.streamingAssetsPath, "partida");
             _runner.CacheDir = System.IO.Path.Combine(Application.persistentDataPath, "equilibrio");
-            _runner.Ocean.SetObservedWind(NoaaField.Load("noaa_taux"), NoaaField.Load("noaa_tauy"));
-            _runner.Ocean.SetHighResElevation(grids.HiResSurface, grids.HiW, grids.HiH);
-            _runner.Ocean.SetSaltData(NoaaField.Load("noaa_evap"), NoaaField.Load("noaa_precip"), NoaaField.Load("noaa_woa_salt"));
             _model = _runner.Climate;
 
             BuildRig();

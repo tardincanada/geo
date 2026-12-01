@@ -80,6 +80,10 @@ namespace Planeta
 
         /// <summary>Pasta onde o equilíbrio do oceano calculado no próprio PC fica guardado (null = não guarda).</summary>
         public string CacheDir;
+        /// <summary>Pasta só de leitura com partidas prontas que vêm com o jogo (presets), olhada antes do cache.</summary>
+        public string BakedDir;
+        /// <summary>Caminho da partida salva usada no último início (vazio se foi calculada agora).</summary>
+        public string LoadedStartFrom { get; private set; }
         public int OceanSpinupYears = 10;
 
         public SimulationRunner(PlanetGrids planet, byte[] oceanSpinup, int spinupYears)
@@ -93,6 +97,17 @@ namespace Planeta
             CoupleOceanToClimate(Ocean, Climate, planet);
             _front = NewSnapshot(); _back = NewSnapshot(); _reading = NewSnapshot();
             _thread = new Thread(Loop) { IsBackground = true, Name = "Simulação do planeta", Priority = ThreadPriority.BelowNormal };
+        }
+
+        /// <summary>A Terra com os dados observados (vento, relevo fino, sal), pronta para Start ou PrepareBlocking.</summary>
+        public static SimulationRunner ForEarth(PlanetData earth, int spinupYears)
+        {
+            var grids = PlanetGrids.Earth(earth);
+            var r = new SimulationRunner(grids, null, spinupYears);
+            r.Ocean.SetObservedWind(NoaaField.Load("noaa_taux"), NoaaField.Load("noaa_tauy"));
+            r.Ocean.SetHighResElevation(grids.HiResSurface, grids.HiW, grids.HiH);
+            r.Ocean.SetSaltData(NoaaField.Load("noaa_evap"), NoaaField.Load("noaa_precip"), NoaaField.Load("noaa_woa_salt"));
+            return r;
         }
 
         public static int[] ClimateToOceanVertex(PlanetGrids p)
@@ -173,10 +188,85 @@ namespace Planeta
             catch (Exception e) { Error = e; }
         }
 
+        /// <summary>
+        /// Chave da partida inicial: configuração do oceano, parâmetros do clima e duração dos
+        /// aquecimentos. Igual = mesmo resultado, então a partida pode vir do disco.
+        /// </summary>
+        public uint StartKey()
+        {
+            uint h = 2166136261u;
+            void Add(uint x) { foreach (var b in BitConverter.GetBytes(x)) { h ^= b; h *= 16777619u; } }
+            Add(1u);   // versão do formato da partida
+            Add(Ocean.StateKey()); Add(Climate.ParamKey());
+            Add((uint)_spinupYears); Add((uint)OceanSpinupYears);
+            return h;
+        }
+
+        string StartFileName() => $"partida_{StartKey():x8}.bytes";
+
+        bool TryLoadStart()
+        {
+            string name = StartFileName();
+            foreach (var dir in new[] { BakedDir, CacheDir })
+            {
+                if (string.IsNullOrEmpty(dir)) continue;
+                string path = System.IO.Path.Combine(dir, name);
+                try
+                {
+                    if (!System.IO.File.Exists(path)) continue;
+                    using (var r = new System.IO.BinaryReader(System.IO.File.OpenRead(path)))
+                    {
+                        if (new string(r.ReadChars(4)) != "PTD1" || r.ReadUInt32() != StartKey()) continue;
+                        var ob = r.ReadBytes(r.ReadInt32());
+                        var cb = r.ReadBytes(r.ReadInt32());
+                        if (!Ocean.LoadState(ob) || !Climate.LoadState(cb)) continue;
+                    }
+                    LoadedStartFrom = path;
+                    return true;
+                }
+                catch (Exception) { }
+            }
+            return false;
+        }
+
+        void SaveStart(string dir)
+        {
+            if (string.IsNullOrEmpty(dir)) return;
+            try
+            {
+                System.IO.Directory.CreateDirectory(dir);
+                string path = System.IO.Path.Combine(dir, StartFileName());
+                var ob = Ocean.SaveState(); var cb = Climate.SaveState();
+                using (var w = new System.IO.BinaryWriter(System.IO.File.Create(path + ".tmp")))
+                {
+                    w.Write("PTD1".ToCharArray()); w.Write(StartKey());
+                    w.Write(ob.Length); w.Write(ob); w.Write(cb.Length); w.Write(cb);
+                }
+                if (System.IO.File.Exists(path)) System.IO.File.Delete(path);
+                System.IO.File.Move(path + ".tmp", path);
+            }
+            catch (Exception) { }
+        }
+
+        /// <summary>Prepara a partida sem thread (ferramentas do editor) e a salva em saveDir.</summary>
+        public void PrepareBlocking(string saveDir)
+        {
+            _running = true;
+            Reset();
+            if (LoadedStartFrom == null) SaveStart(saveDir);
+            else if (!string.IsNullOrEmpty(saveDir) && System.IO.Path.GetDirectoryName(LoadedStartFrom) != System.IO.Path.GetFullPath(saveDir))
+                SaveStart(saveDir);
+            _running = false;
+        }
+
         void Reset()
         {
-            Status = "preparando o oceano";
+            Status = "preparando o planeta";
+            LoadedStartFrom = null;
             Ocean.Setup(Planet.OceanTerrain);
+            Climate.LoadSurface(Planet.ClimateTerrain);
+            Climate.ResetTemperature();
+            if (TryLoadStart()) { SampleOcean(); Status = ""; return; }   // início rápido: partida já calculada
             bool loaded = Ocean.LoadState(_oceanSpinup);
             if (!loaded) loaded = SpinupOceanOrLoadCache();
             Climate.LoadSurface(Planet.ClimateTerrain);
@@ -190,6 +280,8 @@ namespace Planeta
                 if (s % 2000 == 0) Status = $"equilibrando o clima: {100 * s / steps}%";
                 StepAll(!loaded);
             }
+            // guarda a partida pronta para os próximos inícios (se não foi interrompida)
+            if (!_resetRequested && _running) SaveStart(CacheDir);
             Status = "";
         }
 
