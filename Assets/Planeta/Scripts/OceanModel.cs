@@ -224,6 +224,8 @@ namespace Planeta
             foreach (var b in BitConverter.GetBytes(PerennialIceStartC)) Add(b);
             foreach (var b in BitConverter.GetBytes(RunoffFraction)) Add(b);
             foreach (var b in BitConverter.GetBytes(HDiff)) Add(b);
+            foreach (var b in BitConverter.GetBytes(StraitSpeed)) Add(b);
+            foreach (var b in BitConverter.GetBytes(MinThickForSalt)) Add(b);
             foreach (var b in BitConverter.GetBytes(SinkDepthRange)) Add(b);
             foreach (var b in BitConverter.GetBytes(SinkMax)) Add(b);
             foreach (var b in BitConverter.GetBytes(TauHYears)) Add(b);

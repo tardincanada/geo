@@ -26,7 +26,9 @@ namespace Planeta
         public float StraitWidthM = 20000f;      // largura efetiva de um estreito
 
         const float S0 = 35f;
-        const float MinThickForSalt = 100f, MaxThickForSalt = 1000f;
+        /// <summary>Espessura mínima da camada que recebe chuva, rios e evaporação (m).</summary>
+        public float MinThickForSalt = 100f;
+        const float MaxThickForSalt = 1000f;
 
         // ---------- Estado ----------
         public float[] S;                        // salinidade (g/kg), por célula
@@ -337,6 +339,19 @@ namespace Planeta
         public float SinkDepthRange = 600f;
 
         /// <summary>Células ligadas por estreito (pares), para testes de passagem.</summary>
+        /// <summary>Soma de |vazão| (Sv) dos estreitos com as duas pontas dentro de uma caixa lat/lon, no último passo.</summary>
+        public float StraitFlowSv(float lat0, float lat1, float lon0, float lon1)
+        {
+            double q = 0;
+            for (int k = 0; k < _straits.Count; k++)
+            {
+                var s = _straits[k];
+                bool In(int c) => Grid.Lat[c] >= lat0 && Grid.Lat[c] <= lat1 && Grid.Lon[c] >= lon0 && Grid.Lon[c] <= lon1;
+                if (In(s.A) && In(s.B)) q += Math.Abs(_straitQ[k]);
+            }
+            return (float)(q / 1e6);
+        }
+
         public IEnumerable<(int a, int b)> StraitCells()
         {
             foreach (var s in _straits) yield return (s.A, s.B);
