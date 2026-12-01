@@ -383,6 +383,8 @@ namespace Planeta
         void StepWithAtmosphere(float dt)
         {
             var nb = Grid.Nb;
+            // no modo antigo T sob o gelo é a superfície do gelo; aqui é a água (a superfície fica com a atmosfera)
+            for (int i = 0; i < Count; i++) if (_ocean[i] && (IceThick[i] > 0f || T[i] < Tf)) T[i] = Tf;
             for (int i = 0; i < Count; i++)
             {
                 float t = T[i];
@@ -400,7 +402,6 @@ namespace Planeta
                         int s = 4 * i + e, j = nb[s];
                         if (!_ocean[j]) continue;
                         diff += _diffW[s] * (OceanDiffusion / D) * (T[j] - t);   // conserva: mesmo peso dos dois lados da aresta
-                        if (t <= -1.8f) continue;
                         float un = vx * Grid.ENx[s] + vy * Grid.ENy[s] + vz * Grid.ENz[s];
                         if (un < 0f) adv += -un * _advW[s] * (T[j] - t);
                     }
@@ -408,15 +409,30 @@ namespace Planeta
                     float up = 0f;
                     if (UpwellFactor > 0f && Upwelling[i] > 0f)
                         up = Upwelling[i] * UpwellFactor / MixDepth * (float)Math.Exp(-Math.Max(50f, ThermoclineDepth[i]) / UpwellScaleM) * (UpwellT - t);
-                    float tn = t + (AtmHeat[i] + diff) * dt / COcean + dt * adv * OceanHeatFactor + dt * up;
-                    _next[i] = tn < -1.8f ? -1.8f : tn;   // abaixo disso a água vira gelo (a atmosfera cuida da superfície do gelo)
+                    // calor que chega à água (W/m²): atmosfera (sob o gelo, o que o gelo conduz para cima e o
+                    // derretimento por cima), vizinhos, correntes e água que sobe
+                    float q = AtmHeat[i] + diff + COcean * (adv * OceanHeatFactor + up);
+                    float ice = IceThick[i];
+                    float tn;
+                    if (ice > 0f)
+                    {
+                        // com gelo a água fica no ponto de congelamento: o calor derrete ou engrossa o gelo
+                        ice -= q * dt / RhoLIce;
+                        if (ice <= 0f) { tn = Tf + (-ice) * RhoLIce / COcean; ice = 0f; } else tn = Tf;
+                    }
+                    else
+                    {
+                        tn = t + q * dt / COcean;
+                        if (tn < Tf) { ice = (Tf - tn) * COcean / RhoLIce; tn = Tf; }   // o frio extra vira gelo
+                    }
+                    IceThick[i] = ice;
+                    _next[i] = tn;
                 }
                 float ts = _next[i] - _lapse[i];
                 bool ocean = _ocean[i];
-                float frozen = ocean ? (_next[i] <= -1.8f ? 1f : 0f) : Clamp01((0f - ts) / 10f);
+                float frozen = ocean ? (IceThick[i] > 0f ? 1f : 0f) : Clamp01((0f - ts) / 10f);
                 if (_sheet[i]) frozen = 1f;
                 Frozen[i] = frozen;
-                if (ocean) IceThick[i] = frozen >= 1f ? IceFullM : 0f;   // por enquanto a atmosfera trata o gelo marinho como tudo ou nada por célula
                 Albedo[i] = _baseAlbedo[i] + frozen * (AlbedoFrozen - _baseAlbedo[i]);
             }
             Array.Copy(_next, T, Count);

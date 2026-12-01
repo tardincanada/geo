@@ -134,7 +134,9 @@ namespace Planeta
         /// <summary>Temperatura do mar (K) para a atmosfera, a partir do clima de superfície (°C ao nível do mar).</summary>
         public static void SeaTemperatureFromClimate(ClimateModel climate, float[] kelvin)
         {
-            for (int c = 0; c < kelvin.Length; c++) kelvin[c] = climate.T[c] + 273.15f;
+            // com gelo: o ponto de congelamento (a atmosfera vê gelo); sem gelo: no mínimo um pouco acima dele (água aberta)
+            for (int c = 0; c < kelvin.Length; c++)
+                kelvin[c] = climate.IceThick[c] > 0f ? 271.35f : Math.Max(climate.T[c], -1.7f) + 273.15f;
         }
 
         /// <summary>Médias da última hora sem espera (testes no editor; trava até a placa terminar).</summary>
