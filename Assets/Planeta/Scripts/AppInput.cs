@@ -24,7 +24,13 @@ namespace Planeta
             public bool Secondary, SecondaryDown; // B / Y
             public bool StickClick, StickClickDown;
             public Vector2 Stick;
+            public bool AimValid;              // pose de apontar (OpenXR "pointer"), melhor para o raio
+            public Vector3 AimPosition;
+            public Quaternion AimRotation;
         }
+
+        static readonly InputFeatureUsage<Vector3> PointerPosition = new InputFeatureUsage<Vector3>("PointerPosition");
+        static readonly InputFeatureUsage<Quaternion> PointerRotation = new InputFeatureUsage<Quaternion>("PointerRotation");
 
         public Hand Left, Right;
 
@@ -39,7 +45,7 @@ namespace Planeta
             var dev = InputDevices.GetDeviceAtXRNode(node);
             bool prevGrip = h.Grip, prevTrig = h.Trigger, prevA = h.Primary, prevB = h.Secondary, prevS = h.StickClick;
             h.Valid = dev.isValid;
-            if (!h.Valid) { h.Grip = h.Trigger = h.Primary = h.Secondary = h.StickClick = false; h.Stick = Vector2.zero; }
+            if (!h.Valid) { h.Grip = h.Trigger = h.Primary = h.Secondary = h.StickClick = h.AimValid = false; h.Stick = Vector2.zero; }
             else
             {
                 dev.TryGetFeatureValue(CommonUsages.devicePosition, out h.Position);
@@ -50,6 +56,8 @@ namespace Planeta
                 dev.TryGetFeatureValue(CommonUsages.secondaryButton, out h.Secondary);
                 dev.TryGetFeatureValue(CommonUsages.primary2DAxisClick, out h.StickClick);
                 dev.TryGetFeatureValue(CommonUsages.primary2DAxis, out h.Stick);
+                h.AimValid = dev.TryGetFeatureValue(PointerPosition, out h.AimPosition)
+                             && dev.TryGetFeatureValue(PointerRotation, out h.AimRotation);
             }
             h.GripDown = h.Grip && !prevGrip;
             h.TriggerDown = h.Trigger && !prevTrig;
@@ -73,7 +81,7 @@ namespace Planeta
 
         // ---------- Desktop ----------
 
-        public enum K { Pause, Layer, Faster, Slower, NextParam, PrevParam, Left, Right, Reset, Light, Recenter }
+        public enum K { Pause, Layer, Faster, Slower, NextParam, PrevParam, Left, Right, Reset, Light, Recenter, Panel }
 
         public static bool KeyDown(K k)
         {
@@ -91,6 +99,7 @@ namespace Planeta
                 case K.Reset: return kb.rKey.wasPressedThisFrame;
                 case K.Light: return kb.fKey.wasPressedThisFrame;
                 case K.Recenter: return kb.cKey.wasPressedThisFrame;
+                case K.Panel: return kb.hKey.wasPressedThisFrame;
             }
             return false;
 #elif ENABLE_LEGACY_INPUT_MANAGER
@@ -105,6 +114,7 @@ namespace Planeta
                 case K.Reset: return Input.GetKeyDown(KeyCode.R);
                 case K.Light: return Input.GetKeyDown(KeyCode.F);
                 case K.Recenter: return Input.GetKeyDown(KeyCode.C);
+                case K.Panel: return Input.GetKeyDown(KeyCode.H);
             }
             return false;
 #else
@@ -150,6 +160,24 @@ namespace Planeta
             return Input.mouseScrollDelta.y;
 #else
             return 0f;
+#endif
+        }
+
+        /// <summary>Posição do mouse em pixels (origem no canto inferior esquerdo, como no Unity).</summary>
+        public static bool MouseState(out Vector2 pos, out bool held)
+        {
+#if ENABLE_INPUT_SYSTEM
+            var m = Mouse.current;
+            if (m == null) { pos = Vector2.zero; held = false; return false; }
+            pos = m.position.ReadValue();
+            held = m.leftButton.isPressed;
+            return true;
+#elif ENABLE_LEGACY_INPUT_MANAGER
+            pos = Input.mousePosition;
+            held = Input.GetMouseButton(0);
+            return true;
+#else
+            pos = Vector2.zero; held = false; return false;
 #endif
         }
 

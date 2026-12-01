@@ -1,0 +1,534 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using UnityEngine;
+
+namespace Planeta
+{
+    /// <summary>
+    /// Painel com abas (Camadas, Tempo, Parâmetros, Dados, Ponto). O mesmo painel serve no
+    /// monitor (preso à câmera, no lado direito da tela) e no Quest (flutuando ao lado do globo,
+    /// operado pelo raio do controle direito e o gatilho).
+    /// </summary>
+    public partial class SimulationController
+    {
+        enum Tab { Layers, Time, Params, Data, Point }
+        static readonly string[] TabNames = { "Camadas", "Tempo", "Parâmetros", "Dados", "Ponto" };
+
+        Tab _tab = Tab.Layers;
+        UiPanel _panel;
+        bool _panelVisible = true;
+        Transform _pickMarker;
+        bool _hasPick;
+        float _pickLat, _pickLon;
+
+        // ponteiro do mouse
+        bool _mouseHeldPrev, _pressOnPanel;
+        Vector2 _mouseDownPos;
+        float _panelScreenFraction;   // fração da largura da tela ocupada pelo painel (desktop)
+
+        // raio do controle (VR)
+        Mesh _rayMesh;
+        GameObject _rayGo;
+
+        // ---------- Construção ----------
+
+        void BuildPanel()
+        {
+            Font font = null;
+            try { font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf"); } catch { }
+            if (font == null) try { font = Resources.GetBuiltinResource<Font>("Arial.ttf"); } catch { }
+
+            var go = new GameObject("Painel");
+            _panel = go.AddComponent<UiPanel>();
+            _panel.Width = 110f; _panel.Height = 150f;
+            _panel.Init(font, new Material(Shader.Find("Planeta/Unlit")));
+
+            var mat = new Material(Shader.Find("Planeta/Unlit"));
+            var mk = new GameObject("Ponto escolhido");
+            _pickMarker = mk.transform;
+            _pickMarker.SetParent(_globeT, false);
+            mk.AddComponent<MeshFilter>().sharedMesh = ColoredSphere(new Color(1f, 0.25f, 0.6f));
+            mk.AddComponent<MeshRenderer>().sharedMaterial = mat;
+            _pickMarker.localScale = Vector3.one * 0.025f;
+            mk.SetActive(false);
+
+            _rayGo = new GameObject("Raio do controle");
+            _rayMesh = new Mesh { name = "Raio" };
+            _rayMesh.MarkDynamic();
+            _rayMesh.vertices = new Vector3[2];
+            _rayMesh.colors = new[] { new Color(1f, 1f, 1f), new Color(0.3f, 0.6f, 1f) };
+            _rayMesh.SetIndices(new[] { 0, 1 }, MeshTopology.Lines, 0);
+            _rayGo.AddComponent<MeshFilter>().sharedMesh = _rayMesh;
+            _rayGo.AddComponent<MeshRenderer>().sharedMaterial = mat;
+            _rayGo.SetActive(false);
+        }
+
+        // ---------- Posição do painel ----------
+
+        void PlacePanel()
+        {
+            _panel.gameObject.SetActive(_panelVisible);
+            if (!_panelVisible) { _panelScreenFraction = 0f; return; }
+            float W = _panel.Width, H = _panel.Height;
+            if (_vr)
+            {
+                // ao lado esquerdo do globo, virado para a cabeça
+                Vector3 head = _cam.transform.position;
+                if (AppInput.HeadPose(out var hp, out _)) head = _rig.TransformPoint(hp);
+                var f = _globeT.position - head; f.y = 0f;
+                if (f.sqrMagnitude < 1e-4f) f = Vector3.forward;
+                f.Normalize();
+                var left = -Vector3.Cross(Vector3.up, f);
+                float unit = 0.0042f;   // 110 unidades = 46 cm de largura
+                float r = _globeT.lossyScale.x;
+                var pos = _globeT.position + left * (r * 1.2f + W * unit * 0.5f + 0.04f) - f * 0.08f;
+                var look = pos - head; look.y = 0f;
+                _panel.transform.SetPositionAndRotation(pos, Quaternion.LookRotation(look.sqrMagnitude > 1e-4f ? look.normalized : f, Vector3.up));
+                _panel.transform.localScale = Vector3.one * unit;
+                _panelScreenFraction = 0f;
+            }
+            else
+            {
+                // preso à câmera, encostado no lado direito da tela
+                const float d = 0.5f;
+                float halfH = d * Mathf.Tan(_cam.fieldOfView * 0.5f * Mathf.Deg2Rad);
+                float halfW = halfH * _cam.aspect;
+                float unit = Mathf.Min(2f * halfH * 0.96f / H, 2f * halfW * 0.55f / W);
+                float margin = halfH * 0.03f;
+                float x = halfW - W * unit * 0.5f - margin;
+                var ct = _cam.transform;
+                _panel.transform.SetPositionAndRotation(ct.position + ct.rotation * new Vector3(x, 0f, d), ct.rotation);
+                _panel.transform.localScale = Vector3.one * unit;
+                _panelScreenFraction = (W * unit + margin) / (2f * halfW);
+            }
+        }
+
+        // ---------- Ponteiro ----------
+
+        /// <summary>Mouse: cliques no painel, arrastar fora dele gira, clique curto no globo escolhe um ponto.
+        /// Devolve true se o arraste atual deve girar a câmera.</summary>
+        bool DesktopPointer()
+        {
+            _rayGo.SetActive(false);
+            if (!AppInput.MouseState(out var mp, out bool held))
+            {
+                _panel.PointerValid = false;
+                return false;
+            }
+            bool pressed = held && !_mouseHeldPrev, released = !held && _mouseHeldPrev;
+            _mouseHeldPrev = held;
+            var ray = _cam.ScreenPointToRay(mp);
+            bool onPanel = _panelVisible && _panel.Raycast(ray, out var pp, out _);
+            if (pressed) { _pressOnPanel = onPanel; _mouseDownPos = mp; }
+            _panel.PointerValid = onPanel;
+            _panel.Pointer = pp;
+            _panel.PressedThisFrame = pressed && onPanel;
+            _panel.Held = held && onPanel && _pressOnPanel;
+            if (released && !_pressOnPanel && (mp - _mouseDownPos).magnitude < 6f) PickGlobe(ray, out _);
+            return held && !_pressOnPanel;
+        }
+
+        void VRPointer(AppInput.Hand R)
+        {
+            if (!R.Valid) { _panel.PointerValid = false; _rayGo.SetActive(false); return; }
+            var o = _rig.TransformPoint(R.AimValid ? R.AimPosition : R.Position);
+            var dir = (_rig.rotation * (R.AimValid ? R.AimRotation : R.Rotation)) * Vector3.forward;
+            var ray = new Ray(o, dir);
+            bool onPanel = _panelVisible && _panel.Raycast(ray, out var pp, out float dist);
+            _panel.PointerValid = onPanel;
+            _panel.Pointer = pp;
+            _panel.PressedThisFrame = onPanel && R.TriggerDown;
+            _panel.Held = onPanel && R.Trigger;
+            float len = 1.5f;
+            if (onPanel) len = dist;
+            else if (HitGlobe(ray, out float tg)) { len = tg; if (R.TriggerDown) PickGlobe(ray, out _); }
+            _rayGo.SetActive(true);
+            _rayMesh.vertices = new[] { o, o + dir * len };
+            _rayMesh.bounds = new Bounds(o, Vector3.one * 4f);
+        }
+
+        bool HitGlobe(Ray ray, out float t)
+        {
+            t = 0f;
+            var c = _globeT.position;
+            float R = _globeT.lossyScale.x;
+            var oc = ray.origin - c;
+            float b = Vector3.Dot(oc, ray.direction);
+            float disc = b * b - (oc.sqrMagnitude - R * R);
+            if (disc < 0f) return false;
+            t = -b - Mathf.Sqrt(disc);
+            return t > 0f;
+        }
+
+        bool PickGlobe(Ray ray, out Vector2 latLon)
+        {
+            latLon = Vector2.zero;
+            if (!HitGlobe(ray, out float t)) return false;
+            var local = _globeT.InverseTransformPoint(ray.origin + ray.direction * t).normalized;
+            _pickLat = Mathf.Asin(Mathf.Clamp(local.y, -1f, 1f)) * Mathf.Rad2Deg;
+            _pickLon = Mathf.Atan2(local.x, -local.z) * Mathf.Rad2Deg;
+            _hasPick = true;
+            _tab = Tab.Point;
+            _panelVisible = true;
+            latLon = new Vector2(_pickLat, _pickLon);
+            return true;
+        }
+
+        // ---------- Histórico para os gráficos ----------
+
+        class History
+        {
+            public readonly List<float> Day = new List<float>(), T = new List<float>(), IceN = new List<float>(),
+                IceS = new List<float>(), VMax = new List<float>();
+            public float Interval = 2f;   // dias simulados entre amostras
+            public float NextDay = float.NegativeInfinity;
+
+            public void Clear() { Day.Clear(); T.Clear(); IceN.Clear(); IceS.Clear(); VMax.Clear(); Interval = 2f; NextDay = float.NegativeInfinity; }
+
+            public void Add(Snapshot s)
+            {
+                float day = (float)s.Day;
+                if (day < NextDay) return;
+                NextDay = day + Interval;
+                float vmax = 0f;
+                var U = s.OceanU; var V = s.OceanV;
+                for (int i = 0; i < U.Length; i++) { float q = U[i] * U[i] + V[i] * V[i]; if (q > vmax) vmax = q; }
+                Day.Add(day); T.Add(s.GlobalMeanT); IceN.Add(s.FrozenN * 100f); IceS.Add(s.FrozenS * 100f); VMax.Add(Mathf.Sqrt(vmax));
+                if (Day.Count > 3000)
+                {
+                    // guarda a história toda com metade da resolução
+                    Halve(Day); Halve(T); Halve(IceN); Halve(IceS); Halve(VMax);
+                    Interval *= 2f;
+                }
+            }
+
+            static void Halve(List<float> l)
+            {
+                int n = l.Count / 2;
+                for (int i = 0; i < n; i++) l[i] = l[2 * i];
+                l.RemoveRange(n, l.Count - n);
+            }
+        }
+
+        readonly History _history = new History();
+
+        // ---------- Desenho ----------
+
+        static string F(float v, string fmt) => v.ToString(fmt, CultureInfo.InvariantCulture).Replace('.', ',');
+
+        void DrawPanel()
+        {
+            var ui = _panel;
+            if (!_panelVisible) return;
+            ui.Begin();
+            float W = ui.Width, H = ui.Height;
+            ui.Box(new Rect(0, 0, W, H), UiPanel.Bg, 0f);
+            ui.Text(new Rect(4, 1, W - 8, 9), Title(), 4.4f, UiPanel.Accent);
+
+            float tw = (W - 8 - 4f) / 5f;
+            for (int i = 0; i < 5; i++)
+                if (ui.Button(new Rect(4 + i * (tw + 1f), 11, tw, 8), TabNames[i], (int)_tab == i, 3.1f)) _tab = (Tab)i;
+
+            var area = new Rect(4, 22, W - 8, H - 22 - 13);
+            if (!Ready && _tab != Tab.Layers && _tab != Tab.Time)
+            {
+                ui.Text(new Rect(area.x, area.y, area.width, 8), string.IsNullOrEmpty(_runner.Status) ? "iniciando..." : _runner.Status, 3.6f, UiPanel.TextCol);
+            }
+            else
+            {
+                switch (_tab)
+                {
+                    case Tab.Layers: DrawLayers(ui, area); break;
+                    case Tab.Time: DrawTime(ui, area); break;
+                    case Tab.Params: DrawParams(ui, area); break;
+                    case Tab.Data: DrawData(ui, area); break;
+                    case Tab.Point: DrawPoint(ui, area); break;
+                }
+            }
+
+            string hint = _vr
+                ? "Gatilho direito: aponta e clica (no painel ou no globo)\nGrip: gira o globo · os dois grips: tamanho · Y: centraliza"
+                : "Clique no globo para ver um ponto · arraste para girar · roda: zoom\nH: esconde o painel · espaço: pausa · L: camada · +/-: velocidade";
+            ui.Box(new Rect(0, H - 12, W, 12), UiPanel.BgLight, -0.05f);
+            ui.Text(new Rect(4, H - 11, W - 8, 10), hint, 2.7f, UiPanel.TextDim, TextAnchor.UpperLeft);
+            ui.End();
+        }
+
+        // ----- Camadas -----
+
+        static readonly Color[] RampTemperature =
+        {
+            new Color(0.35f, 0.10f, 0.55f), new Color(0.10f, 0.30f, 0.85f), new Color(0.45f, 0.80f, 0.95f), new Color(0.97f, 0.97f, 0.97f),
+            new Color(1.00f, 0.85f, 0.35f), new Color(0.95f, 0.45f, 0.15f), new Color(0.70f, 0.08f, 0.10f),
+        };
+        static readonly Color[] RampSun = { new Color(0.05f, 0.03f, 0.15f), new Color(0.65f, 0.15f, 0.30f), new Color(1f, 0.55f, 0.10f), new Color(1f, 0.95f, 0.60f) };
+        static readonly Color[] RampCurrent = { new Color(0.02f, 0.05f, 0.15f), new Color(0.05f, 0.35f, 0.60f), new Color(0.30f, 0.85f, 0.95f), Color.white };
+        static readonly Color[] RampThermo = { new Color(0.10f, 0.25f, 0.75f), new Color(0.92f, 0.92f, 0.92f), new Color(0.80f, 0.15f, 0.20f) };
+        static readonly Color[] RampGray = { Color.black, Color.white };
+
+        void Legend(out Color[] stops, out string lo, out string hi, out string text)
+        {
+            stops = null; lo = hi = "";
+            switch (_layer)
+            {
+                case DataLayer.Temperature:
+                    stops = RampTemperature; lo = "-40 °C"; hi = "+40 °C";
+                    text = "Temperatura da superfície neste momento.\nBranco = 0 °C."; break;
+                case DataLayer.AnnualTemperature:
+                    stops = RampTemperature; lo = "-40 °C"; hi = "+40 °C";
+                    text = Ready && _snap.HasAnnualMean ? "Média do último ano completo." : "Aguardando o primeiro ano completo."; break;
+                case DataLayer.Insolation:
+                    stops = RampSun; lo = "0"; hi = "550 W/m²";
+                    text = "Energia do Sol que chega no topo da\natmosfera, média do dia."; break;
+                case DataLayer.Albedo:
+                    stops = RampGray; lo = "0 (absorve tudo)"; hi = "1 (reflete tudo)";
+                    text = "Quanto da luz do Sol a superfície reflete.\nGelo e neve refletem muito."; break;
+                case DataLayer.Currents:
+                    stops = RampCurrent; lo = "parado"; hi = "0,4 m/s ou mais";
+                    text = _runner.Ocean.UsingObservedWind ? "Correntes de superfície, movidas pelo vento\nreal (NOAA/NCEP). As partículas seguem a água." : "Correntes de superfície (vento aproximado)."; break;
+                case DataLayer.Thermocline:
+                    stops = RampThermo; lo = "150 m mais rasa"; hi = "150 m mais funda";
+                    text = "Profundidade da água quente. Rasa: água fria\nsobe. Funda: água quente se acumula."; break;
+                default:
+                    text = "Relevo, mares, neve e gelo."; break;
+            }
+        }
+
+        void DrawLayers(UiPanel ui, Rect a)
+        {
+            float y = a.y;
+            for (int i = 0; i < LayerCount; i++)
+            {
+                if (ui.Button(new Rect(a.x, y, a.width, 8f), LayerNames[i], (int)_layer == i, 3.5f)) _layer = (DataLayer)i;
+                y += 9f;
+            }
+            y += 2f;
+            Legend(out var stops, out var lo, out var hi, out var text);
+            if (stops != null)
+            {
+                ui.Gradient(new Rect(a.x, y, a.width, 5f), stops);
+                y += 6f;
+                ui.Text(new Rect(a.x, y, a.width, 4f), lo, 3f, UiPanel.TextCol);
+                ui.Text(new Rect(a.x, y, a.width, 4f), hi, 3f, UiPanel.TextCol, TextAnchor.MiddleRight);
+                y += 5.5f;
+            }
+            ui.Text(new Rect(a.x, y, a.width, 10f), text, 3f, UiPanel.TextDim, TextAnchor.UpperLeft);
+            y = a.yMax - 15f;
+            ui.Text(new Rect(a.x, y, a.width, 5f), "Luz do Sol no globo", 3.1f, UiPanel.TextDim);
+            y += 6f;
+            string[] names = { "Automática", "Dia e noite", "Média do dia", "Luz total" };
+            float bw = (a.width - 3f) / 4f;
+            for (int i = 0; i < 4; i++)
+                if (ui.Button(new Rect(a.x + i * (bw + 1f), y, bw, 8f), names[i], _lightOverride == i - 1, 2.9f)) _lightOverride = i - 1;
+        }
+
+        // ----- Tempo -----
+
+        void DrawTime(UiPanel ui, Rect a)
+        {
+            float y = a.y;
+            if (ui.Button(new Rect(a.x, y, a.width, 12f), _paused ? "Continuar" : "Pausar", _paused, 5f)) _paused = !_paused;
+            y += 15f;
+            ui.Text(new Rect(a.x, y, a.width, 5f), "Velocidade (tempo simulado por segundo)", 3.1f, UiPanel.TextDim);
+            y += 6f;
+            float bw = (a.width - 3f) / 4f;
+            for (int i = 0; i < Speeds.Length; i++)
+            {
+                int row = i / 4, col = i % 4;
+                if (ui.Button(new Rect(a.x + col * (bw + 1f), y + row * 10f, bw, 9f), SpeedNames[i], _speedIndex == i, 3.1f)) _speedIndex = i;
+            }
+            y += 22f;
+            string eff = _paused ? "Pausado." : $"Rodando a {F(_effectiveSpeed, _effectiveSpeed < 1f ? "0.00" : "0.0")} dias por segundo.";
+            if (!_paused && _effectiveSpeed < Speeds[_speedIndex] * 0.7f && Ready) eff += "\nLimitado pelo processador.";
+            ui.Text(new Rect(a.x, y, a.width, 10f), eff, 3.2f, UiPanel.TextCol, TextAnchor.UpperLeft);
+            y += 14f;
+            if (Ready)
+            {
+                double doy = _snap.Day - Math.Floor(_snap.Day / ClimateModel.DaysPerYear) * ClimateModel.DaysPerYear;
+                string[] seasonN = { "inverno", "primavera", "verão", "outono" };
+                // 20 mar, 21 jun, 22 set, 21 dez
+                int q = doy < 79 ? 0 : doy < 172 ? 1 : doy < 265 ? 2 : doy < 355 ? 3 : 0;
+                ui.Text(new Rect(a.x, y, a.width, 10f),
+                    $"Hemisfério norte: {seasonN[q]}\nHemisfério sul: {seasonN[(q + 2) % 4]}", 3.4f, UiPanel.TextCol, TextAnchor.UpperLeft);
+            }
+            y += 14f;
+            if (ui.Button(new Rect(a.x, y, a.width, 9f), _vr ? "Trazer o globo para a frente" : "Câmera de volta ao início", false, 3.4f))
+            {
+                if (_vr) Recenter(); else { _camYaw = 0f; _camPitch = 10f; _camDist = 1.3f; }
+            }
+            y += 11f;
+            if (ui.Button(new Rect(a.x, y, a.width, 9f), "Recomeçar a Terra do zero", false, 3.4f)) { ResetEarth(); _history.Clear(); }
+        }
+
+        // ----- Parâmetros -----
+
+        void DrawParams(UiPanel ui, Rect a)
+        {
+            float y = a.y;
+            for (int i = 0; i < 4; i++)
+            {
+                var p = (Param)i;
+                string val, def;
+                switch (p)
+                {
+                    case Param.Obliquity: val = F(_model.ObliquityDeg, "0.0") + "°"; def = "Terra: 23,4°"; break;
+                    case Param.Co2: val = F(_model.Co2Ppm, "0") + " ppm"; def = "Terra hoje: 420 ppm"; break;
+                    case Param.Solar: val = F(_model.SolarConstant, "0") + " W/m²"; def = "Terra: 1361 W/m²"; break;
+                    default: val = F(_model.Eccentricity, "0.0000"); def = "Terra: 0,0167"; break;
+                }
+                ui.Box(new Rect(a.x, y, a.width, 21f), UiPanel.BgLight, -0.05f);
+                ui.Text(new Rect(a.x + 2f, y + 1f, a.width - 4f, 5f), ParamNames[i], 3.3f, UiPanel.TextDim);
+                ui.Text(new Rect(a.x + 2f, y + 7f, 60f, 8f), val, 5.5f, UiPanel.Accent);
+                ui.Text(new Rect(a.x + 2f, y + 15f, 60f, 5f), def, 2.8f, UiPanel.TextDim);
+                float bx = a.xMax - 2f - 2f * 14f - 2f;
+                if (ui.HoldButton(new Rect(bx, y + 5f, 14f, 12f), "-")) AdjustParam(p, -1f, Time.deltaTime);
+                if (ui.HoldButton(new Rect(bx + 16f, y + 5f, 14f, 12f), "+")) AdjustParam(p, 1f, Time.deltaTime);
+                y += 23f;
+            }
+            if (ui.Button(new Rect(a.x, y, a.width, 9f), "Voltar aos valores da Terra", false, 3.4f)) RestoreEarthParams();
+            y += 11f;
+            ui.Text(new Rect(a.x, y, a.width, 10f), "Segure - ou + para mudar. O clima leva alguns\nanos simulados para se ajustar.", 2.9f, UiPanel.TextDim, TextAnchor.UpperLeft);
+        }
+
+        // ----- Dados -----
+
+        void DrawData(UiPanel ui, Rect a)
+        {
+            var h = _history;
+            float y = a.y;
+            float ch = 27f;
+            string last(List<float> l, string fmt, string unit) => l.Count > 0 ? F(l[l.Count - 1], fmt) + unit : "";
+            Chart(ui, new Rect(a.x, y, a.width, ch), "Temperatura média global", last(h.T, "0.0", " °C"), " °C", "0.0",
+                (h.T, new Color(1f, 0.6f, 0.3f)));
+            y += ch + 3f;
+            Chart(ui, new Rect(a.x, y, a.width, ch), "Neve e gelo (N azul, S branco)",
+                h.IceN.Count > 0 ? $"N {F(h.IceN[h.IceN.Count - 1], "0")}%  S {F(h.IceS[h.IceS.Count - 1], "0")}%" : "", "%", "0",
+                (h.IceN, new Color(0.45f, 0.75f, 1f)), (h.IceS, new Color(0.95f, 0.95f, 0.95f)));
+            y += ch + 3f;
+            Chart(ui, new Rect(a.x, y, a.width, ch), "Corrente oceânica mais rápida", last(h.VMax, "0.00", " m/s"), " m/s", "0.00",
+                (h.VMax, new Color(0.35f, 0.9f, 0.95f)));
+            y += ch + 3f;
+            float years = h.Day.Count > 1 ? (h.Day[h.Day.Count - 1] - h.Day[0]) / (float)ClimateModel.DaysPerYear : 0f;
+            ui.Text(new Rect(a.x, y, a.width, 10f),
+                $"Gráficos desde que você abriu: {F(years, "0.0")} anos simulados.\nEm breve: força da AMOC e índice do El Niño.", 2.9f, UiPanel.TextDim, TextAnchor.UpperLeft);
+        }
+
+        void Chart(UiPanel ui, Rect r, string title, string value, string unit, string fmt, params (List<float> data, Color color)[] series)
+        {
+            ui.Text(new Rect(r.x, r.y, r.width, 5f), title, 3.1f, UiPanel.TextDim);
+            ui.Text(new Rect(r.x, r.y, r.width, 5f), value, 3.3f, UiPanel.Accent, TextAnchor.MiddleRight);
+            var plot = new Rect(r.x + 13f, r.y + 6f, r.width - 13f, r.height - 6f);
+            ui.Box(plot, UiPanel.BgLight, -0.05f);
+            int n = series[0].data.Count;
+            if (n < 2) { ui.Text(plot, "juntando dados...", 2.8f, UiPanel.TextDim, TextAnchor.MiddleCenter); return; }
+            float lo = float.MaxValue, hi = float.MinValue;
+            foreach (var s in series) foreach (var v in s.data) { lo = Mathf.Min(lo, v); hi = Mathf.Max(hi, v); }
+            float span = Mathf.Max(hi - lo, 1e-3f);
+            lo -= span * 0.1f; hi += span * 0.1f;
+            ui.Text(new Rect(r.x, plot.y, 12f, 3f), F(hi, fmt), 2.5f, UiPanel.TextDim, TextAnchor.UpperRight);
+            ui.Text(new Rect(r.x, plot.yMax - 3f, 12f, 3f), F(lo, fmt), 2.5f, UiPanel.TextDim, TextAnchor.LowerRight);
+            int step = Mathf.Max(1, n / 160);
+            foreach (var s in series)
+            {
+                Vector2 prev = default;
+                for (int i = 0, k = 0; i < n; i += step, k++)
+                {
+                    int j = Mathf.Min(i, n - 1);
+                    var p = new Vector2(Mathf.Lerp(plot.xMin + 1f, plot.xMax - 1f, j / (float)(n - 1)),
+                                        Mathf.Lerp(plot.yMax - 1f, plot.yMin + 1f, (s.data[j] - lo) / (hi - lo)));
+                    if (k > 0) ui.Segment(prev, p, 0.6f, s.color);
+                    prev = p;
+                }
+            }
+        }
+
+        // ----- Ponto -----
+
+        void DrawPoint(UiPanel ui, Rect a)
+        {
+            float y = a.y;
+            if (!_hasPick)
+            {
+                ui.Text(new Rect(a.x, y, a.width, 20f), _vr
+                    ? "Aponte o controle direito para um lugar\ndo globo e aperte o gatilho."
+                    : "Clique num lugar do globo para ver\nos dados dele.", 3.5f, UiPanel.TextCol, TextAnchor.UpperLeft);
+                return;
+            }
+            float lat = _pickLat, lon = _pickLon;
+            string latS = F(Mathf.Abs(lat), "0.0") + "° " + (lat >= 0 ? "N" : "S");
+            string lonS = F(Mathf.Abs(lon), "0.0") + "° " + (lon >= 0 ? "L" : "O");
+            ui.Text(new Rect(a.x, y, a.width, 7f), $"{latS}   {lonS}", 5f, UiPanel.Accent);
+            y += 9f;
+
+            int r1 = Mathf.Clamp((int)(90f - lat), 0, _earth.Height - 1);
+            int c1 = Mathf.Clamp((int)(lon + 180f), 0, _earth.Width - 1);
+            int i1 = _earth.Index(r1, c1);
+            float bed = _earth.Bed[i1], ice = _earth.Ice[i1];
+            bool ocean = _earth.IsOcean(i1);
+            string kind = ice > 100f ? $"Gelo continental, {F(ice, "0")} m de espessura"
+                        : ocean ? $"Oceano, {F(-bed, "0")} m de profundidade"
+                        : $"Terra, {F(bed, "0")} m de altitude";
+
+            int r2 = Mathf.Clamp((int)((90f - lat) / 2f), 0, ClimateModel.H - 1);
+            int c2 = Mathf.Clamp((int)((lon + 180f) / 2f), 0, ClimateModel.W - 1);
+            int i2 = r2 * ClimateModel.W + c2;
+            var s = _snap;
+
+            var rows = new List<(string, string)>
+            {
+                ("Tipo", kind),
+                ("Temperatura agora", F(s.SurfaceT[i2], "0.0") + " °C"),
+                ("Média do último ano", s.HasAnnualMean ? F(s.AnnualMean[i2], "0.0") + " °C" : "aguardando 1 ano"),
+                ("Sol (média do dia)", F(s.RowInsolation[r2], "0") + " W/m²"),
+                ("Albedo", F(s.Albedo[i2], "0.00")),
+            };
+            string cover = s.SnowLand[i2] > 0.5f && !ocean ? "neve" : s.IceSea[i2] > 0.5f && ocean ? "gelo marinho" : "nenhuma";
+            rows.Add(("Neve / gelo", ice > 100f ? "gelo continental" : cover));
+            if (ocean && SampleCurrent(lat, lon, out float u, out float v))
+            {
+                float sp = Mathf.Sqrt(u * u + v * v);
+                rows.Add(("Corrente", sp < 0.005f ? "quase parada" : $"{F(sp, "0.00")} m/s para {Compass(u, v)}"));
+                int ih = Mathf.Clamp((int)(90f - lat), 0, OceanModel.H - 1) * OceanModel.W + Mathf.Clamp((int)(lon + 180f), 0, OceanModel.W - 1);
+                float hh = s.OceanH[ih];
+                rows.Add(("Termoclina", Mathf.Abs(hh) < 5f ? "no normal" : $"{F(Mathf.Abs(hh), "0")} m mais {(hh > 0 ? "funda" : "rasa")}"));
+            }
+            foreach (var (label, value) in rows)
+            {
+                ui.Text(new Rect(a.x, y, a.width, 4f), label, 2.9f, UiPanel.TextDim);
+                ui.Text(new Rect(a.x, y + 4.2f, a.width, 5f), value, 3.7f, UiPanel.TextCol);
+                y += 10.5f;
+            }
+            if (ui.Button(new Rect(a.x, a.yMax - 9f, a.width, 9f), "Limpar ponto", false, 3.4f)) _hasPick = false;
+        }
+
+        bool SampleCurrent(float lat, float lon, out float u, out float v)
+        {
+            u = v = 0f;
+            float fr = 89f - lat, fc = lon + 179f;
+            int r0 = Mathf.FloorToInt(fr), c0 = Mathf.FloorToInt(fc);
+            if (r0 < 0 || r0 >= OceanModel.H - 1) return false;
+            float tr = fr - r0, tc = fc - c0;
+            int ca = ((c0 % OceanModel.W) + OceanModel.W) % OceanModel.W, cb = (ca + 1) % OceanModel.W;
+            var U = _snap.OceanU; var V = _snap.OceanV;
+            int a = r0 * OceanModel.W, b = (r0 + 1) * OceanModel.W;
+            u = Mathf.Lerp(Mathf.Lerp(U[a + ca], U[a + cb], tc), Mathf.Lerp(U[b + ca], U[b + cb], tc), tr);
+            v = Mathf.Lerp(Mathf.Lerp(V[a + ca], V[a + cb], tc), Mathf.Lerp(V[b + ca], V[b + cb], tc), tr);
+            return true;
+        }
+
+        static string Compass(float u, float v)
+        {
+            string[] names = { "leste", "nordeste", "norte", "noroeste", "oeste", "sudoeste", "sul", "sudeste" };
+            float ang = Mathf.Atan2(v, u) * Mathf.Rad2Deg;
+            int k = Mathf.RoundToInt(((ang % 360f) + 360f) % 360f / 45f) % 8;
+            return "o " + names[k];
+        }
+
+        void UpdatePickMarker()
+        {
+            _pickMarker.gameObject.SetActive(_hasPick);
+            if (_hasPick) _pickMarker.localPosition = GlobeRenderer.LatLonToLocal(_pickLat, _pickLon) * 1.01f;
+        }
+    }
+}

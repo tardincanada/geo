@@ -7,7 +7,7 @@ namespace Planeta
     /// Monta a cena (globo, estrelas, Sol, painel, controles), avança o tempo e liga a entrada.
     /// Funciona em VR (OpenXR, Quest via Air Link / Link / Virtual Desktop) e no desktop.
     /// </summary>
-    public class SimulationController : MonoBehaviour
+    public partial class SimulationController : MonoBehaviour
     {
         // ---------- Inicialização automática: basta dar Play em qualquer cena ----------
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
@@ -40,9 +40,8 @@ namespace Planeta
         CurrentParticles _particles;
         bool _errorLogged;
         GlobeRenderer _globe;
-        Transform _globeT, _rig, _sun, _hudT;
+        Transform _globeT, _rig, _sun;
         Camera _cam;
-        TextMesh _hudTitle, _hudBody;
         Transform _leftMarker, _rightMarker;
         readonly AppInput _input = new AppInput();
 
@@ -73,7 +72,7 @@ namespace Planeta
             BuildGlobe();
             BuildStars();
             BuildSun();
-            BuildHud();
+            BuildPanel();
             BuildHandMarkers();
             BuildParticles();
 
@@ -171,34 +170,6 @@ namespace Planeta
             return m;
         }
 
-        void BuildHud()
-        {
-            Font font = null;
-            try { font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf"); } catch { }
-            if (font == null) try { font = Resources.GetBuiltinResource<Font>("Arial.ttf"); } catch { }
-
-            _hudT = new GameObject("Painel").transform;
-            _hudTitle = MakeText(font, _hudT, new Vector3(0f, 0.075f, 0f), 0.0048f, new Color(1f, 0.95f, 0.8f));
-            _hudBody = MakeText(font, _hudT, Vector3.zero, 0.0033f, new Color(0.85f, 0.9f, 1f));
-        }
-
-        static TextMesh MakeText(Font font, Transform parent, Vector3 localPos, float size, Color color)
-        {
-            var go = new GameObject("Texto");
-            go.transform.SetParent(parent, false);
-            go.transform.localPosition = localPos;
-            var tm = go.AddComponent<TextMesh>();
-            tm.font = font;
-            tm.fontSize = 48;
-            tm.characterSize = size;
-            tm.anchor = TextAnchor.UpperCenter;
-            tm.alignment = TextAlignment.Center;
-            tm.color = color;
-            tm.richText = false;
-            if (font != null) go.GetComponent<MeshRenderer>().sharedMaterial = font.material;
-            return tm;
-        }
-
         void BuildHandMarkers()
         {
             var mat = new Material(Shader.Find("Planeta/Unlit"));
@@ -238,7 +209,7 @@ namespace Planeta
             if (_vr) HandleVR(); else HandleDesktop();
 
             var s = _runner.TakeSnapshot();
-            if (s != null) { _snap = s; _particles.SetSnapshot(s); }
+            if (s != null) { _snap = s; _particles.SetSnapshot(s); if (_runner.Ready) _history.Add(s); }
 
             if (_runner.Ready && !_paused) _runner.AddTime(Speeds[_speedIndex] * Time.deltaTime * 86400.0);
             _runner.UpdateRate();
@@ -278,55 +249,9 @@ namespace Planeta
             _sun.position = _globeT.position + sunWorld * 60f;
             _sun.gameObject.SetActive(ShadeMode == 0);
 
-            // painel abaixo do globo, virado para a câmera
-            var camPos = _cam.transform.position;
-            float r = _globeT.lossyScale.x;
-            _hudT.position = _globeT.position + Vector3.down * (r * 1.12f + 0.02f);
-            var look = _hudT.position - camPos; look.y = 0f;
-            if (look.sqrMagnitude > 1e-4f) _hudT.rotation = Quaternion.LookRotation(look.normalized, Vector3.up);
-            float dist = Mathf.Max(0.3f, (camPos - _hudT.position).magnitude);
-            _hudT.localScale = Vector3.one * Mathf.Clamp(dist / 0.9f, 0.6f, 3f);
-
-            // no desktop o painel 3D some e o texto vai para a tela (OnGUI), em tamanho legível
-            _hudT.gameObject.SetActive(_vr);
-            if (_vr)
-            {
-                _hudTitle.text = Title();
-                _hudBody.text = Body();
-            }
-        }
-
-        GUIStyle _guiTitle, _guiBody, _guiBox;
-        Texture2D _guiBg;
-
-        /// <summary>Painel de texto na tela do desktop; a fonte acompanha a altura da janela.</summary>
-        void OnGUI()
-        {
-            if (_vr || _runner == null) return;
-            if (_guiBg == null)
-            {
-                _guiBg = new Texture2D(1, 1);
-                _guiBg.SetPixel(0, 0, new Color(0.02f, 0.04f, 0.08f, 0.72f));
-                _guiBg.Apply();
-            }
-            int fs = Mathf.Clamp(Screen.height / 42, 14, 40);
-            if (_guiBody == null || _guiBody.fontSize != fs)
-            {
-                _guiBox = new GUIStyle { normal = { background = _guiBg } };
-                _guiTitle = new GUIStyle(GUI.skin.label) { fontSize = Mathf.RoundToInt(fs * 1.35f), fontStyle = FontStyle.Bold, wordWrap = true };
-                _guiTitle.normal.textColor = new Color(1f, 0.95f, 0.8f);
-                _guiBody = new GUIStyle(GUI.skin.label) { fontSize = fs, wordWrap = true };
-                _guiBody.normal.textColor = new Color(0.88f, 0.92f, 1f);
-            }
-            string title = Title(), body = Body().Replace("   ·   ", "\n");
-            float pad = fs * 0.6f;
-            float w = Mathf.Min(Screen.width - 2 * pad, fs * 34f);
-            float hT = _guiTitle.CalcHeight(new GUIContent(title), w - 2 * pad);
-            float hB = _guiBody.CalcHeight(new GUIContent(body), w - 2 * pad);
-            var box = new Rect(pad, pad, w, hT + hB + 3 * pad);
-            GUI.Box(box, GUIContent.none, _guiBox);
-            GUI.Label(new Rect(box.x + pad, box.y + pad, w - 2 * pad, hT), title, _guiTitle);
-            GUI.Label(new Rect(box.x + pad, box.y + 2 * pad + hT, w - 2 * pad, hB), body, _guiBody);
+            PlacePanel();
+            DrawPanel();
+            UpdatePickMarker();
         }
 
         string Title()
@@ -341,43 +266,14 @@ namespace Planeta
             return $"{dayOfMonth} {MonthNames[mo]}, ano {year}   ·   {speed}";
         }
 
-        string Body()
-        {
-            if (!Ready) return string.IsNullOrEmpty(_runner.Status) ? "iniciando" : _runner.Status;
-            string legend = _layer switch
-            {
-                DataLayer.Temperature => "roxo -40 °C · branco 0 °C · vermelho +40 °C",
-                DataLayer.AnnualTemperature => _snap.HasAnnualMean ? "média do último ano completo · -40 a +40 °C" : "aguardando o primeiro ano completo",
-                DataLayer.Currents => _runner.Ocean.UsingObservedWind ? "parado azul · 0,4 m/s branco · vento NOAA/NCEP" : "parado azul · 0,4 m/s branco · vento aproximado",
-                DataLayer.Thermocline => "azul rasa (água fria sobe) · vermelho funda (água quente acumulada)",
-                DataLayer.Insolation => "escuro 0 · amarelo 550 W/m²",
-                DataLayer.Albedo => "preto 0 · branco 0,8",
-                _ => "relevo, mares, neve e gelo",
-            };
-            float gm = _snap.GlobalMeanT;
-            float iceN = _snap.FrozenN * 100f, iceS = _snap.FrozenS * 100f;
-            string Mark(Param p) => _param == p ? "> " : "  ";
-            string ctrl = _vr
-                ? "A camada · B pausa · X parâmetro · stick esq ajusta · stick dir velocidade · grip gira · Y centraliza · clique stick esq reinicia"
-                : "L camada · espaço pausa · +/- velocidade · Tab parâmetro · setas ajustam · F luz · R reinicia · arraste gira";
-            string slowNote = (!_paused && _effectiveSpeed < Speeds[_speedIndex] * 0.7f) ? "  (limitado pelo processador)" : "";
-            return
-                $"Camada: {LayerNames[(int)_layer]}  ({legend})\n" +
-                $"Luz: {ShadeNames[ShadeMode]}{slowNote}\n" +
-                $"Média global {gm:0.0} °C   ·   neve/gelo N {iceN:0}%  S {iceS:0}%\n" +
-                $"{Mark(Param.Obliquity)}{ParamNames[0]}: {_model.ObliquityDeg:0.0}°   " +
-                $"{Mark(Param.Co2)}{ParamNames[1]}: {_model.Co2Ppm:0} ppm\n" +
-                $"{Mark(Param.Solar)}{ParamNames[2]}: {_model.SolarConstant:0} W/m²   " +
-                $"{Mark(Param.Eccentricity)}{ParamNames[3]}: {_model.Eccentricity:0.000}\n" +
-                ctrl;
-        }
-
         // ---------- Parâmetros ----------
 
-        void AdjustParam(float axis, float dt)
+        void AdjustParam(float axis, float dt) => AdjustParam(_param, axis, dt);
+
+        void AdjustParam(Param param, float axis, float dt)
         {
             if (Mathf.Abs(axis) < 0.15f || !Ready) return;
-            switch (_param)
+            switch (param)
             {
                 case Param.Obliquity:
                     float old = _model.ObliquityDeg;
@@ -400,13 +296,21 @@ namespace Planeta
         void ResetEarth()
         {
             if (!Ready) return;
+            RestoreEarthParams();
+            _globeT.rotation = Quaternion.Euler(0f, _globeT.eulerAngles.y, -_model.ObliquityDeg);
+            _snap = null;
+            _history.Clear();
+            _runner.RequestReset();
+        }
+
+        void RestoreEarthParams()
+        {
+            float old = _model.ObliquityDeg;
             _model.ObliquityDeg = 23.44f;
+            _globeT.rotation = Quaternion.AngleAxis(-(_model.ObliquityDeg - old), Vector3.forward) * _globeT.rotation;
             _model.Eccentricity = 0.0167f;
             _model.SolarConstant = 1361f;
             _model.Co2Ppm = 420f;
-            _globeT.rotation = Quaternion.Euler(0f, _globeT.eulerAngles.y, -_model.ObliquityDeg);
-            _snap = null;
-            _runner.RequestReset();
         }
 
         void NextLayer() => _layer = (DataLayer)(((int)_layer + 1) % LayerCount);
@@ -428,6 +332,7 @@ namespace Planeta
             if (L.Valid) { _leftMarker.localPosition = L.Position; _leftMarker.localRotation = L.Rotation; }
             if (R.Valid) { _rightMarker.localPosition = R.Position; _rightMarker.localRotation = R.Rotation; }
 
+            VRPointer(R);
             if (R.PrimaryDown) NextLayer();
             if (R.SecondaryDown) _paused = !_paused;
             if (L.PrimaryDown) NextParam(1);
@@ -489,6 +394,8 @@ namespace Planeta
 
         void HandleDesktop()
         {
+            bool rotating = DesktopPointer();
+            if (AppInput.KeyDown(AppInput.K.Panel)) _panelVisible = !_panelVisible;
             if (AppInput.KeyDown(AppInput.K.Pause)) _paused = !_paused;
             if (AppInput.KeyDown(AppInput.K.Layer)) NextLayer();
             if (AppInput.KeyDown(AppInput.K.Faster)) _speedIndex = Mathf.Min(_speedIndex + 1, Speeds.Length - 1);
@@ -499,13 +406,15 @@ namespace Planeta
             if (AppInput.KeyDown(AppInput.K.Light)) CycleLight();
             AdjustParam(AppInput.AdjustAxis(), Time.deltaTime);
 
-            var drag = AppInput.MouseDrag();
+            var drag = rotating ? AppInput.MouseDrag() : Vector2.zero;
             _camYaw += drag.x * 0.25f;
             _camPitch = Mathf.Clamp(_camPitch - drag.y * 0.25f, -85f, 85f);
             _camDist = Mathf.Clamp(_camDist * Mathf.Pow(0.9f, AppInput.MouseScroll()), 0.5f, 5f);
 
             var rot = Quaternion.Euler(_camPitch, _camYaw, 0f);
-            _cam.transform.position = _globeT.position + rot * (Vector3.back * _camDist);
+            // desloca a câmera para o globo ficar no meio da parte da tela que o painel não cobre
+            float shift = _panelScreenFraction * _camDist * _cam.aspect * Mathf.Tan(_cam.fieldOfView * 0.5f * Mathf.Deg2Rad);
+            _cam.transform.position = _globeT.position + rot * (Vector3.back * _camDist + Vector3.right * shift);
             _cam.transform.rotation = rot;
         }
     }
