@@ -105,6 +105,7 @@ namespace Planeta
                     if (float.IsNaN(t) || Math.Abs(t) > 90f) { blowPhase = phase; blowDay = climate.Day; blowCell = c; blowVal = t; return; }
                 }
             }
+            if (startFrom == null && climate.CompletedYears > 0) startFrom = "calculada agora (e guardada no cache)";
             if (startFrom == null)
             {
                 // Sem partida salva, PrepareBlocking não aquece o clima (o laço do aquecimento para porque
