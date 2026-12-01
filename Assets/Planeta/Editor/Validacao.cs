@@ -178,7 +178,7 @@ namespace Planeta
                 atm.Setup();
                 sstK = new float[atm.NC];
                 AtmosphereCoupler.SeaTemperatureFromClimate(climate, sstK);
-                atm.SetSeaTemperature(sstK);
+                atm.SetSeaTemperature(sstK); atm.SetSeaIce(climate.IceThick);
                 atm.ResetRest();
                 atm.Day = climate.Day - 60.0;
                 for (int d = 0; d < 60; d++) { atm.Advance(coupler.StepsPerHour * 24); yield return 0; }
@@ -489,7 +489,7 @@ namespace Planeta
         {
             var atm = coupler.Atm;
             AtmosphereCoupler.SeaTemperatureFromClimate(climate, sstK);
-            atm.SetSeaTemperature(sstK);
+            atm.SetSeaTemperature(sstK); atm.SetSeaIce(climate.IceThick);
             atm.Advance(coupler.StepsPerHour);
             var d = coupler.TakeNow();
             if (d == null) throw new Exception("a atmosfera não devolveu fluxos");

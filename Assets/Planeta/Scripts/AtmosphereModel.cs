@@ -54,6 +54,8 @@ namespace Planeta
         public float CSnow = 2e5f;
         /// <summary>Ar estável (chão mais frio que o ar): turbulência cai como 1/(1 + StableK·Ri), até StableMin.</summary>
         public float StableK = 5f, StableMin = 0.1f;
+        /// <summary>Condutividade do gelo marinho (W/m/K). O mar perde calor através do gelo como KIce/espessura.</summary>
+        public float KIce = 2f;
         public float AlbSea = 0.07f, AlbSeaIce = 0.55f, AlbLand = 0.22f, AlbSnow = 0.45f, AlbSheet = 0.75f;   // neve 0,45: média de neve aberta e floresta com neve (testado contra a NOAA: viés da terra -0,1 °C)
         public float SeaIceT = 271.35f;
         public float BucketCap = 150f;        // kg/m² de água que o solo guarda
@@ -89,6 +91,7 @@ namespace Planeta
         public readonly Vector3[] Stress;     // tensão do vento na superfície (N/m²) por vértice
         public readonly float[] InsolationTop;  // W/m², média do dia, por célula
         public readonly float[] SeaTempK;       // temperatura do mar usada (K) por célula
+        public readonly float[] SeaIceH;        // espessura do gelo marinho (m); sem oceano do jogo, 1,5 m onde o mar está congelado
         public readonly float[] SurfaceKind;    // 0 mar, 1 terra, 2 manto de gelo
         double _insolDay = -1;
         float[][] _sstMonths;
@@ -113,6 +116,7 @@ namespace Planeta
         ComputeBuffer _dps, _dpt, _diag, _sdot, _dv;
         ComputeBuffer _cellVert, _cellNb, _edgeLen, _diffW, _edgeN, _edgeT, _area, _phiS, _cellPos;
         ComputeBuffer _vertCells, _vertNb, _gw, _lapW, _vertPos, _cor, _sigMid, _dSig, _sigInt;
+        ComputeBuffer _iceH;
         ComputeBuffer _insol, _kind, _sst, _ts, _sfcDiag, _sfcDiag2, _stress;
 
         public static bool Supported => SystemInfo.supportsComputeShaders;
@@ -135,7 +139,7 @@ namespace Planeta
             Ps = new float[NC]; PT = new float[Layers * NC]; Vel = new Vector3[Layers * NV];
             PQ = new float[Layers * NC]; SfcDiag3 = new Vector4[NC]; Land = new Vector4[NC];
             SfcDiag = new Vector4[NC]; SfcDiag2 = new Vector4[NC]; Stress = new Vector3[NV];
-            InsolationTop = new float[NC]; SeaTempK = new float[NC]; SurfaceKind = new float[NC];
+            InsolationTop = new float[NC]; SeaTempK = new float[NC]; SurfaceKind = new float[NC]; SeaIceH = new float[NC]; for (int i = 0; i < NC; i++) SeaIceH[i] = 1.5f;
             for (int c = 0; c < NC; c++)
             {
                 SurfaceKind[c] = terrain == null || terrain.IsOcean(c) ? 0f : (terrain.Ice[c] > 100f ? 2f : 1f);
@@ -160,6 +164,7 @@ namespace Planeta
             // insolação e mar mudam a cada hora: memória que a CPU escreve direto (SetData repetido vazava memória temporária da placa)
             _insol = new ComputeBuffer(NC, 4, ComputeBufferType.Structured, ComputeBufferMode.SubUpdates);
             _sst = new ComputeBuffer(NC, 4, ComputeBufferType.Structured, ComputeBufferMode.SubUpdates);
+            _iceH = new ComputeBuffer(NC, 4, ComputeBufferType.Structured, ComputeBufferMode.SubUpdates);
             _kind = F(NC); _ts = F(NC);
             _sfcDiag = new ComputeBuffer(NC, 16); _sfcDiag2 = new ComputeBuffer(NC, 16); _stress = F3(NV);
             _acc = new ComputeBuffer(NC, 16); _stressAcc = F3(NV);
@@ -218,13 +223,13 @@ namespace Planeta
             var sm = new float[Layers]; var ds = new float[Layers];
             for (int k = 0; k < Layers; k++) { sm[k] = SigmaMid(k); ds[k] = SigmaInt[k + 1] - SigmaInt[k]; }
             _sigMid.SetData(sm); _dSig.SetData(ds); _sigInt.SetData(SigmaInt);
-            _kind.SetData(SurfaceKind); Upload(_sst, SeaTempK);
+            _kind.SetData(SurfaceKind); Upload(_sst, SeaTempK); Upload(_iceH, SeaIceH);
 
             foreach (int k in new[] { _kCell, _kVert, _kUpdC, _kUpdV, _kHsC, _kHsV, _kPhC, _kPhV, _kUpd })
             {
                 _cs.SetBuffer(k, "SigmaMid", _sigMid); _cs.SetBuffer(k, "DSigma", _dSig); _cs.SetBuffer(k, "SigmaInt", _sigInt);
             }
-            Bind(_kPhC, "CellVert", _cellVert, "Insol", _insol, "SfcKind", _kind, "SstIn", _sst, "TsRW", _ts,
+            Bind(_kPhC, "CellVert", _cellVert, "Insol", _insol, "SfcKind", _kind, "SstIn", _sst, "IceH", _iceH, "TsRW", _ts,
                  "SfcDiagW", _sfcDiag, "SfcDiag2W", _sfcDiag2, "SfcDiag3W", _sfcDiag3, "LandRW", _land);
             Bind(_kPhV, "VertCells", _vertCells, "SfcKind", _kind, "SstIn", _sst, "StressW", _stress, "StressAccW", _stressAcc);
             _cs.SetBuffer(_kPhC, "AccW", _acc);
@@ -341,7 +346,7 @@ namespace Planeta
                 AlbSea, AlbSeaIce, AlbLand, AlbSnow, AlbSheet, SeaIceT, BucketCap,
                 PblSigma, PblRatePerDay / day, SpongePerDay / day,
                 HsT0, HsDTy, HsDThz, HsKaPerDay / day, HsKsPerDay / day, HsKfPerDay / day, HsSigmaB,
-                HeldSuarez ? 1f : 0f, CSnow, StableK, StableMin
+                HeldSuarez ? 1f : 0f, CSnow, StableK, StableMin, KIce
             };
         }
 
@@ -354,7 +359,7 @@ namespace Planeta
             "AlbSea", "AlbSeaIce", "AlbLand", "AlbSnow", "AlbSheet", "SeaIceT", "BucketCap",
             "PblSigma", "PblRate", "SpongeRate",
             "HsT0", "HsDTy", "HsDThz", "HsKa", "HsKs", "HsKf", "HsSigmaB",
-            null, "CSnow", "StableK", "StableMin"
+            null, "CSnow", "StableK", "StableMin", "KIce"
         };
 
         void RebuildCommands(float[] key)
@@ -473,6 +478,13 @@ namespace Planeta
             _sstMonths = null;
             Array.Copy(kelvin, SeaTempK, NC);
             Upload(_sst, SeaTempK);
+        }
+
+        /// <summary>Espessura do gelo marinho vinda do clima do jogo (m, por célula; 0 sem gelo).</summary>
+        public void SetSeaIce(float[] meters)
+        {
+            Array.Copy(meters, SeaIceH, NC);
+            Upload(_iceH, SeaIceH);
         }
 
         void Stage(UnityEngine.Rendering.CommandBuffer cb, ComputeBuffer psIn, ComputeBuffer ptIn, ComputeBuffer pqIn, ComputeBuffer vIn,
@@ -649,7 +661,7 @@ namespace Planeta
             foreach (var b in new[] { _ps0, _psA, _psB, _psC, _pt0, _ptA, _ptB, _ptC, _v0, _vA, _vB, _vC, _dps, _dpt, _diag, _sdot, _dv,
                                       _cellVert, _cellNb, _edgeLen, _diffW, _edgeN, _edgeT, _area, _phiS, _cellPos,
                                       _vertCells, _vertNb, _gw, _lapW, _vertPos, _cor, _sigMid, _dSig, _sigInt,
-                                      _insol, _kind, _sst, _ts, _sfcDiag, _sfcDiag2, _stress,
+                                      _insol, _kind, _sst, _iceH, _ts, _sfcDiag, _sfcDiag2, _stress,
                                       _pq0, _pqA, _pqB, _pqC, _dpq, _land, _sfcDiag3, _acc, _stressAcc })
                 b?.Release();
         }

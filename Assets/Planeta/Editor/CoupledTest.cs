@@ -96,7 +96,7 @@ namespace Planeta
             atm.Setup();
             var sstK = new float[atm.NC];
             AtmosphereCoupler.SeaTemperatureFromClimate(climate, sstK);
-            atm.SetSeaTemperature(sstK);
+            atm.SetSeaTemperature(sstK); atm.SetSeaIce(climate.IceThick);
             atm.ResetRest();
             atm.Day = climate.Day - spinDays;
             sw.Restart();
@@ -143,7 +143,7 @@ namespace Planeta
                 {
                     swA.Start();
                     AtmosphereCoupler.SeaTemperatureFromClimate(climate, sstK);
-                    atm.SetSeaTemperature(sstK);
+                    atm.SetSeaTemperature(sstK); atm.SetSeaIce(climate.IceThick);
                     atm.Advance(spH);
                     var d = coupler.TakeNow();
                     swA.Stop();

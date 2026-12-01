@@ -49,6 +49,7 @@ float CdSea, CdLand, Gust;
 float CLand, CIce;    // capacidade térmica da superfície (J/m²/K)
 float CSnow;          // superfície com neve funda (a neve isola o solo)
 float StableK, StableMin; // ar estável: turbulência / (1 + StableK * Ri), no mínimo StableMin
+float KIce;           // condutividade do gelo marinho (W/m/K): calor do mar atravessa o gelo como KIce/espessura
 float AlbSea, AlbSeaIce, AlbLand, AlbSnow, AlbSheet;
 float SeaIceT;        // mar abaixo disto (K) está congelado
 float BucketCap;      // água que o solo guarda (kg/m²)
@@ -57,6 +58,7 @@ float SpongeRate;     // freio do vento na camada de cima (1/s); metade disso na
 StructuredBuffer<float> Insol;      // W/m² no topo, média do dia
 StructuredBuffer<float> SfcKind;    // 0 mar, 1 terra, 2 manto de gelo
 StructuredBuffer<float> SstIn;      // temperatura do mar (K)
+StructuredBuffer<float> IceH;       // espessura do gelo marinho (m)
 RWStructuredBuffer<float> TsRW;     // temperatura da superfície (K)
 RWStructuredBuffer<float4> LandRW;    // (água no solo kg/m², neve kg/m², escoamento acumulado kg/m², -)
 RWStructuredBuffer<float4> SfcDiagW;  // (Ts, OLR, albedo da superfície, calor sensível)
@@ -396,8 +398,9 @@ void PhysicsCells(uint3 id : SV_DispatchThreadID)
         if (sst > SeaIceT + 0.05) Ts = sst; else seaIce = true;
     }
     float snow = (kind > 0.5 && kind < 1.5) ? land.y : 0;
+    float hI = max(IceH[c], 0.05);   // gelo fino conduz muito e é escuro; grosso isola e é claro
     float alb;
-    if (sea) alb = seaIce ? AlbSeaIce : AlbSea;
+    if (sea) alb = seaIce ? lerp(AlbSea, AlbSeaIce, saturate(hI / 0.5)) : AlbSea;
     else if (kind > 1.5) alb = AlbSheet;
     else alb = lerp(AlbLand, AlbSnow, snow / (snow + 10.0));
 
@@ -548,12 +551,12 @@ void PhysicsCells(uint3 id : SV_DispatchThreadID)
     bool snowing = Tas < 273.15;
     float lwNet = D[K] - U[K];
     float net = swSfc + lwNet - H - Lsfc * E;
-    float oceanHeat = sea ? (seaIce ? -2.0 * (SeaIceT - Ts) : net) : 0;   // sob o gelo: calor que o mar perde para o gelo
+    float oceanHeat = sea ? (seaIce ? -KIce / hI * (SeaIceT - Ts) : net) : 0;   // sob o gelo: calor que o mar perde para o gelo
     float runoff = 0;
     if (!sea || seaIce)
     {
         float C = (kind > 0.5 && kind < 1.5) ? lerp(CLand, CSnow, snow / (snow + 30.0)) : CIce;
-        float cond = seaIce ? 2.0 * (SeaIceT - Ts) : 0;   // calor do mar sob o gelo
+        float cond = seaIce ? KIce / hI * (SeaIceT - Ts) : 0;   // calor do mar sob o gelo
         Ts += (net + cond) * Dt / C;
         if (seaIce && Ts > 273.15) { oceanHeat += (Ts - 273.15) * C / Dt; Ts = 273.15; }   // gelo marinho derretendo: o calor vai para o mar
         if (kind > 1.5) Ts = min(Ts, 273.15);

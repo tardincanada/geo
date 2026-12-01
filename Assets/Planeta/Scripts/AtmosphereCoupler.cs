@@ -9,7 +9,7 @@ namespace Planeta
     /// (CPU, thread da simulação), trocando campos a cada hora simulada.
     ///
     /// Thread da simulação, no começo de cada hora h: TryTakeFluxes(h) devolve os fluxos médios
-    /// da hora h calculados pela atmosfera; no fim da hora: PostSeaTemperature(h+1, ...).
+    /// da hora h calculados pela atmosfera; no fim da hora: PostSeaState(h+1, clima).
     /// Thread do Unity, a cada quadro: Update() avança a atmosfera quantas horas couberem no
     /// orçamento, usando a temperatura do mar mais recente, e lê os fluxos sem travar (leitura
     /// assíncrona da placa). A atmosfera anda no máximo Lead horas à frente do oceano.
@@ -27,7 +27,7 @@ namespace Planeta
 
         readonly object _lock = new object();
         readonly Dictionary<long, AtmosphereModel.CouplingData> _ready = new Dictionary<long, AtmosphereModel.CouplingData>();
-        readonly float[] _sstK;
+        readonly float[] _sstK, _iceH;
         long _sstHour = -1;       // hora da última temperatura do mar recebida
         bool _sstFresh;
         long _atmHour;            // próxima hora que a atmosfera vai calcular
@@ -36,7 +36,7 @@ namespace Planeta
         public AtmosphereCoupler(AtmosphereModel atm)
         {
             Atm = atm;
-            _sstK = new float[atm.NC];
+            _sstK = new float[atm.NC]; _iceH = new float[atm.NC];
         }
 
         /// <summary>Recomeça a contagem (depois de carregar ou reiniciar a partida na hora h).</summary>
@@ -47,12 +47,13 @@ namespace Planeta
 
         // ---------- Thread da simulação ----------
 
-        /// <summary>Temperatura no nível do mar (°C, por célula do clima) que vale a partir da hora h.</summary>
-        public void PostSeaTemperature(long hour, float[] celsius)
+        /// <summary>Temperatura do mar e espessura do gelo (do clima do jogo) que valem a partir da hora h.</summary>
+        public void PostSeaState(long hour, ClimateModel climate)
         {
             lock (_lock)
             {
-                for (int c = 0; c < _sstK.Length; c++) _sstK[c] = celsius[c] + 273.15f;
+                SeaTemperatureFromClimate(climate, _sstK);
+                Array.Copy(climate.IceThick, _iceH, _iceH.Length);
                 _sstHour = hour; _sstFresh = true;
             }
         }
@@ -80,7 +81,7 @@ namespace Planeta
                 long sstHour; bool fresh;
                 lock (_lock) { sstHour = _sstHour; fresh = _sstFresh; _sstFresh = false; }
                 if (sstHour < 0 || _atmHour > sstHour + Lead || _inFlight >= MaxInFlight) break;
-                if (fresh) lock (_lock) Atm.SetSeaTemperature(_sstK);
+                if (fresh) lock (_lock) { Atm.SetSeaTemperature(_sstK); Atm.SetSeaIce(_iceH); }
                 Atm.Advance(StepsPerHour);
                 long h = _atmHour++;
                 _inFlight++;
