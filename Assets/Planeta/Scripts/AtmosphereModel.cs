@@ -492,6 +492,13 @@ namespace Planeta
             _sfcDiag.GetData(SfcDiag); _sfcDiag2.GetData(SfcDiag2); _stress.GetData(Stress);
         }
 
+        /// <summary>Temperatura da superfície (K) por célula, lida da placa agora (espera a placa terminar).</summary>
+        public void ReadSurfaceT(float[] kelvin)
+        {
+            _sfcDiag.GetData(SfcDiag);
+            for (int c = 0; c < NC; c++) kelvin[c] = SfcDiag[c].x;
+        }
+
         Vector4[] _zero4; Vector3[] _zero3;
 
         void ClearAccumulators()

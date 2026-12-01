@@ -390,7 +390,7 @@ void PhysicsCells(uint3 id : SV_DispatchThreadID)
     if (sea)
     {
         float sst = SstIn[c];
-        if (sst > SeaIceT) Ts = sst; else seaIce = true;
+        if (sst > SeaIceT + 0.05) Ts = sst; else seaIce = true;
     }
     float snow = (kind > 0.5 && kind < 1.5) ? land.y : 0;
     float alb;
@@ -546,7 +546,8 @@ void PhysicsCells(uint3 id : SV_DispatchThreadID)
         float C = (kind > 0.5 && kind < 1.5) ? CLand : CIce;
         float cond = seaIce ? 2.0 * (SeaIceT - Ts) : 0;   // calor do mar sob o gelo
         Ts += (net + cond) * Dt / C;
-        if (kind > 1.5 || seaIce) Ts = min(Ts, 273.15);
+        if (seaIce && Ts > 273.15) { oceanHeat += (Ts - 273.15) * C / Dt; Ts = 273.15; }   // gelo marinho derretendo: o calor vai para o mar
+        if (kind > 1.5) Ts = min(Ts, 273.15);
         if (kind > 0.5 && kind < 1.5)
         {
             float rainIn = snowing ? 0 : rain;
@@ -591,7 +592,7 @@ void PhysicsVerts(uint3 id : SV_DispatchThreadID)
         int c = CompI(vc, j);
         if (c < 0) continue;
         ps += PsIn[c];
-        cd += SfcKind[c] < 0.5 && SstIn[c] > SeaIceT ? CdSea : CdLand;
+        cd += SfcKind[c] < 0.5 && SstIn[c] > SeaIceT + 0.05 ? CdSea : CdLand;
         m += 1;
     }
     ps /= m; cd /= m;

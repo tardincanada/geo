@@ -104,6 +104,51 @@ namespace Planeta
                 Atm.StressAt(d.Stress, g.VX[v], g.VY[v], g.VZ[v], out east[v], out north[v]);
         }
 
+        float[] _east, _north, _ev, _pr, _ro;
+
+        /// <summary>
+        /// Entrega os fluxos de uma hora ao clima de superfície e ao oceano: calor para o mar e
+        /// temperatura da terra (clima), tensão do vento e água doce (oceano). Liga os modos
+        /// acoplados dos dois. O clima usa a mesma malha da atmosfera.
+        /// </summary>
+        public void Apply(AtmosphereModel.CouplingData d, ClimateModel climate, OceanModel ocean)
+        {
+            climate.AtmHeat = d.Heat; climate.AtmSurfaceTK = d.SurfaceT; climate.AtmosphereFluxes = true;
+            if (ocean == null) return;
+            var g = ocean.Grid;
+            if (_east == null || _east.Length != g.VertexCount) { _east = new float[g.VertexCount]; _north = new float[g.VertexCount]; }
+            StressOnGrid(d, g, _east, _north);
+            ocean.SetWindStress(_east, _north);
+            int n = ocean.Cells;
+            if (_ev == null || _ev.Length != n) { _ev = new float[n]; _pr = new float[n]; _ro = new float[n]; }
+            var map = ocean.ClimateCell;
+            for (int c = 0; c < n; c++)
+            {
+                int a = map[c];
+                _ev[c] = d.Evap[a]; _pr[c] = d.Precip[a]; _ro[c] = d.Runoff[a];
+            }
+            ocean.SetAtmosphereFreshwater(_ev, _pr, _ro);
+            ocean.AtmosphereCoupled = true;
+        }
+
+        /// <summary>Temperatura do mar (K) para a atmosfera, a partir do clima de superfície (°C ao nível do mar).</summary>
+        public static void SeaTemperatureFromClimate(ClimateModel climate, float[] kelvin)
+        {
+            for (int c = 0; c < kelvin.Length; c++) kelvin[c] = climate.T[c] + 273.15f;
+        }
+
+        /// <summary>Médias da última hora sem espera (testes no editor; trava até a placa terminar).</summary>
+        public AtmosphereModel.CouplingData TakeNow()
+        {
+            if (!Atm.TakeCouplingAverages()) return null;
+            var d = new AtmosphereModel.CouplingData(Atm.NC, Atm.NV) { Day = Atm.Day };
+            Array.Copy(Atm.CoupleHeat, d.Heat, Atm.NC); Array.Copy(Atm.CouplePrecip, d.Precip, Atm.NC);
+            Array.Copy(Atm.CoupleEvap, d.Evap, Atm.NC); Array.Copy(Atm.CoupleRunoff, d.Runoff, Atm.NC);
+            Array.Copy(Atm.CoupleStress, d.Stress, Atm.NV);
+            Atm.ReadSurfaceT(d.SurfaceT);
+            return d;
+        }
+
         public void Dispose() => Atm?.Dispose();
     }
 }

@@ -42,6 +42,15 @@ namespace Planeta
         public float OceanHeatFactor = 6f;
         public float RotationSign = 1f;
 
+        /// <summary>
+        /// Com a atmosfera ligada (AtmosphereModel), o clima vira só a superfície: no mar, a camada de
+        /// mistura recebe o fluxo de calor que a atmosfera calcula (AtmHeat, W/m²) e o transporte pelas
+        /// correntes; na terra, a temperatura é a da superfície da atmosfera (AtmSurfaceTK). Saem o
+        /// A + B T, a difusão e os ventos dominantes, que eram o papel da atmosfera.
+        /// </summary>
+        public bool AtmosphereFluxes;
+        public float[] AtmHeat, AtmSurfaceTK;
+
         // ---------- Constantes calibradas ----------
         const float A0 = 201f;          // W/m² (T em °C) para CO2 = 420 ppm
         const float Co2Ref = 420f;
@@ -152,7 +161,7 @@ namespace Planeta
             uint h = 2166136261u;
             void Add(float x) { foreach (var b in BitConverter.GetBytes(x)) { h ^= b; h *= 16777619u; } }
             Add(PhysicsVersion); Add(Grid.N); Add(ObliquityDeg); Add(Eccentricity); Add(PerihelionLonDeg);
-            Add(SolarConstant); Add(Co2Ppm); Add((float)RadiusM); Add(WindSpeed); Add(RotationSign); Add(OceanHeatFactor);
+            Add(SolarConstant); Add(Co2Ppm); Add((float)RadiusM); Add(WindSpeed); Add(RotationSign); Add(OceanHeatFactor); Add(AtmosphereFluxes ? 1f : 0f);
             for (int i = 0; i < Count; i++) { Add(_lapse[i]); h ^= (byte)((_ocean[i] ? 1 : 0) | (_sheet[i] ? 2 : 0)); h *= 16777619u; }
             return h;
         }
@@ -243,6 +252,7 @@ namespace Planeta
             float A = A0 - 5.35f * (float)Math.Log(Math.Max(Co2Ppm, 1f) / Co2Ref);
             var nb = Grid.Nb;
             float windU = WindSpeed * (RotationSign < 0f ? -1f : 1f);
+            if (AtmosphereFluxes && AtmHeat != null && AtmSurfaceTK != null) { StepWithAtmosphere(dt); return; }
             for (int i = 0; i < Count; i++)
             {
                 float t = T[i];
@@ -290,6 +300,55 @@ namespace Planeta
             }
             Array.Copy(_next, T, Count);
 
+            for (int i = 0; i < Count; i++) _annualAcc[i] += (T[i] - _lapse[i]) * dt;
+            _annualSeconds += dt;
+            Day += dt / 86400.0;
+            int year = (int)Math.Floor(Day / DaysPerYear);
+            if (year != _accYear)
+            {
+                float inv = (float)(1.0 / _annualSeconds);
+                for (int i = 0; i < Count; i++) { AnnualMean[i] = _annualAcc[i] * inv; _annualAcc[i] = 0f; }
+                _annualSeconds = 0; _accYear = year; CompletedYears++; HasAnnualMean = true;
+            }
+        }
+
+        void StepWithAtmosphere(float dt)
+        {
+            var nb = Grid.Nb;
+            for (int i = 0; i < Count; i++)
+            {
+                float t = T[i];
+                if (!_ocean[i])
+                {
+                    // terra e gelo continental: a atmosfera já calcula a superfície (no nível do mar = + lapse)
+                    _next[i] = AtmSurfaceTK[i] - 273.15f + _lapse[i];
+                }
+                else
+                {
+                    float adv = 0f;
+                    if (t > -1.8f)
+                    {
+                        float vx = OceanVX[i], vy = OceanVY[i], vz = OceanVZ[i];
+                        for (int e = 0; e < 4; e++)
+                        {
+                            int s = 4 * i + e, j = nb[s];
+                            if (!_ocean[j]) continue;
+                            float un = vx * Grid.ENx[s] + vy * Grid.ENy[s] + vz * Grid.ENz[s];
+                            if (un < 0f) adv += -un * _advW[s] * (T[j] - t);
+                        }
+                    }
+                    float tn = t + AtmHeat[i] * dt / COcean + dt * adv * OceanHeatFactor;
+                    _next[i] = tn < -1.8f ? -1.8f : tn;   // abaixo disso a água vira gelo (a atmosfera cuida da superfície do gelo)
+                }
+                float ts = _next[i] - _lapse[i];
+                bool ocean = _ocean[i];
+                float frozen = ocean ? (_next[i] <= -1.8f ? 1f : 0f) : Clamp01((0f - ts) / 10f);
+                if (_sheet[i]) frozen = 1f;
+                Frozen[i] = frozen;
+                Albedo[i] = _baseAlbedo[i] + frozen * (AlbedoFrozen - _baseAlbedo[i]);
+            }
+            Array.Copy(_next, T, Count);
+            ComputeInsolation(DayOfYear);
             for (int i = 0; i < Count; i++) _annualAcc[i] += (T[i] - _lapse[i]) * dt;
             _annualSeconds += dt;
             Day += dt / 86400.0;
