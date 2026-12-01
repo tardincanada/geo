@@ -43,6 +43,11 @@ namespace Planeta
             if (float.TryParse(Environment.GetEnvironmentVariable("PLANETA_EKMAN_T"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float ekt)) climate.UpwellT = ekt;
             if (float.TryParse(Environment.GetEnvironmentVariable("PLANETA_EKMAN_SCALE"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float ekb)) climate.UpwellScaleM = ekb;
             Log($"subida de Ekman no calor x{climate.UpwellFactor}, água de baixo {climate.UpwellT} C, escala da termoclina {climate.UpwellScaleM} m");
+            if (Environment.GetEnvironmentVariable("PLANETA_OBS_START") != "0")
+                Log($"partida observada (janeiro NOAA): {SimulationRunner.UseObservedStart(climate)}");
+            else Log("partida inventada (curva por latitude, sem gelo)");
+            climate.ResetTemperature();
+            Log($"T global na partida {climate.GlobalMean(climate.T):0.0} C");
             var map = new int[climate.Count];
             for (int c = 0; c < climate.Count; c++) map[c] = grids.ClimateGrid.CenterVertexIn(grids.OceanGrid, c);
             Log($"vento dominante {climate.WindSpeed} m/s, calor das correntes x{climate.OceanHeatFactor}, TauH {ocean.TauHYears} anos, subida uniforme {ocean.UniformUpwelling}, HDiff {ocean.HDiff} m²/s, SinkMax {ocean.SinkMax}, DeepSigma {ocean.DeepSigma}, StraitSpeed {ocean.StraitSpeed}, dados de sal: {ocean.HasSaltData}");

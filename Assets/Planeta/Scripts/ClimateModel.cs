@@ -154,10 +154,24 @@ namespace Planeta
             }
         }
 
+        /// <summary>
+        /// Partida observada (1º de janeiro): temperatura ao nível do mar (°C, NaN = sem dado) e espessura do gelo
+        /// marinho (m). Null = partida inventada (curva por latitude, sem gelo), para planetas sem observações.
+        /// </summary>
+        public float[] StartT, StartIce;
+
         public void ResetTemperature()
         {
-            for (int i = 0; i < Count; i++) T[i] = 28f - 45f * _sinLat[i] * _sinLat[i];
-            for (int i = 0; i < Count; i++) { IceThick[i] = 0f; if (_ocean[i] && T[i] < Tf) T[i] = Tf; }
+            for (int i = 0; i < Count; i++)
+            {
+                T[i] = 28f - 45f * _sinLat[i] * _sinLat[i];
+                if (StartT != null && !float.IsNaN(StartT[i])) T[i] = StartT[i];
+            }
+            for (int i = 0; i < Count; i++)
+            {
+                IceThick[i] = _ocean[i] && StartIce != null ? StartIce[i] : 0f;
+                if (_ocean[i] && T[i] < Tf) T[i] = Tf;
+            }
             Day = 0; CompletedYears = 0; HasAnnualMean = false;
             Array.Clear(_annualAcc, 0, _annualAcc.Length);
             _annualSeconds = 0; _accYear = 0;
@@ -177,7 +191,7 @@ namespace Planeta
             uint h = 2166136261u;
             void Add(float x) { foreach (var b in BitConverter.GetBytes(x)) { h ^= b; h *= 16777619u; } }
             Add(PhysicsVersion); Add(Grid.N); Add(ObliquityDeg); Add(Eccentricity); Add(PerihelionLonDeg);
-            Add(SolarConstant); Add(Co2Ppm); Add((float)RadiusM); Add(WindSpeed); Add(RotationSign); Add(OceanHeatFactor); Add(DeepOceanHeat); Add(UpwellT); Add(UpwellScaleM); Add(UpwellFactor);
+            Add(SolarConstant); Add(Co2Ppm); Add((float)RadiusM); Add(WindSpeed); Add(RotationSign); Add(OceanHeatFactor); Add(DeepOceanHeat); Add(UpwellT); Add(UpwellScaleM); Add(StartT != null ? 1f : 0f); Add(UpwellFactor);
             for (int i = 0; i < Count; i++) { Add(_lapse[i]); h ^= (byte)((_ocean[i] ? 1 : 0) | (_sheet[i] ? 2 : 0)); h *= 16777619u; }
             return h;
         }

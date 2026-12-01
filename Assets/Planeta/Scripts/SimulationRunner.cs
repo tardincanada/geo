@@ -104,10 +104,37 @@ namespace Planeta
         {
             var grids = PlanetGrids.Earth(earth);
             var r = new SimulationRunner(grids, null, spinupYears);
+            UseObservedStart(r.Climate);
             r.Ocean.SetObservedWind(NoaaField.Load("noaa_taux"), NoaaField.Load("noaa_tauy"));
             r.Ocean.SetHighResElevation(grids.HiResSurface, grids.HiW, grids.HiH);
             r.Ocean.SetSaltData(NoaaField.Load("noaa_evap"), NoaaField.Load("noaa_precip"), NoaaField.Load("noaa_woa_salt"));
             return r;
+        }
+
+        /// <summary>
+        /// Partida a partir do clima observado de janeiro (NOAA): temperatura do mar (OISST), do ar sobre a terra
+        /// (GHCN-M, ao nível do mar) e gelo marinho (concentração; espessura 2 m no norte e 1 m no sul).
+        /// Devolve false se faltar algum arquivo (aí fica a partida inventada).
+        /// </summary>
+        public static bool UseObservedStart(ClimateModel climate)
+        {
+            var sst = ObsGrid.Load("noaa_sst");
+            var land = ObsGrid.Load("obs_t2m_terra");
+            var ice = ObsGrid.Load("obs_gelo");
+            if (sst == null || land == null || ice == null) { climate.StartT = climate.StartIce = null; return false; }
+            var g = climate.Grid;
+            var tSea = ObsClimatology.Bin(g, sst, 0, climate.IsOcean);
+            var tLand = ObsClimatology.Bin(g, land, 0, i => !climate.IsOcean(i));
+            var conc = ObsClimatology.Bin(g, ice, 0, climate.IsOcean);
+            var t = new float[climate.Count]; var th = new float[climate.Count];
+            for (int i = 0; i < climate.Count; i++)
+            {
+                t[i] = climate.IsOcean(i) ? tSea[i] : tLand[i];
+                float c = float.IsNaN(conc[i]) ? 0f : conc[i];
+                th[i] = c < 0.15f ? 0f : c * (g.CZ[i] > 0 ? 2f : 1f);
+            }
+            climate.StartT = t; climate.StartIce = th;
+            return true;
         }
 
         public static int[] ClimateToOceanVertex(PlanetGrids p)
