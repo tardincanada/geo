@@ -11,10 +11,10 @@ namespace Planeta
     /// Tudo vem dos parâmetros do planeta: raio, rotação (com sinal: negativo = gira ao contrário),
     /// gravidade, gás (R, cp) e relevo. Nada é específico da Terra.
     ///
-    /// Física (etapa 2): sol diário pela órbita, radiação cinza no infravermelho (CO2 e um vapor
-    /// provisório que segue a temperatura), calor sensível, temperatura da terra e do gelo, atrito,
-    /// ajuste convectivo. HeldSuarez = true troca isso pelo teste padrão de núcleos dinâmicos.
-    /// Próximas etapas: acoplamento com o oceano, umidade, chuva e nuvens.
+    /// Física: sol diário pela órbita, radiação cinza no infravermelho (gases, CO2, vapor e nuvens),
+    /// nuvens pela umidade relativa, calor sensível e evaporação, solo com balde de água, neve,
+    /// condensação e convecção úmida (Manabe) e seca, atrito e camada limite. HeldSuarez = true troca isso pelo teste padrão de núcleos dinâmicos.
+    /// Próxima etapa: acoplamento com o oceano.
     /// </summary>
     public class AtmosphereModel : IDisposable
     {
@@ -38,18 +38,21 @@ namespace Planeta
         public float ObliquityDeg = 23.44f, Eccentricity = 0.0167f, PerihelionLonDeg = 282.9f;
         public float Co2Ppm = 420f;
 
-        // ---------- Radiação, superfície, convecção ----------
-        public float RefAtm = 0.20f;          // sol refletido pelo ar e nuvens (provisório até as nuvens)
-        public float AbsSw = 0.20f;           // sol absorvido no ar
-        public float TauLw0 = 0.6f;           // infravermelho sem vapor, com CO2 de 280 ppm
+        // ---------- Radiação, superfície, água, convecção ----------
+        public float Lv = 2.501e6f, Ls = 2.834e6f, Lf = 3.34e5f, Rv = 461.5f;
+        public float RefClear = 0.08f;        // sol refletido pelo ar limpo
+        public float CloudAlb = 0.40f;        // refletividade de uma cobertura total de nuvens
+        public float AbsSwDry = 0.06f, AbsSwVap = 0.16f;
+        public float TauDry = 0.8f;           // infravermelho dos gases bem misturados com CO2 de 280 ppm
         public float TauCo2PerLn = 0.2f;      // acréscimo por ln(CO2/280)
-        public float TauVap = 1.8f;           // vapor d'água a 15 °C (cresce ~3%/K, até 3x)
-        public float TauLinFrac = 0.2f;
-        public float LapseKPerM = 0.0065f;    // limite do gradiente na convecção (provisório até a convecção úmida)
-        public float CdSea = 1.3e-3f, CdLand = 3e-3f, Gust = 1f;
+        public float KappaVap = 0.07f;        // m²/kg de vapor
+        public float CloudTau = 1.5f;
+        public float RhCloud = 0.8f, RhConv = 0.85f;
+        public float CdSea = 1.3e-3f, CdLand = 3e-3f, Gust = 2f;
         public float CLand = 1e6f, CIce = 2e6f;
-        public float AlbSea = 0.07f, AlbSeaIce = 0.55f, AlbLand = 0.22f, AlbSnow = 0.6f, AlbSheet = 0.75f;
+        public float AlbSea = 0.07f, AlbSeaIce = 0.55f, AlbLand = 0.22f, AlbSnow = 0.65f, AlbSheet = 0.75f;
         public float SeaIceT = 271.35f;
+        public float BucketCap = 150f;        // kg/m² de água que o solo guarda
         public float PblSigma = 0.7f, PblRatePerDay = 4f;
 
         /// <summary>true = forçamento de teste de Held-Suarez; false = radiação e superfície.</summary>
@@ -75,6 +78,9 @@ namespace Planeta
         public readonly Vector3[] Vel;        // m/s, camada * NV + vértice
         public readonly Vector4[] SfcDiag;    // por célula: Ts (K), radiação que sai no topo (W/m²), albedo da superfície, calor sensível (W/m²)
         public readonly Vector4[] SfcDiag2;   // sol absorvido na superfície, infravermelho líquido, fluxo líquido para a superfície, sol refletido ao espaço
+        public readonly float[] PQ;           // ps * umidade específica, camada * NC + célula
+        public readonly Vector4[] SfcDiag3;   // chuva+neve (kg/m²/s), evaporação (kg/m²/s), cobertura de nuvens, água na coluna (kg/m²)
+        public readonly Vector4[] Land;       // água no solo, neve, escoamento acumulado (kg/m²)
         public readonly Vector3[] Stress;     // tensão do vento na superfície (N/m²) por vértice
         public readonly float[] InsolationTop;  // W/m², média do dia, por célula
         public readonly float[] SeaTempK;       // temperatura do mar usada (K) por célula
@@ -87,7 +93,8 @@ namespace Planeta
         readonly int _gC, _gV;
 
         // estados: 0 = início do passo, A e B = estágios, C = fim (troca com 0)
-        ComputeBuffer _ps0, _psA, _psB, _psC, _pt0, _ptA, _ptB, _ptC, _v0, _vA, _vB, _vC;
+        ComputeBuffer _ps0, _psA, _psB, _psC, _pt0, _ptA, _ptB, _ptC, _v0, _vA, _vB, _vC, _pq0, _pqA, _pqB, _pqC;
+        ComputeBuffer _dpq, _land, _sfcDiag3;
         ComputeBuffer _dps, _dpt, _diag, _sdot, _dv;
         ComputeBuffer _cellVert, _cellNb, _edgeLen, _diffW, _edgeN, _edgeT, _area, _phiS, _cellPos;
         ComputeBuffer _vertCells, _vertNb, _gw, _lapW, _vertPos, _cor, _sigMid, _dSig, _sigInt;
@@ -111,6 +118,7 @@ namespace Planeta
             SurfaceElevM = new float[NC];
             for (int c = 0; c < NC; c++) SurfaceElevM[c] = terrain != null ? terrain.Surface(c) : 0f;
             Ps = new float[NC]; PT = new float[Layers * NC]; Vel = new Vector3[Layers * NV];
+            PQ = new float[Layers * NC]; SfcDiag3 = new Vector4[NC]; Land = new Vector4[NC];
             SfcDiag = new Vector4[NC]; SfcDiag2 = new Vector4[NC]; Stress = new Vector3[NV];
             InsolationTop = new float[NC]; SeaTempK = new float[NC]; SurfaceKind = new float[NC];
             for (int c = 0; c < NC; c++)
@@ -124,6 +132,8 @@ namespace Planeta
             ComputeBuffer F3(int n) => new ComputeBuffer(n, 12);
             _ps0 = F(NC); _psA = F(NC); _psB = F(NC); _psC = F(NC);
             _pt0 = F(L * NC); _ptA = F(L * NC); _ptB = F(L * NC); _ptC = F(L * NC);
+            _pq0 = F(L * NC); _pqA = F(L * NC); _pqB = F(L * NC); _pqC = F(L * NC); _dpq = F(L * NC);
+            _land = new ComputeBuffer(NC, 16); _sfcDiag3 = new ComputeBuffer(NC, 16);
             _v0 = F3(L * NV); _vA = F3(L * NV); _vB = F3(L * NV); _vC = F3(L * NV);
             _dps = F(NC); _dpt = F(L * NC); _diag = new ComputeBuffer(L * NC, 16); _sdot = F((L - 1) * NC); _dv = F3(L * NV);
             _cellVert = new ComputeBuffer(NC, 16); _cellNb = new ComputeBuffer(NC, 16);
@@ -193,14 +203,14 @@ namespace Planeta
                 _cs.SetBuffer(k, "SigmaMid", _sigMid); _cs.SetBuffer(k, "DSigma", _dSig); _cs.SetBuffer(k, "SigmaInt", _sigInt);
             }
             Bind(_kPhC, "CellVert", _cellVert, "Insol", _insol, "SfcKind", _kind, "SstIn", _sst, "TsRW", _ts,
-                 "SfcDiagW", _sfcDiag, "SfcDiag2W", _sfcDiag2);
+                 "SfcDiagW", _sfcDiag, "SfcDiag2W", _sfcDiag2, "SfcDiag3W", _sfcDiag3, "LandRW", _land);
             Bind(_kPhV, "VertCells", _vertCells, "SfcKind", _kind, "SstIn", _sst, "StressW", _stress);
             Bind(_kCell, "CellVert", _cellVert, "CellNb", _cellNb, "EdgeLenM", _edgeLen, "DiffW", _diffW,
                  "EdgeN", _edgeN, "EdgeT", _edgeT, "AreaM", _area, "PhiS", _phiS,
-                 "DPsW", _dps, "DPTW", _dpt, "CellDiagW", _diag, "SdotW", _sdot);
+                 "DPsW", _dps, "DPTW", _dpt, "DPQW", _dpq, "CellDiagW", _diag, "SdotW", _sdot);
             Bind(_kVert, "VertCells", _vertCells, "VertNb", _vertNb, "GW", _gw, "LapW", _lapW, "VertPos", _vertPos, "Cor", _cor,
                  "CellDiagR", _diag, "SdotR", _sdot, "DVW", _dv);
-            Bind(_kUpdC, "DPsR", _dps, "DPTR", _dpt);
+            Bind(_kUpdC, "DPsR", _dps, "DPTR", _dpt, "DPQR", _dpq);
             Bind(_kUpdV, "DVR", _dv, "VertPos", _vertPos);
             Bind(_kHsC, "CellPos", _cellPos);
         }
@@ -229,10 +239,14 @@ namespace Planeta
                     float teq = Mathf.Max(200f, (HsT0 - HsDTy * s * s - HsDThz * Mathf.Log(pr) * c2) * ex);
                     if (k == Layers - 1) teq += 0.1f * (float)(rnd.NextDouble() - 0.5);
                     PT[k * NC + c] = ps * teq / ex;
+                    float es = 610.78f * Mathf.Exp(17.27f * (teq - 273.15f) / (teq - 35.86f));
+                    PQ[k * NC + c] = HeldSuarez ? 0f : ps * 0.5f * 0.622f * es / (SigmaMid(k) * ps);
                 }
             }
             Array.Clear(Vel, 0, Vel.Length);
-            _ps0.SetData(Ps); _pt0.SetData(PT); _v0.SetData(Vel);
+            _ps0.SetData(Ps); _pt0.SetData(PT); _v0.SetData(Vel); _pq0.SetData(PQ);
+            for (int c = 0; c < NC; c++) Land[c] = new Vector4(0.5f * BucketCap, 0f, 0f, 0f);
+            _land.SetData(Land);
             var ts = new float[NC];
             for (int c = 0; c < NC; c++)
                 ts[c] = SurfaceKind[c] < 0.5f ? SeaTempK[c] : 273.15f + 25f - 50f * (float)(Grid.CZ[c] * Grid.CZ[c]) - 0.0065f * SurfaceElevM[c];
@@ -249,25 +263,29 @@ namespace Planeta
             _cs.SetFloat("Visc", Visc); _cs.SetFloat("DiffT", DiffT); _cs.SetFloat("DiffPs", DiffPs); _cs.SetFloat("TrefPs", TrefPs);
             _cs.SetFloat("Dt", dt);
 
-            Stage(_ps0, _pt0, _v0, _psA, _ptA, _vA, dt / 3f);
-            Stage(_psA, _ptA, _vA, _psB, _ptB, _vB, dt / 2f);
-            Stage(_psB, _ptB, _vB, _psC, _ptC, _vC, dt);
-            (_ps0, _psC) = (_psC, _ps0); (_pt0, _ptC) = (_ptC, _pt0); (_v0, _vC) = (_vC, _v0);
+            Stage(_ps0, _pt0, _pq0, _v0, _psA, _ptA, _pqA, _vA, dt / 3f);
+            Stage(_psA, _ptA, _pqA, _vA, _psB, _ptB, _pqB, _vB, dt / 2f);
+            Stage(_psB, _ptB, _pqB, _vB, _psC, _ptC, _pqC, _vC, dt);
+            (_ps0, _psC) = (_psC, _ps0); (_pt0, _ptC) = (_ptC, _pt0); (_v0, _vC) = (_vC, _v0); (_pq0, _pqC) = (_pqC, _pq0);
 
             if (!HeldSuarez)
             {
                 UpdateBoundary();
                 const float day = 86400f;
                 _cs.SetFloat("Grav", Gravity); _cs.SetFloat("Cpd", Cp); _cs.SetFloat("SigmaSB", 5.670374e-8f);
-                _cs.SetFloat("RefAtm", RefAtm); _cs.SetFloat("AbsSw", AbsSw);
-                _cs.SetFloat("TauLw0", TauLw0 + TauCo2PerLn * Mathf.Log(Mathf.Max(Co2Ppm, 1f) / 280f));
-                _cs.SetFloat("TauVap", TauVap); _cs.SetFloat("TauLinFrac", TauLinFrac); _cs.SetFloat("Lapse", LapseKPerM);
+                _cs.SetFloat("Lv", Lv); _cs.SetFloat("Ls", Ls); _cs.SetFloat("Lf", Lf); _cs.SetFloat("Rv", Rv);
+                _cs.SetFloat("RefClear", RefClear); _cs.SetFloat("CloudAlb", CloudAlb);
+                _cs.SetFloat("AbsSwDry", AbsSwDry); _cs.SetFloat("AbsSwVap", AbsSwVap);
+                _cs.SetFloat("TauDry", TauDry + TauCo2PerLn * Mathf.Log(Mathf.Max(Co2Ppm, 1f) / 280f));
+                _cs.SetFloat("KappaVap", KappaVap); _cs.SetFloat("CloudTau", CloudTau);
+                _cs.SetFloat("RhCloud", RhCloud); _cs.SetFloat("RhConv", RhConv); _cs.SetFloat("DryLapse", Gravity / Cp);
                 _cs.SetFloat("CdSea", CdSea); _cs.SetFloat("CdLand", CdLand); _cs.SetFloat("Gust", Gust);
                 _cs.SetFloat("CLand", CLand); _cs.SetFloat("CIce", CIce);
                 _cs.SetFloat("AlbSea", AlbSea); _cs.SetFloat("AlbSeaIce", AlbSeaIce); _cs.SetFloat("AlbLand", AlbLand);
                 _cs.SetFloat("AlbSnow", AlbSnow); _cs.SetFloat("AlbSheet", AlbSheet); _cs.SetFloat("SeaIceT", SeaIceT);
+                _cs.SetFloat("BucketCap", BucketCap);
                 _cs.SetFloat("PblSigma", PblSigma); _cs.SetFloat("PblRate", PblRatePerDay / day);
-                _cs.SetBuffer(_kPhC, "PsIn", _ps0); _cs.SetBuffer(_kPhC, "PTRW", _pt0); _cs.SetBuffer(_kPhC, "VIn", _v0);
+                _cs.SetBuffer(_kPhC, "PsIn", _ps0); _cs.SetBuffer(_kPhC, "PTRW", _pt0); _cs.SetBuffer(_kPhC, "PQRW", _pq0); _cs.SetBuffer(_kPhC, "VIn", _v0);
                 _cs.Dispatch(_kPhC, _gC, 1, 1);
                 _cs.SetBuffer(_kPhV, "PsIn", _ps0); _cs.SetBuffer(_kPhV, "VRW", _v0);
                 _cs.Dispatch(_kPhV, _gV, 1, 1);
@@ -351,16 +369,17 @@ namespace Planeta
             _sst.SetData(SeaTempK);
         }
 
-        void Stage(ComputeBuffer psIn, ComputeBuffer ptIn, ComputeBuffer vIn,
-                   ComputeBuffer psOut, ComputeBuffer ptOut, ComputeBuffer vOut, float stageDt)
+        void Stage(ComputeBuffer psIn, ComputeBuffer ptIn, ComputeBuffer pqIn, ComputeBuffer vIn,
+                   ComputeBuffer psOut, ComputeBuffer ptOut, ComputeBuffer pqOut, ComputeBuffer vOut, float stageDt)
         {
             _cs.SetFloat("StageDt", stageDt);
-            _cs.SetBuffer(_kCell, "PsIn", psIn); _cs.SetBuffer(_kCell, "PTIn", ptIn); _cs.SetBuffer(_kCell, "VIn", vIn);
+            _cs.SetBuffer(_kCell, "PsIn", psIn); _cs.SetBuffer(_kCell, "PTIn", ptIn); _cs.SetBuffer(_kCell, "VIn", vIn); _cs.SetBuffer(_kCell, "PQIn", pqIn);
             _cs.Dispatch(_kCell, _gC, 1, 1);
             _cs.SetBuffer(_kVert, "PsIn", psIn); _cs.SetBuffer(_kVert, "VIn", vIn);
             _cs.Dispatch(_kVert, _gV, 1, 1);
             _cs.SetBuffer(_kUpdC, "Ps0", _ps0); _cs.SetBuffer(_kUpdC, "PT0", _pt0);
             _cs.SetBuffer(_kUpdC, "PsOut", psOut); _cs.SetBuffer(_kUpdC, "PTOut", ptOut);
+            _cs.SetBuffer(_kUpdC, "PQ0", _pq0); _cs.SetBuffer(_kUpdC, "PQOut", pqOut);
             _cs.Dispatch(_kUpdC, _gC, 1, 1);
             _cs.SetBuffer(_kUpdV, "V0", _v0); _cs.SetBuffer(_kUpdV, "VOut", vOut);
             _cs.Dispatch(_kUpdV, _gV, 1, 1);
@@ -370,6 +389,7 @@ namespace Planeta
         public void ReadBack()
         {
             _ps0.GetData(Ps); _pt0.GetData(PT); _v0.GetData(Vel);
+            _pq0.GetData(PQ); _sfcDiag3.GetData(SfcDiag3); _land.GetData(Land);
             _sfcDiag.GetData(SfcDiag); _sfcDiag2.GetData(SfcDiag2); _stress.GetData(Stress);
         }
 
@@ -400,7 +420,8 @@ namespace Planeta
             foreach (var b in new[] { _ps0, _psA, _psB, _psC, _pt0, _ptA, _ptB, _ptC, _v0, _vA, _vB, _vC, _dps, _dpt, _diag, _sdot, _dv,
                                       _cellVert, _cellNb, _edgeLen, _diffW, _edgeN, _edgeT, _area, _phiS, _cellPos,
                                       _vertCells, _vertNb, _gw, _lapW, _vertPos, _cor, _sigMid, _dSig, _sigInt,
-                                      _insol, _kind, _sst, _ts, _sfcDiag, _sfcDiag2, _stress })
+                                      _insol, _kind, _sst, _ts, _sfcDiag, _sfcDiag2, _stress,
+                                      _pq0, _pqA, _pqB, _pqC, _dpq, _land, _sfcDiag3 })
                 b?.Release();
         }
     }
