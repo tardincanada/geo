@@ -71,7 +71,7 @@ namespace Planeta
             var uTop = new double[3, nb]; var nV = new double[3, nb];
             var uSfc = new double[nb]; var vSfc = new double[nb];
             var ts = new double[3, nb]; var tair = new double[nb]; var olr = new double[nb]; var refl = new double[nb]; var ins = new double[nb]; var nC = new double[3, nb];
-            var uAll = new double[L, nb];
+            var uAll = new double[L, nb]; var rhAll = new double[L, nb];
             var pr = new double[nb]; var evap = new double[nb]; var cld = new double[nb]; var pwb = new double[nb];
             double gTs = 0, gOlr = 0, gIns = 0, gRef = 0, gArea = 0, gNet = 0, gP = 0, gE = 0, gC = 0, gPw = 0;
             int stepsPerDay = Mathf.RoundToInt(86400f / dt);
@@ -125,6 +125,12 @@ namespace Planeta
                     ts[0, b] += t; nC[0, b]++;
                     if (season > 0) { ts[season, b] += t; nC[season, b]++; }
                     tair[b] += atm.Temperature(kSfc, c);
+                    for (int k = 0; k < L; k++)
+                    {
+                        float tk = atm.Temperature(k, c), pk = AtmosphereModel.SigmaMid(k) * atm.Ps[c];
+                        float es = 610.78f * Mathf.Exp(17.27f * (tk - 273.15f) / (tk - 35.86f));
+                        rhAll[k, b] += atm.PQ[k * atm.NC + c] / atm.Ps[c] / (0.622f * es / (pk - 0.378f * es));
+                    }
                     olr[b] += d1.y; refl[b] += d2.w; ins[b] += atm.InsolationTop[c];
                     var d3 = atm.SfcDiag3[c];
                     pr[b] += d3.x; evap[b] += d3.y; cld[b] += d3.z; pwb[b] += d3.w;
@@ -149,6 +155,15 @@ namespace Planeta
             Log(sb.ToString());
             if (!hs)
             {
+                sb.Clear();
+                sb.AppendLine("umidade relativa média por camada (colunas: sigma de cima para o chão)");
+                for (int b = 0; b < nb; b++)
+                {
+                    sb.Append($"{-85 + 10 * b,+5} ");
+                    for (int k = 0; k < L; k++) sb.Append($"{rhAll[k, b] / Math.Max(1, nC[0, b]),7:0.00}");
+                    sb.AppendLine();
+                }
+                Log(sb.ToString());
                 sb.Clear();
                 sb.AppendLine("por latitude (segunda metade): u a 200 hPa no ano / dez-fev / jun-ago; vento no chão leste e norte; Ts ano / dez-fev / jun-ago (°C); ar no chão (°C); OLR e albedo planetário");
                 sb.AppendLine("  lat  u200  u_DJF  u_JJA   u_chão  v_chão     Ts   Ts_DJF  Ts_JJA  T_ar    OLR  albedo  chuva  evap  nuvens  água");

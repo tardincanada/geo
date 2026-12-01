@@ -449,6 +449,18 @@ void PhysicsCells(uint3 id : SV_DispatchThreadID)
     T[K - 1] += H * Dt / (Cpd * mass[K - 1]);
     q[K - 1] = max(q[K - 1] + E * Dt / mass[K - 1], 0.0);
 
+    // mistura turbulenta da umidade na camada limite (cúmulos rasos): leva o vapor da evaporação
+    // para cima em vez de saturar a camada de baixo
+    [unroll] for (int kb = K - 2; kb >= 0; kb--)
+    {
+        if (SigmaInt[kb + 1] < PblSigma) continue;
+        float r = min(PblRate * Dt, 0.5);
+        float ma = mass[kb], mb = mass[kb + 1];
+        float d = (q[kb + 1] - q[kb]) * r;
+        q[kb] += d * mb / (ma + mb);
+        q[kb + 1] -= d * ma / (ma + mb);
+    }
+
     // condensação em grande escala
     float rain = 0;   // kg/m² neste passo
     [unroll] for (int k6 = 0; k6 < K; k6++)
