@@ -22,7 +22,10 @@ namespace Planeta
             var climate = new ClimateModel(earth);
             var ocean = new OceanModel(earth);
             ocean.SetObservedWind(NoaaField.Load("noaa_taux"), NoaaField.Load("noaa_tauy"));
-            Log($"vento observado: {ocean.UsingObservedWind}");
+            var etopo = NoaaField.LoadInt16Layer("noaa_etopo", 0, out int ew, out int eh);
+            ocean.SetHighResElevation(etopo, ew, eh);
+            int wetN = 0; foreach (var w in ocean.Wet) if (w) wetN++;
+            Log($"vento observado: {ocean.UsingObservedWind}, pontos molhados {wetN}");
             if (Environment.GetEnvironmentVariable("PLANETA_TEST_COLD") != "1")
             {
                 var spin = Resources.Load<TextAsset>("earth_ocean_spinup");

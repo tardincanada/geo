@@ -14,6 +14,23 @@ namespace Planeta
 
         public float this[int layer, int i] => Data[layer * W * H + i];
 
+        /// <summary>Lê uma camada de um arquivo "NOAA" de inteiros de 16 bits (ex.: noaa_etopo, relevo em metros).</summary>
+        public static short[] LoadInt16Layer(string resourceName, int layer, out int w, out int h)
+        {
+            w = h = 0;
+            var a = Resources.Load<TextAsset>(resourceName);
+            if (a == null) return null;
+            var b = a.bytes;
+            if (b.Length < 16 || b[0] != 'N' || b[1] != 'O' || b[2] != 'A' || b[3] != 'A') return null;
+            w = BitConverter.ToInt32(b, 4); h = BitConverter.ToInt32(b, 8);
+            int nl = BitConverter.ToInt32(b, 12), n = w * h;
+            if (layer >= nl || b.Length < 16 + 2 * n * nl) return null;
+            var d = new short[n];
+            Buffer.BlockCopy(b, 16 + 2 * n * layer, d, 0, 2 * n);
+            Resources.UnloadAsset(a);
+            return d;
+        }
+
         public static NoaaField Load(string resourceName)
         {
             var a = Resources.Load<TextAsset>(resourceName);

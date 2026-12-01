@@ -87,14 +87,84 @@ namespace Planeta
                 int i = r * W + c;
                 Ocean[i] = d.Bed[i] < 0f && d.Ice[i] < 100f && Math.Abs(89.5f - r) < MaxAbsLat;
             }
+            ComputeWet();
+            Array.Clear(Hd, 0, Hd.Length); Array.Clear(U, 0, U.Length); Array.Clear(V, 0, V.Length);
+        }
+
+        // relevo de alta resolução (opcional): true = abaixo do nível do mar
+        bool[] _hiSea;
+        int _hiW, _hiH;
+
+        /// <summary>
+        /// Usa um relevo mais fino que a grade (ex.: ETOPO a 1/4 de grau) para respeitar barreiras
+        /// estreitas, como istmos e cadeias de ilhas, que a grade de 1° não enxerga. Vale para
+        /// qualquer planeta: só depende do relevo, nada é escrito à mão para a Terra.
+        /// </summary>
+        public void SetHighResElevation(short[] surface, int width, int height)
+        {
+            if (surface == null || width % W != 0 || height % H != 0 || width / W != height / H) { _hiSea = null; return; }
+            _hiW = width; _hiH = height;
+            _hiSea = new bool[surface.Length];
+            for (int i = 0; i < surface.Length; i++) _hiSea[i] = surface[i] < 0;
+            ComputeWet();
+        }
+
+        /// <summary>
+        /// Um ponto de velocidade (canto de 4 células) só é molhado se as 4 células forem oceano e,
+        /// no relevo fino, a água das 4 se ligar por dentro desse bloco 2x2 (vizinhança de 4 lados).
+        /// Assim um istmo que corta o bloco fecha a passagem mesmo sendo mais fino que uma célula.
+        /// </summary>
+        void ComputeWet()
+        {
+            int k = _hiSea != null ? _hiW / W : 0;
+            int n = 2 * k;
+            var win = k > 0 ? new bool[n * n] : null;
+            var seen = k > 0 ? new bool[n * n] : null;
+            var stack = k > 0 ? new int[n * n] : null;
             for (int r = 0; r < H; r++)
             for (int c = 0; c < W; c++)
             {
                 int c1 = c == W - 1 ? 0 : c + 1;
-                Wet[r * W + c] = r < H - 1 && Ocean[r * W + c] && Ocean[r * W + c1]
-                                 && Ocean[(r + 1) * W + c] && Ocean[(r + 1) * W + c1];
+                bool wet = r < H - 1 && Ocean[r * W + c] && Ocean[r * W + c1]
+                           && Ocean[(r + 1) * W + c] && Ocean[(r + 1) * W + c1];
+                if (wet && k > 0)
+                {
+                    for (int y = 0; y < n; y++)
+                    for (int x = 0; x < n; x++)
+                    {
+                        int hc = (c * k + x) % _hiW;
+                        win[y * n + x] = _hiSea[(r * k + y) * _hiW + hc];
+                        seen[y * n + x] = false;
+                    }
+                    int start = -1;
+                    for (int y = 0; y < k && start < 0; y++)
+                    for (int x = 0; x < k; x++) if (win[y * n + x]) { start = y * n + x; break; }
+                    if (start < 0) wet = false;
+                    else
+                    {
+                        int sp = 0;
+                        stack[sp++] = start; seen[start] = true;
+                        while (sp > 0)
+                        {
+                            int q = stack[--sp], y = q / n, x = q % n;
+                            if (x > 0 && win[q - 1] && !seen[q - 1]) { seen[q - 1] = true; stack[sp++] = q - 1; }
+                            if (x < n - 1 && win[q + 1] && !seen[q + 1]) { seen[q + 1] = true; stack[sp++] = q + 1; }
+                            if (y > 0 && win[q - n] && !seen[q - n]) { seen[q - n] = true; stack[sp++] = q - n; }
+                            if (y < n - 1 && win[q + n] && !seen[q + n]) { seen[q + n] = true; stack[sp++] = q + n; }
+                        }
+                        for (int qy = 0; qy < 2 && wet; qy++)
+                        for (int qx = 0; qx < 2 && wet; qx++)
+                        {
+                            bool any = false;
+                            for (int y = qy * k; y < (qy + 1) * k && !any; y++)
+                            for (int x = qx * k; x < (qx + 1) * k; x++) if (seen[y * n + x]) { any = true; break; }
+                            wet = any;
+                        }
+                    }
+                }
+                Wet[r * W + c] = wet;
+                if (!wet) { U[r * W + c] = 0f; V[r * W + c] = 0f; }
             }
-            Array.Clear(Hd, 0, Hd.Length); Array.Clear(U, 0, U.Length); Array.Clear(V, 0, V.Length);
         }
 
         /// <summary>Carrega um estado já equilibrado (cabeçalho "OCN1", W, H, depois h, u, v em float32).</summary>
