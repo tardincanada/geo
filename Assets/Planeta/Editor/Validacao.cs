@@ -33,6 +33,7 @@ namespace Planeta
     {
         const string PlayKey = "Planeta.Validacao.Atmos";
         static IEnumerator<int> _co;
+        static AtmosphereCoupler _coupler;   // para liberar a placa se der erro no meio
 
         static Validacao()
         {
@@ -55,6 +56,7 @@ namespace Planeta
             SessionState.SetBool(PlayKey, false);
             EditorApplication.update -= Tick;
             _co = null;
+            _coupler?.Dispose(); _coupler = null;
             EditorApplication.ExitPlaymode();
             if (Application.isBatchMode) EditorApplication.Exit(code);
         }
@@ -168,7 +170,7 @@ namespace Planeta
             if (atmos)
             {
                 if (!AtmosphereModel.Supported) throw new Exception("sem compute shaders (rodou com -nographics?)");
-                coupler = new AtmosphereCoupler(new AtmosphereModel(cg, runner.Planet.ClimateTerrain));
+                coupler = _coupler = new AtmosphereCoupler(new AtmosphereModel(cg, runner.Planet.ClimateTerrain));
                 var atm = coupler.Atm;
                 atm.OmegaRadS = ocean.OmegaRadS; atm.RadiusM = ocean.RadiusM;
                 atm.ObliquityDeg = climate.ObliquityDeg; atm.Eccentricity = climate.Eccentricity; atm.PerihelionLonDeg = climate.PerihelionLonDeg;
@@ -478,7 +480,7 @@ namespace Planeta
             Log($"{findings.Count} discrepâncias; as 5 maiores:");
             foreach (var f in findings.Take(5)) Log($"  [{f.Severity:0.0}] {f.Title} — {f.Where}: {f.Detail}");
             Log($"relatório em {outDir} (cópia em {lastDir}); total {swAll.Elapsed.TotalSeconds:0} s");
-            coupler?.Dispose();
+            coupler?.Dispose(); _coupler = null;
             Log("Validacao concluída");
         }
 
