@@ -15,6 +15,8 @@
 #pragma kernel UpdateVerts
 #pragma kernel HeldSuarezCells
 #pragma kernel HeldSuarezVerts
+#pragma kernel PhysicsCells
+#pragma kernel PhysicsVerts
 
 #define K 8
 
@@ -27,11 +29,34 @@ float TrefPs;         // temperatura de referência para reduzir a pressão (K)
 float StageDt;        // a * dt do estágio
 float Dt;             // passo inteiro (física)
 
+// Física: radiação, superfície, convecção
+float Grav, Cpd;
+float SigmaSB;        // Stefan-Boltzmann
+float RefAtm;         // fração do sol refletida pelo ar e nuvens (provisória até as nuvens)
+float AbsSw;          // fração do sol absorvida no ar
+float TauLw0;         // espessura óptica no infravermelho sem vapor (inclui CO2)
+float TauVap;         // parte do vapor d'água, cresce ~3%/K com a temperatura da superfície
+float TauLinFrac;     // fração linear em sigma da espessura óptica (resto ~ sigma^4)
+float Lapse;          // limite do gradiente vertical na convecção (K/m)
+float CdSea, CdLand, Gust;
+float CLand, CIce;    // capacidade térmica da superfície (J/m²/K)
+float AlbSea, AlbSeaIce, AlbLand, AlbSnow, AlbSheet;
+float SeaIceT;        // mar abaixo disto (K) está congelado
+float PblSigma, PblRate;   // mistura de momento abaixo de PblSigma, taxa (1/s)
+StructuredBuffer<float> Insol;      // W/m² no topo, média do dia
+StructuredBuffer<float> SfcKind;    // 0 mar, 1 terra, 2 manto de gelo
+StructuredBuffer<float> SstIn;      // temperatura do mar (K)
+RWStructuredBuffer<float> TsRW;     // temperatura da superfície (K)
+RWStructuredBuffer<float4> SfcDiagW;  // (Ts, OLR, albedo da superfície, calor sensível)
+RWStructuredBuffer<float4> SfcDiag2W; // (sol absorvido na superfície, infravermelho líquido, fluxo líquido para a superfície, sol refletido ao espaço)
+RWStructuredBuffer<float3> StressW;   // tensão do vento na superfície (N/m²), por vértice
+
 // Held-Suarez (teste da dinâmica seca)
 float HsT0, HsDTy, HsDThz, HsKa, HsKs, HsKf, HsSigmaB;
 
 // níveis: sigma no meio de cada camada e espessura de cada camada
 StructuredBuffer<float> SigmaMid;
+StructuredBuffer<float> SigmaInt;   // K+1 interfaces
 StructuredBuffer<float> DSigma;
 
 // ---------- Geometria (já em metros) ----------
@@ -288,5 +313,148 @@ void HeldSuarezVerts(uint3 id : SV_DispatchThreadID)
     {
         float kv = HsKf * max(0.0, (SigmaMid[k] - HsSigmaB) / (1 - HsSigmaB));
         VRW[k * NV + v] *= exp(-kv * Dt);
+    }
+}
+
+// ---------- Física de verdade (etapa 2, ainda sem umidade) ----------
+// Radiação cinza em duas correntes no infravermelho, sol absorvido em parte no ar,
+// calor sensível com a superfície, temperatura da terra e do gelo, ajuste convectivo.
+
+[numthreads(64, 1, 1)]
+void PhysicsCells(uint3 id : SV_DispatchThreadID)
+{
+    int c = (int)id.x;
+    if (c >= NC) return;
+    float ps = PsIn[c];
+    float kind = SfcKind[c];
+    int4 cv = CellVert[c];
+    float spd2 = 0;
+    [unroll] for (int e = 0; e < 4; e++) { float3 u = VIn[(K - 1) * NV + CompI(cv, e)]; spd2 += dot(u, u); }
+    float spd = sqrt(0.25 * spd2 + Gust * Gust);
+
+    float T[K], ex[K];
+    [unroll] for (int k = 0; k < K; k++)
+    {
+        ex[k] = pow(max(SigmaMid[k] * ps / P0, 1e-4), Kappa);
+        T[k] = PTRW[k * NC + c] / ps * ex[k];
+    }
+
+    float Ts = TsRW[c];
+    bool sea = kind < 0.5;
+    bool seaIce = false;
+    if (sea)
+    {
+        float sst = SstIn[c];
+        if (sst > SeaIceT) Ts = sst; else seaIce = true;
+    }
+    float alb;
+    if (sea) alb = seaIce ? AlbSeaIce : AlbSea;
+    else if (kind > 1.5) alb = AlbSheet;
+    else alb = lerp(AlbLand, AlbSnow, saturate((273.15 - Ts) / 10.0));
+
+    // sol
+    float S = Insol[c];
+    float sw = S * (1 - RefAtm);
+    float swSfcIn = sw * (1 - AbsSw);
+    float swSfc = swSfcIn * (1 - alb);
+
+    // infravermelho: espessura óptica nas interfaces (0 no topo)
+    float tau0 = TauLw0 + TauVap * min(exp(0.0316 * (Ts - 288.0)), 3.0);
+    float tr[K];
+    float tauPrev = 0;
+    [unroll] for (int k1 = 0; k1 < K; k1++)
+    {
+        float si = SigmaInt[k1 + 1];
+        float tau = tau0 * (TauLinFrac * si + (1 - TauLinFrac) * si * si * si * si);
+        tr[k1] = exp(-(tau - tauPrev));
+        tauPrev = tau;
+    }
+    float U[K + 1], D[K + 1];
+    U[K] = SigmaSB * Ts * Ts * Ts * Ts;
+    [unroll] for (int k2 = K - 1; k2 >= 0; k2--) U[k2] = U[k2 + 1] * tr[k2] + (1 - tr[k2]) * SigmaSB * T[k2] * T[k2] * T[k2] * T[k2];
+    D[0] = 0;
+    [unroll] for (int k3 = 0; k3 < K; k3++) D[k3 + 1] = D[k3] * tr[k3] + (1 - tr[k3]) * SigmaSB * T[k3] * T[k3] * T[k3] * T[k3];
+
+    [unroll] for (int k4 = 0; k4 < K; k4++)
+    {
+        float Q = (U[k4 + 1] - U[k4]) + (D[k4] - D[k4 + 1]) + AbsSw * sw * DSigma[k4];
+        T[k4] += Grav * Q * Dt / (Cpd * ps * DSigma[k4]);
+    }
+
+    // calor sensível entre a superfície e a camada de baixo
+    float Tas = T[K - 1] / pow(SigmaMid[K - 1], Kappa);
+    float rho = ps / (Rd * Tas);
+    float H = rho * Cpd * (sea && !seaIce ? CdSea : CdLand) * spd * (Ts - Tas);
+    // limita para não inverter a diferença num passo
+    float hMax = abs(Ts - Tas) * Cpd * ps * DSigma[K - 1] / (Grav * Dt) * 0.5;
+    H = clamp(H, -hMax, hMax);
+    T[K - 1] += Grav * H * Dt / (Cpd * ps * DSigma[K - 1]);
+
+    float lwNet = D[K] - U[K];
+    float net = swSfc + lwNet - H;
+    if (!sea || seaIce)
+    {
+        float C = (kind > 0.5 && kind < 1.5) ? CLand : CIce;
+        float cond = seaIce ? 2.0 * (SeaIceT - Ts) : 0;   // calor do mar sob o gelo (~1 W/m²/K)
+        Ts += (net + cond) * Dt / C;
+        if (kind > 1.5 || seaIce) Ts = min(Ts, 273.15);   // gelo derrete a 0 °C
+    }
+
+    // ajuste convectivo: o gradiente vertical não passa de Lapse (provisório até a convecção úmida)
+    [unroll] for (int sweep = 0; sweep < 3; sweep++)
+    {
+        [unroll] for (int k5 = K - 2; k5 >= 0; k5--)
+        {
+            float dz = Rd * 0.5 * (T[k5] + T[k5 + 1]) / Grav * log(SigmaMid[k5 + 1] / SigmaMid[k5]);
+            if (T[k5 + 1] - T[k5] > Lapse * dz)
+            {
+                float m = DSigma[k5] * T[k5] + DSigma[k5 + 1] * T[k5 + 1];
+                float top = (m - DSigma[k5 + 1] * Lapse * dz) / (DSigma[k5] + DSigma[k5 + 1]);
+                T[k5] = top; T[k5 + 1] = top + Lapse * dz;
+            }
+        }
+    }
+
+    [unroll] for (int k6 = 0; k6 < K; k6++) PTRW[k6 * NC + c] = ps * T[k6] / ex[k6];
+    TsRW[c] = Ts;
+    SfcDiagW[c] = float4(Ts, U[0], alb, H);
+    SfcDiag2W[c] = float4(swSfc, lwNet, net, S * RefAtm + swSfcIn * alb);
+}
+
+[numthreads(64, 1, 1)]
+void PhysicsVerts(uint3 id : SV_DispatchThreadID)
+{
+    int v = (int)id.x;
+    if (v >= NV) return;
+    int4 vc = VertCells[v];
+    float ps = 0, cd = 0, m = 0;
+    [unroll] for (int j = 0; j < 4; j++)
+    {
+        int c = CompI(vc, j);
+        if (c < 0) continue;
+        ps += PsIn[c];
+        cd += SfcKind[c] < 0.5 && SstIn[c] > SeaIceT ? CdSea : CdLand;
+        m += 1;
+    }
+    ps /= m; cd /= m;
+    float rho = ps / (Rd * 285.0);
+    float3 ub = VRW[(K - 1) * NV + v];
+    float spd = sqrt(dot(ub, ub) + Gust * Gust);
+    // atrito com o chão (implícito)
+    float a = Dt * Grav * rho * cd * spd / (ps * DSigma[K - 1]);
+    ub /= (1 + a);
+    VRW[(K - 1) * NV + v] = ub;
+    StressW[v] = rho * cd * spd * ub;
+
+    // mistura de momento na camada limite
+    [unroll] for (int k = K - 2; k >= 0; k--)
+    {
+        if (SigmaInt[k + 1] < PblSigma) continue;
+        float3 u0 = VRW[k * NV + v], u1 = VRW[(k + 1) * NV + v];
+        float r = min(PblRate * Dt, 0.5);
+        float3 d = (u1 - u0) * r;
+        float w = DSigma[k] + DSigma[k + 1];
+        VRW[k * NV + v] = u0 + d * DSigma[k + 1] / w;
+        VRW[(k + 1) * NV + v] = u1 - d * DSigma[k] / w;
     }
 }

@@ -7,12 +7,13 @@ using UnityEngine;
 namespace Planeta
 {
     /// <summary>
-    /// Teste da dinâmica da atmosfera na placa de vídeo (forçamento de Held-Suarez, relevo da Terra).
-    /// Precisa da GPU, então roda em batchmode SEM -nographics:
+    /// Teste da atmosfera na placa de vídeo, sem o resto do jogo. Precisa da GPU, então roda em batchmode SEM -nographics:
     ///   Unity.exe -batchmode -projectPath ... -executeMethod Planeta.AtmosTest.Run -quit -logFile log.txt
-    /// PLANETA_ATMOS_DAYS: dias por caso (padrão 400; a média usa a segunda metade).
+    /// PLANETA_ATMOS_MODE: "real" (padrão: sol, radiação, superfície, mar da NOAA prescrito) ou "hs" (Held-Suarez).
+    /// PLANETA_ATMOS_DAYS: dias por caso (padrão 730 no real, 400 no hs; as médias usam a segunda metade).
     /// PLANETA_ATMOS_ROT: 1 (Terra), -1 (rotação invertida) ou "ambos" (padrão).
     /// PLANETA_ATMOS_DT: passo em segundos (padrão 240). PLANETA_ATMOS_FLAT=1: sem relevo.
+    /// Parâmetros da radiação para calibrar: PLANETA_ATMOS_TAU0, PLANETA_ATMOS_TAUVAP, PLANETA_ATMOS_REFATM, PLANETA_ATMOS_ABSSW.
     /// </summary>
     public static class AtmosTest
     {
@@ -22,38 +23,54 @@ namespace Planeta
             catch (Exception e) { Log("ERRO: " + e); }
         }
 
+        static float Env(string name, float def) =>
+            float.TryParse(Environment.GetEnvironmentVariable(name), NumberStyles.Float, CultureInfo.InvariantCulture, out float v) ? v : def;
+
         static void RunInner()
         {
             Log($"GPU: {SystemInfo.graphicsDeviceName} ({SystemInfo.graphicsDeviceType}), compute: {SystemInfo.supportsComputeShaders}");
             if (!AtmosphereModel.Supported) { Log("sem compute shaders (rodou com -nographics?)"); return; }
-            float days = 400f;
-            if (float.TryParse(Environment.GetEnvironmentVariable("PLANETA_ATMOS_DAYS"), NumberStyles.Float, CultureInfo.InvariantCulture, out float d) && d > 0) days = d;
+            bool hs = (Environment.GetEnvironmentVariable("PLANETA_ATMOS_MODE") ?? "real") == "hs";
+            float days = Env("PLANETA_ATMOS_DAYS", hs ? 400f : 730f);
             string rot = Environment.GetEnvironmentVariable("PLANETA_ATMOS_ROT") ?? "ambos";
-            float dt = 240f;
-            if (float.TryParse(Environment.GetEnvironmentVariable("PLANETA_ATMOS_DT"), NumberStyles.Float, CultureInfo.InvariantCulture, out float dd) && dd > 0) dt = dd;
+            float dt = Env("PLANETA_ATMOS_DT", 240f);
             bool flat = Environment.GetEnvironmentVariable("PLANETA_ATMOS_FLAT") == "1";
 
             var earth = PlanetData.LoadEarth();
             var grids = PlanetGrids.Earth(earth);
-            if (rot != "-1") Case(grids, +1, days, dt, flat);
-            if (rot != "1") Case(grids, -1, days, dt, flat);
+            var sst = hs ? null : NoaaField.Load("noaa_sst");
+            if (!hs) Log($"mar prescrito (NOAA OISST): {(sst != null ? "sim" : "NÃO ACHADO, usando perfil liso")}");
+            if (rot != "-1") Case(grids, sst, hs, +1, days, dt, flat);
+            if (rot != "1") Case(grids, sst, hs, -1, days, dt, flat);
         }
 
-        static void Case(PlanetGrids grids, int sign, float days, float dt, bool flat)
+        static void Case(PlanetGrids grids, NoaaField sst, bool hs, int sign, float days, float dt, bool flat)
         {
             var g = grids.ClimateGrid;
             using var atm = new AtmosphereModel(g, flat ? null : grids.ClimateTerrain);
-            atm.OmegaRadS = sign * 7.292e-5; atm.StepSeconds = dt;
+            atm.OmegaRadS = sign * 7.292e-5; atm.StepSeconds = dt; atm.HeldSuarez = hs;
+            atm.TauLw0 = Env("PLANETA_ATMOS_TAU0", atm.TauLw0);
+            atm.TauVap = Env("PLANETA_ATMOS_TAUVAP", atm.TauVap);
+            atm.RefAtm = Env("PLANETA_ATMOS_REFATM", atm.RefAtm);
+            atm.AbsSw = Env("PLANETA_ATMOS_ABSSW", atm.AbsSw);
             atm.Setup();
+            if (sst != null) atm.SetObservedSst(sst);
             atm.ResetRest();
             atm.ReadBack();
             double mass0 = atm.TotalMass();
-            Log($"--- rotação {(sign > 0 ? "normal" : "INVERTIDA")}, {days} dias, passo {dt} s, {g.CellCount} células, {AtmosphereModel.Layers} camadas, relevo {(flat ? "não" : "sim")} ---");
+            Log($"--- {(hs ? "Held-Suarez" : "física real, mar prescrito")}, rotação {(sign > 0 ? "normal" : "INVERTIDA")}, {days} dias, passo {dt} s, " +
+                $"{g.CellCount} células, {AtmosphereModel.Layers} camadas, relevo {(flat ? "não" : "sim")}; " +
+                $"tau0 {atm.TauLw0}, tauVap {atm.TauVap}, refAtm {atm.RefAtm}, absSw {atm.AbsSw} ---");
 
             int L = AtmosphereModel.Layers;
             const int nb = 18;
-            var accU = new double[L, nb]; var accV = new double[nb]; var accT = new double[L, nb]; var cntV = new int[nb]; var cntC = new int[nb];
-            int samples = 0;
+            int k200 = 2, kSfc = L - 1;
+            // acumuladores por faixa de latitude: [0] ano, [1] dez-fev, [2] jun-ago
+            var uTop = new double[3, nb]; var nV = new double[3, nb];
+            var uSfc = new double[nb]; var vSfc = new double[nb];
+            var ts = new double[3, nb]; var tair = new double[nb]; var olr = new double[nb]; var refl = new double[nb]; var ins = new double[nb]; var nC = new double[3, nb];
+            var uAll = new double[L, nb];
+            double gTs = 0, gOlr = 0, gAbs = 0, gIns = 0, gRef = 0, gArea = 0, gNet = 0;
             int stepsPerDay = Mathf.RoundToInt(86400f / dt);
             int total = Mathf.RoundToInt(days * stepsPerDay);
             var sw = Stopwatch.StartNew();
@@ -66,49 +83,78 @@ namespace Planeta
                 atm.ReadBack();
                 float vmax = 0f; bool bad = false;
                 foreach (var v in atm.Vel) { float m = v.magnitude; if (float.IsNaN(m) || float.IsInfinity(m)) bad = true; else if (m > vmax) vmax = m; }
+                foreach (var p in atm.PT) if (float.IsNaN(p) || float.IsInfinity(p)) bad = true;
                 if (bad) { Log($"EXPLODIU no dia {day}"); return; }
                 maxWind = Mathf.Max(maxWind, vmax);
-                if (day % 20 == 0)
+                if (day % 30 == 0)
                 {
                     float pmin = float.MaxValue, pmax = 0f;
                     foreach (var p in atm.Ps) { pmin = Mathf.Min(pmin, p); pmax = Mathf.Max(pmax, p); }
-                    Log($"dia {day,4}: vento máx {vmax,5:0.0} m/s, ps {pmin / 100f:0} a {pmax / 100f:0} hPa, massa {(atm.TotalMass() / mass0 - 1) * 100:+0.0000;-0.0000}%, " +
-                        $"{sw.Elapsed.TotalSeconds / day * 365:0} s por ano simulado");
+                    double ts1 = 0, olr1 = 0, a1 = 0;
+                    for (int c = 0; c < atm.NC; c++) { ts1 += atm.SfcDiag[c].x * g.Area[c]; olr1 += atm.SfcDiag[c].y * g.Area[c]; a1 += g.Area[c]; }
+                    Log($"dia {day,4}: vento máx {vmax,5:0.0} m/s, ps {pmin / 100f:0} a {pmax / 100f:0} hPa, massa {(atm.TotalMass() / mass0 - 1) * 100:+0.0000;-0.0000}%" +
+                        (hs ? "" : $", Ts média {ts1 / a1 - 273.15:0.0} °C, OLR {olr1 / a1:0} W/m²") +
+                        $", {sw.Elapsed.TotalSeconds / day * 365:0} s por ano simulado");
                 }
-                if (day > days / 2)
+                if (day <= days / 2) continue;
+                double doy = (day - 1) % 365.2422;
+                int season = doy < 59 || doy >= 334 ? 1 : (doy >= 151 && doy < 243 ? 2 : 0);
+                for (int v = 0; v < atm.NV; v++)
                 {
-                    samples++;
-                    for (int v = 0; v < atm.NV; v++)
-                    {
-                        int b = Band(g.VLat[v]);
-                        for (int k = 0; k < L; k++) { atm.WindEN(k, v, out float e, out float no); accU[k, b] += e; if (k == L - 1) accV[b] += no; }
-                        cntV[b]++;
-                    }
-                    for (int c = 0; c < atm.NC; c++)
-                    {
-                        int b = Band(g.Lat[c]);
-                        for (int k = 0; k < L; k++) accT[k, b] += atm.Temperature(k, c);
-                        cntC[b]++;
-                    }
+                    int b = Band(g.VLat[v]);
+                    atm.WindEN(k200, v, out float e2, out _);
+                    uTop[0, b] += e2; nV[0, b]++;
+                    if (season > 0) { uTop[season, b] += e2; nV[season, b]++; }
+                    atm.WindEN(kSfc, v, out float es, out float ns);
+                    uSfc[b] += es; vSfc[b] += ns;
+                    for (int k = 0; k < L; k++) { atm.WindEN(k, v, out float ek, out _); uAll[k, b] += ek; }
+                }
+                for (int c = 0; c < atm.NC; c++)
+                {
+                    int b = Band(g.Lat[c]);
+                    var d1 = atm.SfcDiag[c]; var d2 = atm.SfcDiag2[c];
+                    float t = hs ? atm.Temperature(kSfc, c) : d1.x;
+                    ts[0, b] += t; nC[0, b]++;
+                    if (season > 0) { ts[season, b] += t; nC[season, b]++; }
+                    tair[b] += atm.Temperature(kSfc, c);
+                    olr[b] += d1.y; refl[b] += d2.w; ins[b] += atm.InsolationTop[c];
+                    double a = g.Area[c];
+                    gTs += d1.x * a; gOlr += d1.y * a; gIns += atm.InsolationTop[c] * a; gRef += d2.w * a; gNet += d2.z * a; gArea += a;
                 }
             }
             Log($"tempo: {sw.Elapsed.TotalSeconds:0.0} s para {days} dias ({sw.Elapsed.TotalSeconds / days * 365:0} s por ano); vento máximo {maxWind:0.0} m/s");
 
             var sb = new StringBuilder();
-            sb.AppendLine("média zonal do vento leste (m/s), segunda metade. Colunas: camadas de cima (sigma 0,025) ao chão (0,95); v norte no chão");
+            sb.AppendLine("média zonal do vento leste (m/s) por camada, segunda metade (colunas: sigma de cima para o chão)");
             sb.Append("  lat ");
             for (int k = 0; k < L; k++) sb.Append($"{AtmosphereModel.SigmaMid(k),7:0.000}");
-            sb.AppendLine("   v_chão   T_chão  T_200hPa");
+            sb.AppendLine();
             for (int b = 0; b < nb; b++)
             {
                 sb.Append($"{-85 + 10 * b,+5} ");
-                for (int k = 0; k < L; k++) sb.Append($"{accU[k, b] / Math.Max(1, cntV[b]),7:0.0}");
-                sb.Append($"  {accV[b] / Math.Max(1, cntV[b]),7:0.00}  {accT[L - 1, b] / Math.Max(1, cntC[b]) - 273.15,7:0.0}  {accT[2, b] / Math.Max(1, cntC[b]) - 273.15,7:0.0}");
+                for (int k = 0; k < L; k++) sb.Append($"{uAll[k, b] / Math.Max(1, nV[0, b]),7:0.0}");
                 sb.AppendLine();
             }
             Log(sb.ToString());
-            Log("esperado (Held-Suarez, rotação normal): jatos de oeste de ~30 m/s perto de 45° em cima, ventos de leste no chão nos trópicos, " +
-                "v_chão rumo ao equador nos trópicos. Com a rotação invertida os ventos leste/oeste trocam de sinal.");
+            if (!hs)
+            {
+                sb.Clear();
+                sb.AppendLine("por latitude (segunda metade): u a 200 hPa no ano / dez-fev / jun-ago; vento no chão leste e norte; Ts ano / dez-fev / jun-ago (°C); ar no chão (°C); OLR e albedo planetário");
+                sb.AppendLine("  lat  u200  u_DJF  u_JJA   u_chão  v_chão     Ts   Ts_DJF  Ts_JJA  T_ar    OLR  albedo");
+                for (int b = 0; b < nb; b++)
+                {
+                    double n0 = Math.Max(1, nV[0, b]), c0 = Math.Max(1, nC[0, b]);
+                    sb.AppendLine($"{-85 + 10 * b,+5} {uTop[0, b] / n0,5:0.0} {uTop[1, b] / Math.Max(1, nV[1, b]),6:0.0} {uTop[2, b] / Math.Max(1, nV[2, b]),6:0.0}  " +
+                                  $"{uSfc[b] / n0,7:0.0} {vSfc[b] / n0,7:0.00}  {ts[0, b] / c0 - 273.15,6:0.0} {ts[1, b] / Math.Max(1, nC[1, b]) - 273.15,7:0.0} {ts[2, b] / Math.Max(1, nC[2, b]) - 273.15,7:0.0} " +
+                                  $"{tair[b] / c0 - 273.15,6:0.0} {olr[b] / c0,6:0} {refl[b] / Math.Max(1e-6, ins[b]),7:0.00}");
+                }
+                Log(sb.ToString());
+                Log($"médias globais: Ts {gTs / gArea - 273.15:0.0} °C (Terra ~15), OLR {gOlr / gArea:0} W/m² (Terra ~240), albedo planetário {gRef / gIns:0.000} (Terra ~0,30), " +
+                    $"sol absorvido {(gIns - gRef) / gArea:0} W/m², desequilíbrio no topo {(gIns - gRef - gOlr) / gArea:+0.0;-0.0} W/m², fluxo para a superfície {gNet / gArea:+0.0;-0.0} W/m²");
+                Log("Terra (referência): jato a 200 hPa ~+30..40 m/s em 30-40° no inverno de cada hemisfério, alísios no chão -5..-7 m/s, ventos de oeste no chão ~+7 m/s em 50S.");
+            }
+            else
+                Log("esperado (Held-Suarez, rotação normal): jatos de oeste de ~30 m/s perto de 45° em cima, ventos de leste no chão nos trópicos. Com a rotação invertida os sinais trocam.");
         }
 
         static int Band(float lat) => Mathf.Clamp((int)((lat + 90f) / 10f), 0, 17);
