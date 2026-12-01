@@ -56,6 +56,13 @@ namespace Planeta
         /// só entre células de mar, em W/m²/K na esfera unitária (0,25 ~ 3e4 m²/s numa camada de 60 m).
         /// </summary>
         public float OceanDiffusion = 0.25f;
+        /// <summary>
+        /// Canal circumpolar (faixa de latitude só de mar, com terra mais perto do polo, como a Passagem de Drake):
+        /// sem costas para apoiar correntes norte-sul, quase não passa calor através dela. Fração da difusão
+        /// norte-sul que o canal bloqueia (0 = nada, 1 = tudo). Calculado da geografia, vale para qualquer planeta.
+        /// </summary>
+        public float ChannelBlock = 0.8f;
+        float[] _channel;    // por aresta: (componente norte-sul da normal)² × quanto a faixa é canal aberto
 
         // ---------- Constantes calibradas ----------
         const float A0 = 201f;          // W/m² (T em °C) para CO2 = 420 ppm
@@ -167,6 +174,62 @@ namespace Planeta
                 float p2 = 0.5f * (3f * _sinLat[i] * _sinLat[i] - 1f);
                 _baseAlbedo[i] = (_ocean[i] ? 0.29f : 0.30f) + 0.07f * p2;
             }
+            ComputeChannels();
+        }
+
+        void ComputeChannels()
+        {
+            // faixas de 2° de latitude: aberta = (quase) sem terra; é canal se houver terra mais perto do polo
+            const int nBins = 90;
+            var land = new double[nBins]; var all = new double[nBins];
+            for (int i = 0; i < Count; i++)
+            {
+                int b = Math.Max(0, Math.Min(nBins - 1, (int)((Grid.Lat[i] + 90f) / 2f)));
+                all[b] += Grid.Area[i]; if (!_ocean[i]) land[b] += Grid.Area[i];
+            }
+            var open = new float[nBins];
+            for (int b = 0; b < nBins; b++)
+            {
+                if (all[b] <= 0 || land[b] / all[b] > 0.01) continue;
+                bool south = b < nBins / 2, poleLand = false;
+                for (int k = south ? b - 1 : b + 1; k >= 0 && k < nBins; k += south ? -1 : 1)
+                    if (land[k] > 0) { poleLand = true; break; }
+                if (poleLand) open[b] = 1f;
+            }
+            _channel = new float[4 * Count];
+            for (int i = 0; i < Count; i++)
+                for (int e = 0; e < 4; e++)
+                {
+                    int s = 4 * i + e, j = Grid.Nb[s];
+                    // norte no meio da aresta (mesmo valor visto dos dois lados: conserva o calor)
+                    double mx = Grid.CX[i] + Grid.CX[j], my = Grid.CY[i] + Grid.CY[j], mz = Grid.CZ[i] + Grid.CZ[j];
+                    double ml = Math.Sqrt(mx * mx + my * my + mz * mz); mx /= ml; my /= ml; mz /= ml;
+                    double nx = -mz * mx, ny = -mz * my, nz = 1.0 - mz * mz, nl = Math.Sqrt(nx * nx + ny * ny + nz * nz);
+                    if (nl < 1e-9) continue;
+                    double dn = (Grid.ENx[s] * nx + Grid.ENy[s] * ny + Grid.ENz[s] * nz) / nl;
+                    int bi = Math.Max(0, Math.Min(nBins - 1, (int)((Grid.Lat[i] + 90f) / 2f)));
+                    int bj = Math.Max(0, Math.Min(nBins - 1, (int)((Grid.Lat[j] + 90f) / 2f)));
+                    _channel[s] = (float)(dn * dn) * Math.Max(open[bi], open[bj]);
+                }
+        }
+
+        /// <summary>Faixas de latitude que são canal circumpolar (para o relatório): lista "de..até" em graus.</summary>
+        public string ChannelBands()
+        {
+            var sb = new System.Text.StringBuilder();
+            float lo = float.NaN, last = float.NaN;
+            var lats = new System.Collections.Generic.SortedSet<float>();
+            for (int i = 0; i < Count; i++)
+                for (int e = 0; e < 4; e++)
+                    if (_channel[4 * i + e] > 0.5f) lats.Add((float)Math.Round(Grid.Lat[i]));
+            foreach (float l in lats)
+            {
+                if (float.IsNaN(lo)) lo = l;
+                else if (l > last + 2.5f) { sb.Append($"{lo:0}..{last:0} "); lo = l; }
+                last = l;
+            }
+            if (!float.IsNaN(lo)) sb.Append($"{lo:0}..{last:0}");
+            return sb.Length > 0 ? sb.ToString() : "nenhuma";
         }
 
         /// <summary>
@@ -207,7 +270,7 @@ namespace Planeta
             void Add(float x) { foreach (var b in BitConverter.GetBytes(x)) { h ^= b; h *= 16777619u; } }
             Add(PhysicsVersion); Add(Grid.N); Add(ObliquityDeg); Add(Eccentricity); Add(PerihelionLonDeg);
             Add(SolarConstant); Add(Co2Ppm); Add((float)RadiusM); Add(WindSpeed); Add(RotationSign); Add(OceanHeatFactor); Add(DeepOceanHeat); Add(UpwellT); Add(UpwellScaleM); Add(StartT != null ? 1f : 0f); Add(UpwellFactor);
-            if (AtmosphereFluxes) { Add(1f); Add(OceanDiffusion); }   // só entra na chave quando ligado: não invalida as partidas salvas sem atmosfera
+            if (AtmosphereFluxes) { Add(1f); Add(OceanDiffusion); Add(ChannelBlock); }   // só entra na chave quando ligado: não invalida as partidas salvas sem atmosfera
             for (int i = 0; i < Count; i++) { Add(_lapse[i]); h ^= (byte)((_ocean[i] ? 1 : 0) | (_sheet[i] ? 2 : 0)); h *= 16777619u; }
             return h;
         }
@@ -421,7 +484,7 @@ namespace Planeta
                     {
                         int s = 4 * i + e, j = nb[s];
                         if (!_ocean[j]) continue;
-                        diff += _diffW[s] * (OceanDiffusion / D) * (T[j] - t);   // conserva: mesmo peso dos dois lados da aresta
+                        diff += _diffW[s] * (OceanDiffusion / D) * (1f - ChannelBlock * _channel[s]) * (T[j] - t);   // conserva: mesmo peso dos dois lados da aresta
                         float un = vx * Grid.ENx[s] + vy * Grid.ENy[s] + vz * Grid.ENz[s];
                         if (un < 0f) adv += -un * _advW[s] * (T[j] - t);
                     }

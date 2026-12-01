@@ -93,6 +93,8 @@ namespace Planeta
             climate.UpwellT = Env("PLANETA_UPWELL_T", climate.UpwellT);
             climate.UpwellFactor = Env("PLANETA_UPWELL_FACTOR", climate.UpwellFactor);
             climate.OceanHeatFactor = Env("PLANETA_OCEAN_HEAT_FACTOR", climate.OceanHeatFactor);
+            climate.ChannelBlock = Env("PLANETA_CHANNEL_BLOCK", climate.ChannelBlock);
+            Log($"canal circumpolar (latitudes): {climate.ChannelBands()}, bloqueio {climate.ChannelBlock}");
             climate.Budget = new double[4 * climate.Count];
             Log($"clima com atmosfera: difusão do mar {climate.OceanDiffusion}, água que sobe {climate.UpwellT} °C x{climate.UpwellFactor}, correntes x{climate.OceanHeatFactor}");
 
