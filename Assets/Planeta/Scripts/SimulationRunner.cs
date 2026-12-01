@@ -255,6 +255,7 @@ namespace Planeta
         public void PrepareBlocking(string saveDir)
         {
             _running = true;
+            _resetRequested = false;   // sem a thread ninguém zera isto, e o aquecimento do clima seria pulado
             Reset();
             if (LoadedStartFrom == null) SaveStart(saveDir);
             else if (!string.IsNullOrEmpty(saveDir) && System.IO.Path.GetDirectoryName(LoadedStartFrom) != System.IO.Path.GetFullPath(saveDir))

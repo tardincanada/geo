@@ -46,7 +46,8 @@ namespace Planeta
         const float AlbedoFrozen = 0.62f;
         const float Lapse = 0.0065f;    // K/m
         const float CAir = 1.0e7f;      // J/m²/K: coluna de ar que o vento carrega
-        const float MaxNeighbourWeight = 0.22f; // estabilidade da difusão explícita nas células menores
+        const float MaxNeighbourWeight = 0.22f;
+        const float MaxTotalWeight = 0.8f; // estabilidade da difusão explícita nas células menores
 
         public readonly CubeGrid Grid;
         public readonly int Count;
@@ -137,7 +138,7 @@ namespace Planeta
         /// Versão da física do clima: aumentar sempre que uma mudança no código alterar o resultado,
         /// para que partidas salvas em disco sejam recalculadas.
         /// </summary>
-        public const int PhysicsVersion = 2;   // 2 = ventos dominantes
+        public const int PhysicsVersion = 3;   // 3 = ventos dominantes com passo estável
 
         /// <summary>Impressão digital dos parâmetros que mudam o clima equilibrado.</summary>
         public uint ParamKey()
@@ -251,7 +252,8 @@ namespace Planeta
                 float k0 = dt / cap;
 
                 // difusão (calor levado pela atmosfera e pelo oceano) e advecção pelas correntes
-                float diff = 0f, adv = 0f, air = 0f;
+                float diff = 0f, adv = 0f, air = 0f, wsum = 0f;
+                float airK = dt * Math.Min(1f, CAir / cap);
                 bool advect = ocean && t > -1.8f;
                 float vx = OceanVX[i], vy = OceanVY[i], vz = OceanVZ[i];
                 for (int e = 0; e < 4; e++)
@@ -259,10 +261,10 @@ namespace Planeta
                     int s = 4 * i + e, j = nb[s];
                     float w = _diffW[s] * k0;
                     if (w > MaxNeighbourWeight) w = MaxNeighbourWeight;
-                    diff += w * (T[j] - t);
+                    diff += w * (T[j] - t); wsum += w;
                     // ar chegando com o vento dominante traz a temperatura de onde veio (upwind)
                     float wn = windU * _windN[s];
-                    if (wn < 0f) air += -wn * _advW[s] * (T[j] - t);
+                    if (wn < 0f) { float wa = -wn * _advW[s] * airK; air += wa * (T[j] - t); wsum += wa; }
                     if (advect && _ocean[j])
                     {
                         // água entrando por esta aresta traz a temperatura do vizinho (upwind)
@@ -273,7 +275,10 @@ namespace Planeta
 
                 float net = Insolation[i] * (1f - a) - (A + B * t);
                 // o vento aquece/esfria a coluna de ar; no mar o calor se espalha pela camada de mistura
-                _next[i] = t + net * k0 + diff + dt * adv + dt * air * Math.Min(1f, CAir / cap);
+                // passo explícito: a soma dos pesos dos vizinhos precisa ficar abaixo de 1 (senão vira xadrez
+                // que explode); nas células de terra pequenas, difusão + vento passavam disso
+                if (wsum > MaxTotalWeight) { float k = MaxTotalWeight / wsum; diff *= k; air *= k; }
+                _next[i] = t + net * k0 + diff + dt * adv + air;
                 Albedo[i] = a;
                 Frozen[i] = frozen;
             }
