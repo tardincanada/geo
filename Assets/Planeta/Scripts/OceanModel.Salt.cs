@@ -18,7 +18,7 @@ namespace Planeta
     public partial class OceanModel
     {
         // ---------- Parâmetros ----------
-        public float DeepSigma = 27.7f;          // densidade - 1000 da água funda (kg/m³): só afunda o que for mais denso
+        public float DeepSigma = 27.5f;          // densidade - 1000 da água funda (kg/m³): só afunda o que for mais denso
         public float SinkMax = 1.2e-5f;          // velocidade máxima de afundamento (m/s)
         public float SinkSigmaScale = 0.15f;     // quanto acima da água funda para afundar no máximo
         public float SaltRestoreYears = 3f;      // 0 = sem puxar para a salinidade medida
@@ -61,6 +61,7 @@ namespace Planeta
             if (evap != null && precip != null && evap.N == 12 && precip.N == 12)
             {
                 _ep = new float[12][];
+                var river = RouteRunoff(precip);   // água doce dos rios, m/s em cada célula de mar
                 for (int m = 0; m < 12; m++)
                 {
                     var a = new float[Cells];
@@ -68,7 +69,7 @@ namespace Planeta
                     for (int c = 0; c < Cells; c++)
                     {
                         if (!Ocean[c]) continue;
-                        a[c] = Sample(evap, m, Grid.Lat[c], Grid.Lon[c]) - Sample(precip, m, Grid.Lat[c], Grid.Lon[c]);
+                        a[c] = Sample(evap, m, Grid.Lat[c], Grid.Lon[c]) - Sample(precip, m, Grid.Lat[c], Grid.Lon[c]) - river[c];
                         sum += a[c] * Grid.Area[c]; area += Grid.Area[c];
                     }
                     float mean = (float)(sum / Math.Max(area, 1e-9));
@@ -93,6 +94,91 @@ namespace Planeta
                 FillGaps(_sObs);
             }
             ResetSalt();
+        }
+
+        /// <summary>Fração da chuva sobre a terra que chega ao mar pelos rios (Terra: ~0,35).</summary>
+        public float RunoffFraction = 0.35f;
+        /// <summary>Último cálculo: vazão total dos rios (Sv) e quanto vai para o mar ao norte de 65° N.</summary>
+        public float RiverTotalSv, RiverArcticSv;
+
+        /// <summary>
+        /// Rios: a chuva que cai na terra (fração RunoffFraction da média anual) desce pelo relevo até o mar.
+        /// Caminho pelo método de inundação por prioridade: a partir da costa, a terra é visitada da mais
+        /// baixa para a mais alta, e cada célula drena para a vizinha de onde foi alcançada; depressões
+        /// fechadas transbordam pelo ponto mais baixo. Genérico: depende só do relevo e da chuva.
+        /// A vazão de cada foz é espalhada pelo mar a até 2 células dela.
+        /// </summary>
+        float[] RouteRunoff(NoaaField precip)
+        {
+            var g = Grid; float R = (float)RadiusM;
+            var river = new float[Cells];
+            RiverTotalSv = RiverArcticSv = 0f;
+            if (precip == null || SurfaceElev == null || RunoffFraction <= 0f) return river;
+            var down = new int[Cells];
+            var done = new bool[Cells];
+            var heap = new SortedSet<(float h, int c)>();
+            for (int c = 0; c < Cells; c++)
+            {
+                down[c] = -1;
+                if (!Ocean[c]) continue;
+                done[c] = true;
+                for (int e = 0; e < 4; e++)
+                {
+                    int n = g.Nb[4 * c + e];
+                    if (Ocean[n] || done[n]) continue;
+                    done[n] = true; down[n] = c; heap.Add((SurfaceElev[n], n));
+                }
+            }
+            var order = new List<int>();
+            while (heap.Count > 0)
+            {
+                var top = heap.Min; heap.Remove(top);
+                int c = top.c; order.Add(c);
+                for (int e = 0; e < 4; e++)
+                {
+                    int n = g.Nb[4 * c + e];
+                    if (done[n]) continue;
+                    done[n] = true; down[n] = c;
+                    heap.Add((Math.Max(SurfaceElev[n], top.h), n));
+                }
+            }
+            // acumula do alto para o mar (ordem inversa da visita)
+            var flow = new double[Cells];   // m³/s
+            for (int c = 0; c < Cells; c++)
+            {
+                if (Ocean[c]) continue;
+                double p = 0; for (int m = 0; m < 12; m++) p += Sample(precip, m, g.Lat[c], g.Lon[c]);
+                flow[c] = RunoffFraction * Math.Max(0.0, p / 12.0) * g.Area[c] * R * R;
+            }
+            for (int k = order.Count - 1; k >= 0; k--)
+            {
+                int c = order[k], d = down[c];
+                if (d >= 0) flow[d] += flow[c];
+            }
+            // espalha cada foz pelo mar perto dela
+            var near = new List<int>(); var seen = new HashSet<int>();
+            for (int mouth = 0; mouth < Cells; mouth++)
+            {
+                if (!Ocean[mouth] || flow[mouth] <= 0) continue;
+                // flow[mouth] só tem o que veio da terra (chuva no mar não entra aqui)
+                near.Clear(); seen.Clear(); near.Add(mouth); seen.Add(mouth);
+                for (int ring = 0, start = 0; ring < 2; ring++)
+                {
+                    int end = near.Count;
+                    for (int i = start; i < end; i++)
+                        for (int e = 0; e < 4; e++)
+                        {
+                            int n = g.Nb[4 * near[i] + e];
+                            if (Ocean[n] && seen.Add(n)) near.Add(n);
+                        }
+                    start = end;
+                }
+                double area = 0; foreach (int n in near) area += g.Area[n] * R * R;
+                foreach (int n in near) river[n] += (float)(flow[mouth] / area);
+                RiverTotalSv += (float)(flow[mouth] / 1e6);
+                if (g.Lat[mouth] >= 65f) RiverArcticSv += (float)(flow[mouth] / 1e6);
+            }
+            return river;
         }
 
         static float Sample(NoaaField f, int layer, float lat, float lon)

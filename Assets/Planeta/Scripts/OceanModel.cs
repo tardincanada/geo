@@ -33,7 +33,7 @@ namespace Planeta
         const float Drag = 1f / (2f * 365f * 86400f);
         const float Visc = 4e4f;              // viscosidade lateral (m²/s)
         /// <summary>Mistura vertical: a termoclina relaxa para o repouso nesse tempo (anos).</summary>
-        public float TauHYears = 5f;
+        public float TauHYears = 20f;
         /// <summary>
         /// Difusão da espessura h entre células vizinhas (m²/s). Na malha B (h nas células, velocidade nos vértices)
         /// um xadrez em h não gera gradiente nos vértices e nunca se desfaz sozinho; este termo apaga esse ruído
@@ -42,6 +42,8 @@ namespace Planeta
         public float HDiff = 1500f;
         /// <summary>Profundidade média do fundo em cada célula (m, negativa no mar).</summary>
         public float[] Bed { get; private set; }
+        /// <summary>Altitude da superfície (terra ou gelo; 0 no mar), para o caminho dos rios.</summary>
+        public float[] SurfaceElev { get; private set; }
         readonly float[] _hDiffW;
 
         public readonly CubeGrid Grid;
@@ -103,6 +105,8 @@ namespace Planeta
             for (int s = 0; s < 4 * Cells; s++)
                 _hDiffW[s] = (float)(Grid.EdgeLen[s] / (Grid.EdgeDist[s] * Grid.Area[s / 4] * R * R));
             Bed = terrain.Bed;
+            SurfaceElev = new float[Cells];
+            for (int c = 0; c < Cells; c++) SurfaceElev[c] = terrain.Surface(c);
             for (int c = 0; c < Cells; c++) Ocean[c] = terrain.IsOcean(c);
             ComputeWet();
             ResetSalt();
@@ -216,7 +220,8 @@ namespace Planeta
         {
             uint h = 2166136261u;
             void Add(byte x) { h ^= x; h *= 16777619u; }
-            Add((byte)Grid.N); Add(6);   // 6 = versão do oceano (sal, difusão de h, afundamento só em mar fundo)
+            Add((byte)Grid.N); Add(7);   // 7 = versão do oceano (sal com rios, difusão de h, afundamento só em mar fundo)
+            foreach (var b in BitConverter.GetBytes(RunoffFraction)) Add(b);
             foreach (var b in BitConverter.GetBytes(HDiff)) Add(b);
             foreach (var b in BitConverter.GetBytes(SinkDepthRange)) Add(b);
             foreach (var b in BitConverter.GetBytes(SinkMax)) Add(b);

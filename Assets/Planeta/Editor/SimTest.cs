@@ -39,9 +39,8 @@ namespace Planeta
             var map = new int[climate.Count];
             for (int c = 0; c < climate.Count; c++) map[c] = grids.ClimateGrid.CenterVertexIn(grids.OceanGrid, c);
             Log($"TauH {ocean.TauHYears} anos, subida uniforme {ocean.UniformUpwelling}, HDiff {ocean.HDiff} m²/s, SinkMax {ocean.SinkMax}, DeepSigma {ocean.DeepSigma}, StraitSpeed {ocean.StraitSpeed}, dados de sal: {ocean.HasSaltData}");
+            Log($"rios: {ocean.RiverTotalSv:0.00} Sv no total (Terra ~1,2), {ocean.RiverArcticSv:0.000} Sv ao norte de 65N (Terra ~0,1)");
             Log($"estreitos achados: {ocean.StraitCount}");
-            foreach (var st in ocean.StraitList())
-                Log($"  estreito {st.latA:0.0},{st.lonA:0.0} <-> {st.latB:0.0},{st.lonB:0.0}");
             int wetN = 0; foreach (var w in ocean.Wet) if (w) wetN++;
             int oceanN = 0; foreach (var o in ocean.Ocean) if (o) oceanN++;
             Log($"vento observado: {ocean.UsingObservedWind}, células de oceano {oceanN}, vértices molhados {wetN}, estreitos em {swWet.Elapsed.TotalSeconds:0.0} s");
@@ -49,7 +48,7 @@ namespace Planeta
             Log("passagens (true = a água passa): " +
                 $"Panamá {Connected(ocean, 15.5, -75.5, 4.5, -85.5, -2, 25, -100, -65)}, " +
                 $"Suez {Connected(ocean, 33.5, 30.5, 25.5, 35.5, 20, 40, 20, 45)}, " +
-                $"Malásia {Connected(ocean, 5.5, 97.5, 5.5, 105.5, -2, 15, 92, 110)}, " +
+                $"Malásia {Connected(ocean, 6.0, 95.5, 5.5, 105.5, -2, 15, 92, 110)}, " +
                 $"Gibraltar {Connected(ocean, 36.5, -10.5, 37.5, 4.0, 30, 45, -15, 8)}, " +
                 $"Bering {Connected(ocean, 60.0, -178.0, 70.0, -166.0, 55, 75, -180, -155)}, " +
                 $"Drake {Connected(ocean, -58, -75, -58, -50, -66, -50, -85, -40)}");
@@ -190,7 +189,18 @@ namespace Planeta
                     foreach (int n in links)
                         if (!seen[n]) { seen[n] = true; q.Enqueue(n); }   // estreito mais fino que a malha
             }
-            return "False";
+            // diagnóstico: estreitos dentro da caixa e se cada ponta é alcançada saindo de A
+            var sb = new System.Text.StringBuilder("False (");
+            int reached = 0; for (int i = 0; i < seen.Length; i++) if (seen[i]) reached++;
+            sb.Append($"{reached} células alcançadas de A; estreitos na caixa:");
+            foreach (var (sa, sb2) in o.StraitCells())
+            {
+                bool inA = g.Lat[sa] >= lat0 && g.Lat[sa] <= lat1 && g.Lon[sa] >= lon0 && g.Lon[sa] <= lon1;
+                bool inB = g.Lat[sb2] >= lat0 && g.Lat[sb2] <= lat1 && g.Lon[sb2] >= lon0 && g.Lon[sb2] <= lon1;
+                if (!inA && !inB) continue;
+                sb.Append($" [{g.Lat[sa]:0.0},{g.Lon[sa]:0.0}{(seen[sa] ? "*" : "")} - {g.Lat[sb2]:0.0},{g.Lon[sb2]:0.0}{(seen[sb2] ? "*" : "")}]");
+            }
+            return sb.Append(")").ToString();
         }
 
         static void Log(string s) => UnityEngine.Debug.Log("[SimTest] " + s);
