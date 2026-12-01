@@ -53,7 +53,14 @@ namespace Planeta
         const float Lapse = 0.0065f;    // K/m
         const float CAir = 1.0e7f;      // J/m²/K: coluna de ar que o vento carrega
         const float MaxNeighbourWeight = 0.22f;
-        const float MaxTotalWeight = 0.8f; // estabilidade da difusão explícita nas células menores
+        const float MaxTotalWeight = 0.8f;
+        // gelo marinho termodinâmico
+        const float Tf = -1.8f;          // congelamento da água do mar
+        const float KIce = 2.0f;         // condutividade do gelo (W/m/K)
+        const float RhoLIce = 3.0e8f;    // calor latente por m³ de gelo (J/m³)
+        const float IceFullM = 0.5f;     // a partir dessa espessura o gelo cobre a célula toda
+        /// <summary>Calor que sobe do oceano fundo para a camada de cima sob o gelo (W/m²).</summary>
+        public float DeepOceanHeat = 2f; // estabilidade da difusão explícita nas células menores
 
         public readonly CubeGrid Grid;
         public readonly int Count;
@@ -61,6 +68,8 @@ namespace Planeta
 
         // ---------- Estado ----------
         public float[] T, SurfaceT, Albedo, Frozen, SnowLand, IceSea, AnnualMean, Insolation;
+        /// <summary>Espessura do gelo marinho (m). Com gelo, T é a temperatura da superfície do gelo; a água embaixo fica em -1,8 °C.</summary>
+        public float[] IceThick;
         public double Day;                             // dias desde 1 de janeiro do ano 0
         public int CompletedYears;
         public bool HasAnnualMean;
@@ -86,7 +95,7 @@ namespace Planeta
         {
             Grid = grid; Count = grid.CellCount;
             T = new float[Count]; SurfaceT = new float[Count]; Albedo = new float[Count]; Frozen = new float[Count];
-            SnowLand = new float[Count]; IceSea = new float[Count]; AnnualMean = new float[Count]; Insolation = new float[Count];
+            SnowLand = new float[Count]; IceSea = new float[Count]; IceThick = new float[Count]; AnnualMean = new float[Count]; Insolation = new float[Count];
             OceanVX = new float[Count]; OceanVY = new float[Count]; OceanVZ = new float[Count];
             _next = new float[Count]; _annualAcc = new float[Count];
             _ocean = new bool[Count]; _sheet = new bool[Count];
@@ -133,6 +142,7 @@ namespace Planeta
         public void ResetTemperature()
         {
             for (int i = 0; i < Count; i++) T[i] = 28f - 45f * _sinLat[i] * _sinLat[i];
+            for (int i = 0; i < Count; i++) { IceThick[i] = 0f; if (_ocean[i] && T[i] < Tf) T[i] = Tf; }
             Day = 0; CompletedYears = 0; HasAnnualMean = false;
             Array.Clear(_annualAcc, 0, _annualAcc.Length);
             _annualSeconds = 0; _accYear = 0;
@@ -144,7 +154,7 @@ namespace Planeta
         /// Versão da física do clima: aumentar sempre que uma mudança no código alterar o resultado,
         /// para que partidas salvas em disco sejam recalculadas.
         /// </summary>
-        public const int PhysicsVersion = 5;   // 5 = gelo marinho isola aos poucos   // 3 = ventos dominantes com passo estável
+        public const int PhysicsVersion = 6;   // 6 = gelo marinho com espessura e calor latente   // 3 = ventos dominantes com passo estável
 
         /// <summary>Impressão digital dos parâmetros que mudam o clima equilibrado.</summary>
         public uint ParamKey()
@@ -152,7 +162,7 @@ namespace Planeta
             uint h = 2166136261u;
             void Add(float x) { foreach (var b in BitConverter.GetBytes(x)) { h ^= b; h *= 16777619u; } }
             Add(PhysicsVersion); Add(Grid.N); Add(ObliquityDeg); Add(Eccentricity); Add(PerihelionLonDeg);
-            Add(SolarConstant); Add(Co2Ppm); Add((float)RadiusM); Add(WindSpeed); Add(RotationSign); Add(OceanHeatFactor);
+            Add(SolarConstant); Add(Co2Ppm); Add((float)RadiusM); Add(WindSpeed); Add(RotationSign); Add(OceanHeatFactor); Add(DeepOceanHeat);
             for (int i = 0; i < Count; i++) { Add(_lapse[i]); h ^= (byte)((_ocean[i] ? 1 : 0) | (_sheet[i] ? 2 : 0)); h *= 16777619u; }
             return h;
         }
@@ -165,7 +175,7 @@ namespace Planeta
             {
                 w.Write(Count); w.Write(Day); w.Write(CompletedYears); w.Write(HasAnnualMean);
                 w.Write(_annualSeconds); w.Write(_accYear);
-                foreach (var arr in new[] { T, AnnualMean, _annualAcc }) foreach (float x in arr) w.Write(x);
+                foreach (var arr in new[] { T, AnnualMean, _annualAcc, IceThick }) foreach (float x in arr) w.Write(x);
                 w.Flush();
                 return ms.ToArray();
             }
@@ -180,7 +190,7 @@ namespace Planeta
                     if (r.ReadInt32() != Count) return false;
                     Day = r.ReadDouble(); CompletedYears = r.ReadInt32(); HasAnnualMean = r.ReadBoolean();
                     _annualSeconds = r.ReadDouble(); _accYear = r.ReadInt32();
-                    foreach (var arr in new[] { T, AnnualMean, _annualAcc }) for (int i = 0; i < Count; i++) arr[i] = r.ReadSingle();
+                    foreach (var arr in new[] { T, AnnualMean, _annualAcc, IceThick }) for (int i = 0; i < Count; i++) arr[i] = r.ReadSingle();
                 }
                 ComputeInsolation(DayOfYear);
                 UpdateDiagnostics();
@@ -249,21 +259,23 @@ namespace Planeta
                 bool ocean = _ocean[i];
                 float ts = t - _lapse[i];
 
-                float frozen = ocean ? Clamp01((-1.8f - ts) / 4f) : Clamp01((0f - ts) / 10f);
+                float ice = ocean ? IceThick[i] : 0f;
+                // terra: neve conforme a temperatura; mar: fração coberta pelo gelo (pela espessura)
+                float frozen = ocean ? Clamp01(ice / IceFullM) : Clamp01((0f - ts) / 10f);
                 if (_sheet[i]) frozen = 1f;
                 float a = _baseAlbedo[i] + frozen * (AlbedoFrozen - _baseAlbedo[i]);
                 if (_sheet[i] && a < AlbedoFrozen) a = AlbedoFrozen;
 
-                // o gelo marinho isola o oceano aos poucos, conforme cobre a célula: antes a capacidade caía de
-                // uma vez (24x) ao passar de -1,8 °C, e o inverno congelava mares inteiros (gelo exagerado)
+                // mar aberto guarda calor na camada de mistura; o gelo isola conforme cobre a célula
                 float cap = ocean ? COcean + frozen * (CLand - COcean) : CLand;
                 float k0 = dt / cap;
 
                 // difusão (calor levado pela atmosfera e pelo oceano) e advecção pelas correntes
                 float diff = 0f, adv = 0f, air = 0f, wsum = 0f;
                 float airK = dt * Math.Min(1f, CAir / cap);
-                bool advect = ocean && frozen < 1f;
                 float vx = OceanVX[i], vy = OceanVY[i], vz = OceanVZ[i];
+                // com gelo, a água embaixo está em Tf e as correntes trazem calor que derrete o gelo por baixo
+                float tw = ice > 0f ? Tf : t;
                 for (int e = 0; e < 4; e++)
                 {
                     int s = 4 * i + e, j = nb[s];
@@ -273,20 +285,41 @@ namespace Planeta
                     // ar chegando com o vento dominante traz a temperatura de onde veio (upwind)
                     float wn = windU * _windN[s];
                     if (wn < 0f) { float wa = -wn * _advW[s] * airK; air += wa * (T[j] - t); wsum += wa; }
-                    if (advect && _ocean[j])
+                    if (ocean && _ocean[j])
                     {
-                        // água entrando por esta aresta traz a temperatura do vizinho (upwind)
+                        // água entrando por esta aresta traz a temperatura da água do vizinho (upwind)
                         float un = vx * Grid.ENx[s] + vy * Grid.ENy[s] + vz * Grid.ENz[s];
-                        if (un < 0f) adv += -un * _advW[s] * (T[j] - t);
+                        float twj = IceThick[j] > 0f ? Tf : T[j];
+                        if (un < 0f) adv += -un * _advW[s] * (twj - tw);
                     }
                 }
 
                 float net = Insolation[i] * (1f - a) - (A + B * t);
-                // o vento aquece/esfria a coluna de ar; no mar o calor se espalha pela camada de mistura
                 // passo explícito: a soma dos pesos dos vizinhos precisa ficar abaixo de 1 (senão vira xadrez
                 // que explode); nas células de terra pequenas, difusão + vento passavam disso
                 if (wsum > MaxTotalWeight) { float k = MaxTotalWeight / wsum; diff *= k; air *= k; }
-                _next[i] = t + net * k0 + diff + dt * adv * OceanHeatFactor + air;
+                float tn;
+                if (!ocean)
+                    tn = t + net * k0 + diff + air;
+                else if (ice <= 0f)
+                {
+                    // mar aberto; abaixo de Tf, o frio extra vira gelo (calor latente), e a água fica em Tf
+                    tn = t + net * k0 + diff + dt * adv * OceanHeatFactor + air;
+                    if (tn < Tf) { IceThick[i] = (Tf - tn) * COcean / RhoLIce; tn = Tf; }
+                }
+                else
+                {
+                    // gelo: a superfície recebe o calor conduzido pelo gelo desde a água (Tf);
+                    // embaixo, o gelo cresce com o que é conduzido e derrete com o calor do oceano
+                    float fc = KIce * (Tf - t) / Math.Max(ice, 0.1f);
+                    float fo = DeepOceanHeat + Math.Max(0f, adv) * OceanHeatFactor * COcean;
+                    tn = t + (net + fc * frozen) * k0 + diff + air;
+                    ice += dt * (fc - fo) / RhoLIce;
+                    if (tn > 0f) { ice -= (tn - 0f) * cap / RhoLIce; tn = 0f; }   // derrete por cima
+                    if (ice <= 0f) { tn = Tf + (-ice) * RhoLIce / COcean; ice = 0f; }   // sobra aquece a água
+                    IceThick[i] = ice;
+                }
+                _next[i] = tn;
                 Albedo[i] = a;
                 Frozen[i] = frozen;
             }
@@ -311,7 +344,7 @@ namespace Planeta
                 float ts = T[i] - _lapse[i];
                 SurfaceT[i] = ts;
                 SnowLand[i] = _sheet[i] ? 1f : Clamp01(-ts / 10f);
-                IceSea[i] = Clamp01((-1.8f - ts) / 4f);
+                IceSea[i] = _ocean[i] ? Clamp01(IceThick[i] / IceFullM) : 0f;
             }
         }
 
