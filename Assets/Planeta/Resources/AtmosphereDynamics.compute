@@ -1,0 +1,289 @@
+// Atmosfera: equações primitivas hidrostáticas em coordenada sigma (sigma = p / p_superfície),
+// 8 camadas (níveis sigma como os do SPEEDY), na malha de cubo esférico. Grade B: pressão na superfície e temperatura potencial
+// nas células, vento (vetor 3D tangente à esfera) nos vértices, como no oceano.
+//
+// Variáveis prognósticas: ps (Pa), PT = ps * theta (Pa K) por camada, V (m/s) por camada.
+// Camada 0 = de cima. Interfaces 0..K (0 = topo, sigma 0; K = chão, sigma 1).
+//
+// Passo de tempo: Runge-Kutta de 3 estágios (Wicker-Skamarock). Cada estágio:
+//   CellColumn (tendências nas células) -> VertexMomentum (tendência do vento) -> UpdateCells/UpdateVerts.
+// A física (forçamento) entra uma vez por passo, depois dos 3 estágios.
+
+#pragma kernel CellColumn
+#pragma kernel VertexMomentum
+#pragma kernel UpdateCells
+#pragma kernel UpdateVerts
+#pragma kernel HeldSuarezCells
+#pragma kernel HeldSuarezVerts
+
+#define K 8
+
+int NC, NV;
+float Rd, Kappa, P0;
+float Visc;           // viscosidade do vento (m²/s)
+float DiffT;          // difusão de theta (m²/s)
+float DiffPs;         // difusão da pressão reduzida ao nível de referência (m²/s)
+float TrefPs;         // temperatura de referência para reduzir a pressão (K)
+float StageDt;        // a * dt do estágio
+float Dt;             // passo inteiro (física)
+
+// Held-Suarez (teste da dinâmica seca)
+float HsT0, HsDTy, HsDThz, HsKa, HsKs, HsKf, HsSigmaB;
+
+// níveis: sigma no meio de cada camada e espessura de cada camada
+StructuredBuffer<float> SigmaMid;
+StructuredBuffer<float> DSigma;
+
+// ---------- Geometria (já em metros) ----------
+StructuredBuffer<int4> CellVert;     // 4 cantos
+StructuredBuffer<int4> CellNb;       // 4 vizinhos (aresta e liga canto e com canto e+1)
+StructuredBuffer<float4> EdgeLenM;   // comprimento das arestas (m)
+StructuredBuffer<float4> DiffW;      // pesos do laplaciano escalar (1/m²)
+StructuredBuffer<float3> EdgeN;      // 4 por célula: normal para fora
+StructuredBuffer<float3> EdgeT;      // 4 por célula: tangente anti-horária (visto de fora)
+StructuredBuffer<float> AreaM;       // m²
+StructuredBuffer<float> PhiS;        // geopotencial do chão (m²/s²)
+StructuredBuffer<float3> CellPos;    // vetor unitário
+
+StructuredBuffer<int4> VertCells;    // até 4 células (-1 = nenhuma)
+StructuredBuffer<int4> VertNb;       // até 4 vértices vizinhos
+StructuredBuffer<float3> GW;         // 4 por vértice: pesos do gradiente (1/m)
+StructuredBuffer<float4> LapW;       // pesos do laplaciano nos vértices (1/m²)
+StructuredBuffer<float3> VertPos;
+StructuredBuffer<float> Cor;         // 2 Omega sen(lat), com o sinal da rotação
+
+// ---------- Estado ----------
+StructuredBuffer<float> PsIn;
+StructuredBuffer<float> PTIn;
+StructuredBuffer<float3> VIn;
+StructuredBuffer<float> Ps0;
+StructuredBuffer<float> PT0;
+StructuredBuffer<float3> V0;
+RWStructuredBuffer<float> PsOut;
+RWStructuredBuffer<float> PTOut;
+RWStructuredBuffer<float3> VOut;
+RWStructuredBuffer<float> PTRW;
+RWStructuredBuffer<float3> VRW;
+
+// ---------- Diagnósticos de um estágio ----------
+RWStructuredBuffer<float> DPsW;
+RWStructuredBuffer<float> DPTW;
+RWStructuredBuffer<float4> CellDiagW;   // (geopotencial, T, vorticidade relativa, energia cinética) por camada
+RWStructuredBuffer<float> SdotW;        // sigma-ponto nas interfaces internas 1..K-1 (1/s), índice (i-1)*NC + c
+RWStructuredBuffer<float3> DVW;
+StructuredBuffer<float> DPsR;
+StructuredBuffer<float> DPTR;
+StructuredBuffer<float4> CellDiagR;
+StructuredBuffer<float> SdotR;
+StructuredBuffer<float3> DVR;
+
+float Comp(float4 v, int i) { return i == 0 ? v.x : (i == 1 ? v.y : (i == 2 ? v.z : v.w)); }
+int CompI(int4 v, int i) { return i == 0 ? v.x : (i == 1 ? v.y : (i == 2 ? v.z : v.w)); }
+
+[numthreads(64, 1, 1)]
+void CellColumn(uint3 id : SV_DispatchThreadID)
+{
+    int c = (int)id.x;
+    if (c >= NC) return;
+    int4 cv = CellVert[c];
+    int4 nb = CellNb[c];
+    float4 L = EdgeLenM[c];
+    float4 dw = DiffW[c];
+    float A = AreaM[c];
+    float ps = PsIn[c];
+
+    float psNb[4];
+    [unroll] for (int e0 = 0; e0 < 4; e0++) psNb[e0] = PsIn[CompI(nb, e0)];
+
+    float D[K], DT[K], th[K], lapTh[K];
+    [unroll] for (int k = 0; k < K; k++)
+    {
+        float thc = PTIn[k * NC + c] / ps;
+        float d = 0, dth = 0, circ = 0, lap = 0, ke = 0;
+        [unroll] for (int e1 = 0; e1 < 4; e1++)
+        {
+            int e = e1;
+            float3 va = VIn[k * NV + CompI(cv, e)];
+            float3 vb = VIn[k * NV + CompI(cv, (e + 1) & 3)];
+            float3 ve = 0.5 * (va + vb);
+            float le = Comp(L, e);
+            float vn = dot(ve, EdgeN[4 * c + e]);
+            int n = CompI(nb, e);
+            float thn = PTIn[k * NC + n] / psNb[e];
+            float F = 0.5 * (ps + psNb[e]) * vn * le;
+            d += F;
+            dth += F * 0.5 * (thc + thn);
+            circ += dot(ve, EdgeT[4 * c + e]) * le;
+            lap += Comp(dw, e) * (thn - thc);
+            ke += dot(va, va);
+        }
+        D[k] = d / A;
+        DT[k] = dth / A;
+        th[k] = thc;
+        lapTh[k] = lap;
+        CellDiagW[k * NC + c] = float4(0, 0, circ / A, ke * 0.125);
+    }
+
+    // continuidade integrada na coluna e sigma-ponto nas interfaces (W = ps * sigma-ponto)
+    float dps = 0;
+    [unroll] for (int k2 = 0; k2 < K; k2++) dps -= DSigma[k2] * D[k2];
+    float W[K + 1];
+    W[0] = 0;
+    [unroll] for (int k3 = 0; k3 < K; k3++) W[k3 + 1] = W[k3] - DSigma[k3] * (dps + D[k3]);
+    W[K] = 0;
+    [unroll] for (int i1 = 1; i1 < K; i1++) SdotW[(i1 - 1) * NC + c] = W[i1] / ps;
+
+    // theta: transporte horizontal e vertical em forma de fluxo, mais difusão
+    [unroll] for (int k4 = 0; k4 < K; k4++)
+    {
+        float thTop = k4 > 0 ? 0.5 * (th[k4 - 1] + th[k4]) : 0;
+        float thBot = k4 < K - 1 ? 0.5 * (th[k4] + th[k4 + 1]) : 0;
+        float vert = (W[k4 + 1] * thBot - W[k4] * thTop) / DSigma[k4];
+        DPTW[k4 * NC + c] = -DT[k4] - vert + ps * DiffT * lapTh[k4];
+    }
+
+    // pressão: difusão da pressão reduzida (apaga o xadrez da grade B sem empurrar ar morro acima)
+    float red = exp(PhiS[c] / (Rd * TrefPs));
+    float lapRed = 0;
+    [unroll] for (int e2 = 0; e2 < 4; e2++)
+    {
+        int n = CompI(nb, e2);
+        lapRed += Comp(dw, e2) * (psNb[e2] * exp(PhiS[n] / (Rd * TrefPs)) - ps * red);
+    }
+    DPsW[c] = dps + DiffPs * lapRed / red;
+
+    // temperatura e geopotencial (hidrostático, de baixo para cima)
+    float T[K];
+    [unroll] for (int k5 = 0; k5 < K; k5++) T[k5] = th[k5] * pow(max(SigmaMid[k5] * ps / P0, 1e-4), Kappa);
+    float phi = PhiS[c] + Rd * T[K - 1] * log(1.0 / SigmaMid[K - 1]);
+    float4 dg = CellDiagW[(K - 1) * NC + c];
+    CellDiagW[(K - 1) * NC + c] = float4(phi, T[K - 1], dg.z, dg.w);
+    [unroll] for (int k6 = K - 2; k6 >= 0; k6--)
+    {
+        phi += Rd * 0.5 * (T[k6] + T[k6 + 1]) * log(SigmaMid[k6 + 1] / SigmaMid[k6]);
+        float4 d6 = CellDiagW[k6 * NC + c];
+        CellDiagW[k6 * NC + c] = float4(phi, T[k6], d6.z, d6.w);
+    }
+}
+
+[numthreads(64, 1, 1)]
+void VertexMomentum(uint3 id : SV_DispatchThreadID)
+{
+    int v = (int)id.x;
+    if (v >= NV) return;
+    int4 vc = VertCells[v];
+    int4 vn = VertNb[v];
+    float4 lw = LapW[v];
+    float3 r = VertPos[v];
+    float f = Cor[v];
+
+    float3 gLnPs = 0;
+    float sd[K + 1];
+    [unroll] for (int i0 = 0; i0 <= K; i0++) sd[i0] = 0;
+    float m = 0;
+    [unroll] for (int j = 0; j < 4; j++)
+    {
+        int c = CompI(vc, j);
+        if (c < 0) continue;
+        gLnPs += GW[4 * v + j] * log(PsIn[c]);
+        [unroll] for (int i2 = 1; i2 < K; i2++) sd[i2] += SdotR[(i2 - 1) * NC + c];
+        m += 1;
+    }
+    [unroll] for (int i3 = 1; i3 < K; i3++) sd[i3] /= m;
+
+    [unroll] for (int k = 0; k < K; k++)
+    {
+        float3 gPhi = 0, gKE = 0;
+        float Tv = 0, zv = 0;
+        [unroll] for (int j2 = 0; j2 < 4; j2++)
+        {
+            int c = CompI(vc, j2);
+            if (c < 0) continue;
+            float4 d = CellDiagR[k * NC + c];
+            float3 w = GW[4 * v + j2];
+            gPhi += w * d.x;
+            gKE += w * d.w;
+            Tv += d.y;
+            zv += d.z;
+        }
+        Tv /= m; zv /= m;
+        float3 u = VIn[k * NV + v];
+        float3 acc = -gPhi - Rd * Tv * gLnPs - gKE - (zv + f) * cross(r, u);
+
+        // transporte vertical (sigma-ponto nas interfaces de cima e de baixo desta camada)
+        float3 vert = 0;
+        if (k > 0) vert += sd[k] * (u - VIn[(k - 1) * NV + v]);
+        if (k < K - 1) vert += sd[k + 1] * (VIn[(k + 1) * NV + v] - u);
+        acc -= vert / (2.0 * DSigma[k]);
+
+        float3 lap = 0;
+        [unroll] for (int j3 = 0; j3 < 4; j3++)
+        {
+            int w = CompI(vn, j3);
+            if (w < 0) continue;
+            lap += Comp(lw, j3) * (VIn[k * NV + w] - u);
+        }
+        acc += Visc * lap;
+        acc -= dot(acc, r) * r;
+        DVW[k * NV + v] = acc;
+    }
+}
+
+[numthreads(64, 1, 1)]
+void UpdateCells(uint3 id : SV_DispatchThreadID)
+{
+    int c = (int)id.x;
+    if (c >= NC) return;
+    PsOut[c] = Ps0[c] + StageDt * DPsR[c];
+    [unroll] for (int k = 0; k < K; k++) PTOut[k * NC + c] = PT0[k * NC + c] + StageDt * DPTR[k * NC + c];
+}
+
+[numthreads(64, 1, 1)]
+void UpdateVerts(uint3 id : SV_DispatchThreadID)
+{
+    int v = (int)id.x;
+    if (v >= NV) return;
+    float3 r = VertPos[v];
+    [unroll] for (int k = 0; k < K; k++)
+    {
+        float3 u = V0[k * NV + v] + StageDt * DVR[k * NV + v];
+        VOut[k * NV + v] = u - dot(u, r) * r;
+    }
+}
+
+// ---------- Forçamento de Held-Suarez (1994): teste padrão da dinâmica seca ----------
+// Relaxa a temperatura para um perfil de equilíbrio radiativo e freia o vento perto do chão.
+// Os ventos que aparecem (jatos, alísios) vêm só da dinâmica: com a rotação invertida, invertem.
+
+[numthreads(64, 1, 1)]
+void HeldSuarezCells(uint3 id : SV_DispatchThreadID)
+{
+    int c = (int)id.x;
+    if (c >= NC) return;
+    float ps = PsIn[c];
+    float s = CellPos[c].z;
+    float c2 = 1 - s * s;
+    [unroll] for (int k = 0; k < K; k++)
+    {
+        float sig = SigmaMid[k];
+        float pr = sig * ps / P0;
+        float ex = pow(max(pr, 1e-4), Kappa);
+        float T = PTRW[k * NC + c] / ps * ex;
+        float teq = max(200.0, (HsT0 - HsDTy * s * s - HsDThz * log(pr) * c2) * ex);
+        float kt = HsKa + (HsKs - HsKa) * max(0.0, (sig - HsSigmaB) / (1 - HsSigmaB)) * c2 * c2;
+        T += (teq - T) * (1 - exp(-kt * Dt));
+        PTRW[k * NC + c] = ps * T / ex;
+    }
+}
+
+[numthreads(64, 1, 1)]
+void HeldSuarezVerts(uint3 id : SV_DispatchThreadID)
+{
+    int v = (int)id.x;
+    if (v >= NV) return;
+    [unroll] for (int k = 0; k < K; k++)
+    {
+        float kv = HsKf * max(0.0, (SigmaMid[k] - HsSigmaB) / (1 - HsSigmaB));
+        VRW[k * NV + v] *= exp(-kv * Dt);
+    }
+}
