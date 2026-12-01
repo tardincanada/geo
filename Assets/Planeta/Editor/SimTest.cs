@@ -37,9 +37,10 @@ namespace Planeta
             if (float.TryParse(Environment.GetEnvironmentVariable("PLANETA_TAU_H"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float th)) ocean.TauHYears = th;
             if (Environment.GetEnvironmentVariable("PLANETA_UPWELL") == "0") ocean.UniformUpwelling = false;
             if (float.TryParse(Environment.GetEnvironmentVariable("PLANETA_SALT_MIN_THICK"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float smt)) ocean.MinThickForSalt = smt;
+            if (float.TryParse(Environment.GetEnvironmentVariable("PLANETA_WIND"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float wu)) climate.WindSpeed = wu;
             var map = new int[climate.Count];
             for (int c = 0; c < climate.Count; c++) map[c] = grids.ClimateGrid.CenterVertexIn(grids.OceanGrid, c);
-            Log($"TauH {ocean.TauHYears} anos, subida uniforme {ocean.UniformUpwelling}, HDiff {ocean.HDiff} m²/s, SinkMax {ocean.SinkMax}, DeepSigma {ocean.DeepSigma}, StraitSpeed {ocean.StraitSpeed}, dados de sal: {ocean.HasSaltData}");
+            Log($"vento dominante {climate.WindSpeed} m/s, TauH {ocean.TauHYears} anos, subida uniforme {ocean.UniformUpwelling}, HDiff {ocean.HDiff} m²/s, SinkMax {ocean.SinkMax}, DeepSigma {ocean.DeepSigma}, StraitSpeed {ocean.StraitSpeed}, dados de sal: {ocean.HasSaltData}");
             Log($"rios: {ocean.RiverTotalSv:0.00} Sv no total (Terra ~1,2), {ocean.RiverArcticSv:0.000} Sv ao norte de 65N (Terra ~0,1)");
             Log($"estreitos achados: {ocean.StraitCount}");
             int wetN = 0; foreach (var w in ocean.Wet) if (w) wetN++;
@@ -94,10 +95,34 @@ namespace Planeta
 
             int stepsPerYear = (int)(ClimateModel.DaysPerYear * 86400.0 / ClimateModel.StepSeconds);
             var swO = new Stopwatch(); var swC = new Stopwatch();
+            // janeiro e julho em cidades (Terra, médias 1991-2020 aproximadas)
+            var cities = new (string name, float lat, float lon, float jan, float jul)[]
+            {
+                ("Reykjavik", 64.1f, -21.9f, -0.5f, 11.5f), ("Islândia centro", 64.9f, -18.6f, -6f, 8f), ("Bergen", 60.4f, 5.3f, 1.5f, 15f),
+                ("Londres", 51.5f, -0.1f, 5.5f, 19f), ("Moscou", 55.8f, 37.6f, -6.5f, 19f), ("Yakutsk", 62.0f, 129.7f, -38f, 19.5f),
+                ("Winnipeg", 49.9f, -97.1f, -16f, 20f), ("Labrador (Goose Bay)", 53.3f, -60.4f, -17f, 16f), ("Vancouver", 49.3f, -123.1f, 4f, 18f),
+            };
+            var janSum = new double[cities.Length]; var julSum = new double[cities.Length]; int janN = 0, julN = 0;
             for (int yr = 0; yr < years; yr++)
             {
+                Array.Clear(janSum, 0, janSum.Length); Array.Clear(julSum, 0, julSum.Length); janN = julN = 0;
                 for (int s = 0; s < stepsPerYear; s++)
                 {
+                    if (s % 24 == 12)
+                    {
+                        double d = climate.DayOfYear;
+                        bool jan = d < 31, jul = d >= 181 && d < 212;
+                        if (jan || jul)
+                        {
+                            climate.UpdateDiagnostics();
+                            for (int k = 0; k < cities.Length; k++)
+                            {
+                                float v = climate.At(climate.SurfaceT, cities[k].lat, cities[k].lon);
+                                if (jan) janSum[k] += v; else julSum[k] += v;
+                            }
+                            if (jan) janN++; else julN++;
+                        }
+                    }
                     double doy = climate.DayOfYear - 25.0;
                     if (doy < 0) doy += ClimateModel.DaysPerYear;
                     climate.SunPosition(doy, out double dec, out _);
@@ -120,6 +145,10 @@ namespace Planeta
                     if (g.VLat[v] >= 30 && g.VLat[v] < 45 && g.VLon[v] >= -80 && g.VLon[v] < -50) gulf = Mathf.Max(gulf, sp);
                 }
                 ocean.UpdateDiagnostics();
+                var cs = new System.Text.StringBuilder("  jan/jul modelo (real):");
+                for (int k = 0; k < cities.Length; k++)
+                    cs.Append($" {cities[k].name} {janSum[k] / Math.Max(1, janN):0}/{julSum[k] / Math.Max(1, julN):0} ({cities[k].jan:0}/{cities[k].jul:0});");
+                Log(cs.ToString());
                 Log($"  AMOC 26,5N {ocean.Amoc26Sv:0.0} Sv; afundamento N {ocean.SinkNorthSv:0.0} Sv, S {ocean.SinkSouthSv:0.0} Sv; onde mais afunda: {TopSinks(ocean)}");
                 Log($"  sal (modelo/WOA): Atl N 60N30W {SaltAt(ocean, 60, -30)}, Atl subtrop 26N50W {SaltAt(ocean, 26.5f, -50)}, Pac N 50N160W {SaltAt(ocean, 50, -160)}, Mediterrâneo 35N18E {SaltAt(ocean, 35, 18)}, Austral 60S0E {SaltAt(ocean, -60, 0)}, Ártico 84N45E {SaltAt(ocean, 84, 45)}, Groenlândia 75N5W {SaltAt(ocean, 75, -5)}");
                 Log($"  gelo perene (0..1) e T média anual: Ártico 84N45E {IceAt(ocean, climate, 84, 45)}, 82N16E {IceAt(ocean, climate, 82, 16)}, Groenlândia 75N5W {IceAt(ocean, climate, 75, -5)}, Noruega 69N14E {IceAt(ocean, climate, 69, 14)}, Labrador 58N52W {IceAt(ocean, climate, 58, -52)}");

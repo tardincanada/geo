@@ -27,6 +27,14 @@ namespace Planeta
         public float PerihelionLonDeg = 282.9f;   // longitude solar no periélio (~3 de janeiro)
         public float SolarConstant = 1361f;       // W/m²
         public float Co2Ppm = 420f;
+        /// <summary>
+        /// Ventos dominantes perto da superfície (m/s no máximo de cada faixa): alísios de leste até ~30°,
+        /// ventos de oeste entre ~30° e ~60°, de leste perto dos polos. Levam o ar (e a temperatura do
+        /// mar de onde ele vem) para cima da terra: é o que deixa a Islândia e a Europa amenas no inverno.
+        /// O sentido depende da rotação (RotationSign = -1 inverte tudo). 0 desliga.
+        /// </summary>
+        public float WindSpeed = 6f;
+        public float RotationSign = 1f;
 
         // ---------- Constantes calibradas ----------
         const float A0 = 201f;          // W/m² (T em °C) para CO2 = 420 ppm
@@ -37,6 +45,7 @@ namespace Planeta
         const float COcean = 4.0e6f * 60f; // camada de mistura de 60 m
         const float AlbedoFrozen = 0.62f;
         const float Lapse = 0.0065f;    // K/m
+        const float CAir = 1.0e7f;      // J/m²/K: coluna de ar que o vento carrega
         const float MaxNeighbourWeight = 0.22f; // estabilidade da difusão explícita nas células menores
 
         public readonly CubeGrid Grid;
@@ -59,6 +68,7 @@ namespace Planeta
         readonly float[] _lapse, _baseAlbedo, _sinLat, _cosLat;
         readonly float[] _diffW;     // 4 por célula: D * L / (d * A) (W/m²/K por K de diferença)
         readonly float[] _advW;      // 4 por célula: L / A (1/m), vezes a velocidade normal = taxa
+        readonly float[] _windN;     // 4 por célula: componente do vento dominante (por m/s de WindSpeed) na normal da aresta
         // insolação por faixa de latitude (0,25°), interpolada para cada célula
         const int QBins = 721;
         readonly float[] _qBand = new float[QBins];
@@ -75,7 +85,7 @@ namespace Planeta
             _ocean = new bool[Count]; _sheet = new bool[Count];
             _lapse = new float[Count]; _baseAlbedo = new float[Count];
             _sinLat = new float[Count]; _cosLat = new float[Count];
-            _diffW = new float[4 * Count]; _advW = new float[4 * Count];
+            _diffW = new float[4 * Count]; _advW = new float[4 * Count]; _windN = new float[4 * Count];
             for (int c = 0; c < Count; c++)
             {
                 _sinLat[c] = (float)grid.CZ[c];
@@ -85,6 +95,16 @@ namespace Planeta
                     int s = 4 * c + e;
                     _diffW[s] = (float)(D * grid.EdgeLen[s] / (grid.EdgeDist[s] * grid.Area[c]));
                     _advW[s] = (float)(grid.EdgeLen[s] / (grid.Area[c] * RadiusM));
+                }
+                // vento de leste-oeste em função da latitude: -sen(6|lat|) dá leste (-) em 15°, oeste (+) em 45°, leste em 75°
+                double lat = Math.Asin(Math.Max(-1.0, Math.Min(1.0, grid.CZ[c])));
+                double u = -Math.Sin(6.0 * Math.Abs(lat));
+                double cl = Math.Sqrt(grid.CX[c] * grid.CX[c] + grid.CY[c] * grid.CY[c]);
+                double ex = cl > 1e-9 ? -grid.CY[c] / cl : 0, ey = cl > 1e-9 ? grid.CX[c] / cl : 0;
+                for (int e = 0; e < 4; e++)
+                {
+                    int s = 4 * c + e;
+                    _windN[s] = (float)(u * (ex * grid.ENx[s] + ey * grid.ENy[s]));
                 }
             }
             LoadSurface(terrain);
@@ -117,7 +137,7 @@ namespace Planeta
         /// Versão da física do clima: aumentar sempre que uma mudança no código alterar o resultado,
         /// para que partidas salvas em disco sejam recalculadas.
         /// </summary>
-        public const int PhysicsVersion = 1;
+        public const int PhysicsVersion = 2;   // 2 = ventos dominantes
 
         /// <summary>Impressão digital dos parâmetros que mudam o clima equilibrado.</summary>
         public uint ParamKey()
@@ -125,7 +145,7 @@ namespace Planeta
             uint h = 2166136261u;
             void Add(float x) { foreach (var b in BitConverter.GetBytes(x)) { h ^= b; h *= 16777619u; } }
             Add(PhysicsVersion); Add(Grid.N); Add(ObliquityDeg); Add(Eccentricity); Add(PerihelionLonDeg);
-            Add(SolarConstant); Add(Co2Ppm); Add((float)RadiusM);
+            Add(SolarConstant); Add(Co2Ppm); Add((float)RadiusM); Add(WindSpeed); Add(RotationSign);
             for (int i = 0; i < Count; i++) { Add(_lapse[i]); h ^= (byte)((_ocean[i] ? 1 : 0) | (_sheet[i] ? 2 : 0)); h *= 16777619u; }
             return h;
         }
@@ -215,6 +235,7 @@ namespace Planeta
             ComputeInsolation(DayOfYear);
             float A = A0 - 5.35f * (float)Math.Log(Math.Max(Co2Ppm, 1f) / Co2Ref);
             var nb = Grid.Nb;
+            float windU = WindSpeed * (RotationSign < 0f ? -1f : 1f);
             for (int i = 0; i < Count; i++)
             {
                 float t = T[i];
@@ -230,7 +251,7 @@ namespace Planeta
                 float k0 = dt / cap;
 
                 // difusão (calor levado pela atmosfera e pelo oceano) e advecção pelas correntes
-                float diff = 0f, adv = 0f;
+                float diff = 0f, adv = 0f, air = 0f;
                 bool advect = ocean && t > -1.8f;
                 float vx = OceanVX[i], vy = OceanVY[i], vz = OceanVZ[i];
                 for (int e = 0; e < 4; e++)
@@ -239,6 +260,9 @@ namespace Planeta
                     float w = _diffW[s] * k0;
                     if (w > MaxNeighbourWeight) w = MaxNeighbourWeight;
                     diff += w * (T[j] - t);
+                    // ar chegando com o vento dominante traz a temperatura de onde veio (upwind)
+                    float wn = windU * _windN[s];
+                    if (wn < 0f) air += -wn * _advW[s] * (T[j] - t);
                     if (advect && _ocean[j])
                     {
                         // água entrando por esta aresta traz a temperatura do vizinho (upwind)
@@ -248,7 +272,8 @@ namespace Planeta
                 }
 
                 float net = Insolation[i] * (1f - a) - (A + B * t);
-                _next[i] = t + net * k0 + diff + dt * adv;
+                // o vento aquece/esfria a coluna de ar; no mar o calor se espalha pela camada de mistura
+                _next[i] = t + net * k0 + diff + dt * adv + dt * air * Math.Min(1f, CAir / cap);
                 Albedo[i] = a;
                 Frozen[i] = frozen;
             }

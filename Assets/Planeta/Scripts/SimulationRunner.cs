@@ -120,6 +120,7 @@ namespace Planeta
         /// <summary>O oceano lê a temperatura do clima (para a densidade da água).</summary>
         public static void CoupleOceanToClimate(OceanModel ocean, ClimateModel climate, PlanetGrids p)
         {
+            climate.RotationSign = ocean.OmegaRadS >= 0 ? 1f : -1f;
             ocean.ClimateT = climate.T;
             ocean.ClimateAnnualT = climate.AnnualMean;
             ocean.ClimateAnnualReady = () => climate.HasAnnualMean;
