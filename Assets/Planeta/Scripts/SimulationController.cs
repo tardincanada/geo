@@ -86,7 +86,7 @@ namespace Planeta
             var go = new GameObject("Partículas das correntes");
             go.transform.SetParent(_globeT, false);
             _particles = go.AddComponent<CurrentParticles>();
-            _particles.Init(_runner.Ocean.Ocean, new Material(Shader.Find("Planeta/Unlit")));
+            _particles.Init(_runner.Ocean.Ocean, new Material(Shader.Find("Planeta/Additive")));
             go.SetActive(false);
         }
 
@@ -204,7 +204,9 @@ namespace Planeta
             }
             if (_runner.Error != null && !_errorLogged) { Debug.LogException(_runner.Error); _errorLogged = true; }
 
+            bool wasVr = _vr;
             _vr = AppInput.XRActive;
+            if (_vr && !wasVr) _cam.ResetProjectionMatrix();
             if (_vr) _input.UpdateXR();
             if (_vr) HandleVR(); else HandleDesktop();
 
@@ -412,9 +414,12 @@ namespace Planeta
             _camDist = Mathf.Clamp(_camDist * Mathf.Pow(0.9f, AppInput.MouseScroll()), 0.5f, 5f);
 
             var rot = Quaternion.Euler(_camPitch, _camYaw, 0f);
-            // desloca a câmera para o globo ficar no meio da parte da tela que o painel não cobre
-            float shift = _panelScreenFraction * _camDist * _cam.aspect * Mathf.Tan(_cam.fieldOfView * 0.5f * Mathf.Deg2Rad);
-            _cam.transform.position = _globeT.position + rot * (Vector3.back * _camDist + Vector3.right * shift);
+            _cam.transform.position = _globeT.position + rot * (Vector3.back * _camDist);
+            // desloca a imagem (não a câmera) para o globo ficar no meio da parte da tela livre do painel;
+            // mover a câmera de lado deixaria o globo achatado pela perspectiva
+            var proj = Matrix4x4.Perspective(_cam.fieldOfView, _cam.aspect, _cam.nearClipPlane, _cam.farClipPlane);
+            proj.SetRow(0, proj.GetRow(0) - _panelScreenFraction * proj.GetRow(3));
+            _cam.projectionMatrix = proj;
             _cam.transform.rotation = rot;
         }
     }

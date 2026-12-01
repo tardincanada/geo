@@ -75,8 +75,8 @@ namespace Planeta
                 if (tab == 4)
                 {
                     t.GetField("_hasPick", bf).SetValue(ctrl, true);
-                    t.GetField("_pickLat", bf).SetValue(ctrl, 30f);
-                    t.GetField("_pickLon", bf).SetValue(ctrl, -75f);
+                    t.GetField("_pickLat", bf).SetValue(ctrl, -5f);
+                    t.GetField("_pickLon", bf).SetValue(ctrl, -5f);
                 }
                 if (tab == 0) t.GetField("_layer", bf).SetValue(ctrl, DataLayer.Currents);
                 _stage++;

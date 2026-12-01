@@ -96,11 +96,12 @@ namespace Planeta
                 float halfW = halfH * _cam.aspect;
                 float unit = Mathf.Min(2f * halfH * 0.96f / H, 2f * halfW * 0.55f / W);
                 float margin = halfH * 0.03f;
-                float x = halfW - W * unit * 0.5f - margin;
+                float fr = (W * unit + margin) / (2f * halfW);   // deslocamento da imagem (ver HandleDesktop)
+                float x = halfW - W * unit * 0.5f - margin + fr * halfW;
                 var ct = _cam.transform;
                 _panel.transform.SetPositionAndRotation(ct.position + ct.rotation * new Vector3(x, 0f, d), ct.rotation);
                 _panel.transform.localScale = Vector3.one * unit;
-                _panelScreenFraction = (W * unit + margin) / (2f * halfW);
+                _panelScreenFraction = fr;
             }
         }
 
@@ -287,7 +288,7 @@ namespace Planeta
                     stops = RampGray; lo = "0 (absorve tudo)"; hi = "1 (reflete tudo)";
                     text = "Quanto da luz do Sol a superfície reflete.\nGelo e neve refletem muito."; break;
                 case DataLayer.Currents:
-                    stops = RampCurrent; lo = "parado"; hi = "0,4 m/s ou mais";
+                    stops = RampCurrent; lo = "parado"; hi = "0,5 m/s ou mais";
                     text = _runner.Ocean.UsingObservedWind ? "Correntes de superfície, movidas pelo vento\nreal (NOAA/NCEP). As partículas seguem a água." : "Correntes de superfície (vento aproximado)."; break;
                 case DataLayer.Thermocline:
                     stops = RampThermo; lo = "150 m mais rasa"; hi = "150 m mais funda";
@@ -316,7 +317,7 @@ namespace Planeta
                 y += 5.5f;
             }
             ui.Text(new Rect(a.x, y, a.width, 10f), text, 3f, UiPanel.TextDim, TextAnchor.UpperLeft);
-            y = a.yMax - 15f;
+            y += 12f;
             ui.Text(new Rect(a.x, y, a.width, 5f), "Luz do Sol no globo", 3.1f, UiPanel.TextDim);
             y += 6f;
             string[] names = { "Automática", "Dia e noite", "Média do dia", "Luz total" };
@@ -413,7 +414,7 @@ namespace Planeta
             y += ch + 3f;
             float years = h.Day.Count > 1 ? (h.Day[h.Day.Count - 1] - h.Day[0]) / (float)ClimateModel.DaysPerYear : 0f;
             ui.Text(new Rect(a.x, y, a.width, 10f),
-                $"Gráficos desde que você abriu: {F(years, "0.0")} anos simulados.\nEm breve: força da AMOC e índice do El Niño.", 2.9f, UiPanel.TextDim, TextAnchor.UpperLeft);
+                $"Gráficos desde que você abriu: {F(years, "0.0")} {(years < 2f ? "ano simulado" : "anos simulados")}.\nEm breve: força da AMOC e índice do El Niño.", 2.9f, UiPanel.TextDim, TextAnchor.UpperLeft);
         }
 
         void Chart(UiPanel ui, Rect r, string title, string value, string unit, string fmt, params (List<float> data, Color color)[] series)
@@ -427,7 +428,9 @@ namespace Planeta
             float lo = float.MaxValue, hi = float.MinValue;
             foreach (var s in series) foreach (var v in s.data) { lo = Mathf.Min(lo, v); hi = Mathf.Max(hi, v); }
             float span = Mathf.Max(hi - lo, 1e-3f);
+            bool nonNeg = lo >= 0f;
             lo -= span * 0.1f; hi += span * 0.1f;
+            if (nonNeg) lo = Mathf.Max(lo, 0f);
             ui.Text(new Rect(r.x, plot.y, 12f, 3f), F(hi, fmt), 2.5f, UiPanel.TextDim, TextAnchor.UpperRight);
             ui.Text(new Rect(r.x, plot.yMax - 3f, 12f, 3f), F(lo, fmt), 2.5f, UiPanel.TextDim, TextAnchor.LowerRight);
             int step = Mathf.Max(1, n / 160);
@@ -493,7 +496,7 @@ namespace Planeta
                 rows.Add(("Corrente", sp < 0.005f ? "quase parada" : $"{F(sp, "0.00")} m/s para {Compass(u, v)}"));
                 int ih = Mathf.Clamp((int)(90f - lat), 0, OceanModel.H - 1) * OceanModel.W + Mathf.Clamp((int)(lon + 180f), 0, OceanModel.W - 1);
                 float hh = s.OceanH[ih];
-                rows.Add(("Termoclina", Mathf.Abs(hh) < 5f ? "no normal" : $"{F(Mathf.Abs(hh), "0")} m mais {(hh > 0 ? "funda" : "rasa")}"));
+                rows.Add(("Termoclina", Mathf.Abs(hh) < 5f ? "no normal" : $"{F(Mathf.Abs(hh), "0")} m mais {(hh > 0 ? "funda" : "rasa")} que o normal"));
             }
             foreach (var (label, value) in rows)
             {

@@ -205,7 +205,7 @@ namespace Planeta
                             int cw = c == 0 ? W - 1 : c - 1;
                             float uu = m.OceanU[r * W + c] + m.OceanU[r * W + cw], vv = m.OceanV[r * W + c] + m.OceanV[r * W + cw];
                             if (r > 0) { uu += m.OceanU[(r - 1) * W + c] + m.OceanU[(r - 1) * W + cw]; vv += m.OceanV[(r - 1) * W + c] + m.OceanV[(r - 1) * W + cw]; }
-                            v = Mathf.Sqrt(uu * uu + vv * vv) * 0.25f / 0.4f;   // 0,4 m/s = cor máxima
+                            v = Mathf.Sqrt(Mathf.Sqrt(uu * uu + vv * vv) * 0.25f / 0.5f);   // raiz: correntes fracas ficam visíveis; 0,5 m/s = cor máxima
                             break;
                         }
                         case DataLayer.Thermocline: v = 0.5f + m.OceanH[r * W + c] / 300f; break;   // ±150 m
