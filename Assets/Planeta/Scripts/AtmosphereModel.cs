@@ -47,13 +47,13 @@ namespace Planeta
         public float TauCo2PerLn = 0.2f;      // acréscimo por ln(CO2/280)
         public float KappaVap = 0.07f;        // m²/kg de vapor
         public float CloudTau = 1.5f;
-        public float RhCloud = 0.8f, RhConv = 0.85f;
+        public float RhCloud = 0.8f, RhCloudHigh = 0.9f, RhConv = 0.8f;
         public float CdSea = 1.3e-3f, CdLand = 3e-3f, Gust = 2f;
         public float CLand = 1e6f, CIce = 2e6f;
         public float AlbSea = 0.07f, AlbSeaIce = 0.55f, AlbLand = 0.22f, AlbSnow = 0.65f, AlbSheet = 0.75f;
         public float SeaIceT = 271.35f;
         public float BucketCap = 150f;        // kg/m² de água que o solo guarda
-        public float PblSigma = 0.7f, PblRatePerDay = 4f;
+        public float PblSigma = 0.8f, PblRatePerDay = 4f;
         public float SpongePerDay = 1f / 3f;  // freio na camada do topo
 
         /// <summary>true = forçamento de teste de Held-Suarez; false = radiação e superfície.</summary>
@@ -279,7 +279,7 @@ namespace Planeta
                 _cs.SetFloat("AbsSwDry", AbsSwDry); _cs.SetFloat("AbsSwVap", AbsSwVap);
                 _cs.SetFloat("TauDry", TauDry + TauCo2PerLn * Mathf.Log(Mathf.Max(Co2Ppm, 1f) / 280f));
                 _cs.SetFloat("KappaVap", KappaVap); _cs.SetFloat("CloudTau", CloudTau);
-                _cs.SetFloat("RhCloud", RhCloud); _cs.SetFloat("RhConv", RhConv); _cs.SetFloat("DryLapse", Gravity / Cp);
+                _cs.SetFloat("RhCloud", RhCloud); _cs.SetFloat("RhCloudHigh", RhCloudHigh); _cs.SetFloat("RhConv", RhConv); _cs.SetFloat("DryLapse", Gravity / Cp);
                 _cs.SetFloat("CdSea", CdSea); _cs.SetFloat("CdLand", CdLand); _cs.SetFloat("Gust", Gust);
                 _cs.SetFloat("CLand", CLand); _cs.SetFloat("CIce", CIce);
                 _cs.SetFloat("AlbSea", AlbSea); _cs.SetFloat("AlbSeaIce", AlbSeaIce); _cs.SetFloat("AlbLand", AlbLand);

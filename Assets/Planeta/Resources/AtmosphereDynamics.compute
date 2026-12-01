@@ -39,7 +39,8 @@ float AbsSwDry, AbsSwVap; // sol absorvido no ar: parte fixa + parte do vapor (c
 float TauDry;         // infravermelho: espessura óptica dos gases bem misturados (CO2 incluído)
 float KappaVap;       // infravermelho: absorção do vapor (m²/kg)
 float CloudTau;       // infravermelho: espessura óptica de uma camada toda nublada
-float RhCloud;        // umidade relativa onde começam as nuvens
+float RhCloud;        // umidade relativa onde começam as nuvens baixas e médias (sigma >= 0,5)
+float RhCloudHigh;    // idem para as nuvens altas (cirros), mais finas
 float RhConv;         // umidade relativa mínima para a convecção úmida
 float DryLapse;       // limite seco do gradiente (K/m) = g/cp
 float CdSea, CdLand, Gust;
@@ -394,21 +395,24 @@ void PhysicsCells(uint3 id : SV_DispatchThreadID)
     else alb = lerp(AlbLand, AlbSnow, snow / (snow + 10.0));
 
     // nuvens pela umidade relativa
-    float clear = 1, pw = 0;
+    // baixas/médias e altas, cada grupo com sobreposição máxima; os dois grupos ao acaso
+    float cLow = 0, cHigh = 0, pw = 0;
     float cf[K];
     [unroll] for (int k0 = 0; k0 < K; k0++)
     {
         float rh = q[k0] / Qsat(T[k0], p[k0]);
-        cf[k0] = SigmaMid[k0] > 0.15 ? saturate((rh - RhCloud) / (1 - RhCloud)) : 0;
+        bool high = SigmaMid[k0] < 0.5;
+        float rc = high ? RhCloudHigh : RhCloud;
+        cf[k0] = SigmaMid[k0] > 0.15 ? saturate((rh - rc) / (1 - rc)) : 0;
         cf[k0] *= cf[k0];
-        clear = min(clear, 1 - cf[k0]);   // sobreposição máxima: nuvens de camadas vizinhas ficam umas sobre as outras
+        if (high) cHigh = max(cHigh, cf[k0]); else cLow = max(cLow, cf[k0]);
         pw += q[k0] * mass[k0];
     }
-    float cloud = 1 - clear;
+    float cloud = 1 - (1 - cLow) * (1 - cHigh);
 
     // sol
     float S = Insol[c];
-    float refl = min(RefClear + CloudAlb * cloud, 0.85);
+    float refl = min(RefClear + CloudAlb * (cLow + 0.4 * cHigh * (1 - cLow)), 0.85);   // cirros refletem menos
     float sw = S * (1 - refl);
     float absFrac = AbsSwDry + AbsSwVap * pw / (pw + 15.0);
     float swSfcIn = sw * (1 - absFrac);
