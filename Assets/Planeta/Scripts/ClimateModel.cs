@@ -33,13 +33,13 @@ namespace Planeta
         /// mar de onde ele vem) para cima da terra: é o que deixa a Islândia e a Europa amenas no inverno.
         /// O sentido depende da rotação (RotationSign = -1 inverte tudo). 0 desliga.
         /// </summary>
-        public float WindSpeed = 6f;
+        public float WindSpeed = 3f;
         /// <summary>
         /// Quantas vezes a camada de mistura (60 m) é a espessura de água quente que as correntes carregam.
         /// As correntes levam toda a camada de cima (centenas de metros), não só a parte que troca calor com
         /// o ar; 1 = só a camada de mistura (subestima o calor levado ao norte).
         /// </summary>
-        public float OceanHeatFactor = 1f;
+        public float OceanHeatFactor = 6f;
         public float RotationSign = 1f;
 
         // ---------- Constantes calibradas ----------
