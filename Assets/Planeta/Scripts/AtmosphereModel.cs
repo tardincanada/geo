@@ -71,6 +71,8 @@ namespace Planeta
             _kUpdC = _cs.FindKernel("UpdateCells"); _kUpdV = _cs.FindKernel("UpdateVerts");
             _kHsC = _cs.FindKernel("HeldSuarezCells"); _kHsV = _cs.FindKernel("HeldSuarezVerts");
             _gC = (NC + 63) / 64; _gV = (NV + 63) / 64;
+            foreach (int k in new[] { _kCell, _kVert, _kUpdC, _kUpdV, _kHsC, _kHsV })
+                if (!_cs.IsSupported(k)) throw new Exception("o compute shader AtmosphereDynamics não compilou nesta placa (veja os erros de shader no log)");
 
             SurfaceElevM = new float[NC];
             for (int c = 0; c < NC; c++) SurfaceElevM[c] = terrain != null ? terrain.Surface(c) : 0f;

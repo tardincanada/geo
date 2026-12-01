@@ -136,8 +136,9 @@ void CellColumn(uint3 id : SV_DispatchThreadID)
     // theta: transporte horizontal e vertical em forma de fluxo, mais difusão
     [unroll] for (int k4 = 0; k4 < K; k4++)
     {
-        float thTop = k4 > 0 ? 0.5 * (th[k4 - 1] + th[k4]) : 0;
-        float thBot = k4 < K - 1 ? 0.5 * (th[k4] + th[k4 + 1]) : 0;
+        // índices limitados: o ?: do HLSL avalia os dois lados
+        float thTop = k4 > 0 ? 0.5 * (th[max(k4 - 1, 0)] + th[k4]) : 0;
+        float thBot = k4 < K - 1 ? 0.5 * (th[k4] + th[min(k4 + 1, K - 1)]) : 0;
         float vert = (W[k4 + 1] * thBot - W[k4] * thTop) / DSigma[k4];
         DPTW[k4 * NC + c] = -DT[k4] - vert + ps * DiffT * lapTh[k4];
     }
@@ -212,8 +213,8 @@ void VertexMomentum(uint3 id : SV_DispatchThreadID)
 
         // transporte vertical (sigma-ponto nas interfaces de cima e de baixo desta camada)
         float3 vert = 0;
-        if (k > 0) vert += sd[k] * (u - VIn[(k - 1) * NV + v]);
-        if (k < K - 1) vert += sd[k + 1] * (VIn[(k + 1) * NV + v] - u);
+        if (k > 0) vert += sd[k] * (u - VIn[max(k - 1, 0) * NV + v]);
+        if (k < K - 1) vert += sd[min(k + 1, K)] * (VIn[min(k + 1, K - 1) * NV + v] - u);
         acc -= vert / (2.0 * DSigma[k]);
 
         float3 lap = 0;
