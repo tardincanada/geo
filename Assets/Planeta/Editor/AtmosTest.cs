@@ -217,7 +217,7 @@ namespace Planeta
                     obsLand = new float[12][];
                     for (int m = 0; m < 12; m++) obsLand[m] = ObsClimatology.Bin(g, oLand, m, c => atm.SurfaceKind[c] > 0.5f);
                 }
-                CoupledTest.Compare(g, atm, modM, modIce, modN, obsLand, null, null);
+                CoupledTest.Compare(g, atm, modM, modIce, modN, obsLand, null, null, "[AtmosTest]");
                 var cities = new (string name, float lat, float lon)[]
                 {
                     ("Reykjavik", 64.1f, -21.9f), ("Londres", 51.5f, -0.1f), ("Moscou", 55.8f, 37.6f), ("Yakutsk", 62.0f, 129.7f),

@@ -202,7 +202,7 @@ namespace Planeta
 
         /// <summary>Modelo contra observações: erro médio e RMS (área) por estação, e os piores lugares.</summary>
         internal static void Compare(CubeGrid g, AtmosphereModel atm, double[][] modM, double[][] modIce, int[] modN,
-                            float[][] obsLand, float[][] obsSst, float[][] obsIce)
+                            float[][] obsLand, float[][] obsSst, float[][] obsIce, string tag = "[CoupledTest]")
         {
             string Stat(float[][] obs, Func<int, bool> use, int[] months, string name, int worstN)
             {
@@ -240,10 +240,10 @@ namespace Planeta
             }
             Func<int, bool> land = c => atm.SurfaceKind[c] > 0.5f && atm.SurfaceKind[c] < 1.5f, sea = c => atm.SurfaceKind[c] < 0.5f;
             int[] djf = { 11, 0, 1 }, jja = { 5, 6, 7 }, year = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11 };
-            Log("  contra NOAA, ar sobre a terra (nível do mar) " + Stat(obsLand, land, year, "ano", 5));
-            Log("  contra NOAA, ar sobre a terra " + Stat(obsLand, land, djf, "dez-fev", 5));
-            Log("  contra NOAA, ar sobre a terra " + Stat(obsLand, land, jja, "jun-ago", 5));
-            Log("  contra NOAA, temperatura do mar " + Stat(obsSst, sea, year, "ano", 5));
+            UnityEngine.Debug.Log(tag + "  contra NOAA, ar sobre a terra (nível do mar) " + Stat(obsLand, land, year, "ano", 5));
+            UnityEngine.Debug.Log(tag + "  contra NOAA, ar sobre a terra " + Stat(obsLand, land, djf, "dez-fev", 5));
+            UnityEngine.Debug.Log(tag + "  contra NOAA, ar sobre a terra " + Stat(obsLand, land, jja, "jun-ago", 5));
+            UnityEngine.Debug.Log(tag + "  contra NOAA, temperatura do mar " + Stat(obsSst, sea, year, "ano", 5));
             if (obsIce != null)
             {
                 // área de gelo marinho (milhões de km²): março e setembro, norte e sul
@@ -261,7 +261,7 @@ namespace Planeta
                     }
                     sbI.Append($" {(m == 2 ? "mar" : "set")} {(north ? "N" : "S")} {mod:0.0} ({ob:0.0});");
                 }
-                Log(sbI.ToString());
+                UnityEngine.Debug.Log(tag + sbI.ToString());
             }
         }
 
