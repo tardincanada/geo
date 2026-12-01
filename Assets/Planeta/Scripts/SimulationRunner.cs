@@ -350,6 +350,15 @@ namespace Planeta
             {
                 int v = map[c];
                 climate.OceanVX[c] = ocean.VelX[v]; climate.OceanVY[c] = ocean.VelY[v]; climate.OceanVZ[c] = ocean.VelZ[v];
+                // subida de Ekman: média das células do oceano em volta desse vértice
+                float w = 0f; int n = 0;
+                for (int k = 0; k < 4; k++)
+                {
+                    int oc = ocean.Grid.VCells[4 * v + k];
+                    if (oc < 0 || !ocean.Ocean[oc]) continue;
+                    w += ocean.EkmanW[oc]; n++;
+                }
+                climate.Upwelling[c] = n > 0 ? w / n : 0f;
             }
         }
 

@@ -45,6 +45,15 @@ namespace Planeta
         /// <summary>Altitude da superfície (terra ou gelo; 0 no mar), para o caminho dos rios.</summary>
         public float[] SurfaceElev { get; private set; }
         readonly float[] _hDiffW;
+        /// <summary>
+        /// Subida (positiva) ou descida da água por Ekman na base da camada de mistura (m/s), por célula:
+        /// divergência do transporte que o vento empurra para o lado (direita no hemisfério com f > 0).
+        /// Só diagnóstico; o clima usa para trazer água fria de baixo (equador, costas leste, Antártica).
+        /// </summary>
+        public float[] EkmanW { get; private set; }
+        readonly float[] _mx, _my, _mz;
+        /// <summary>|f| mínimo para o transporte de Ekman (latitude em graus), que diverge no equador.</summary>
+        public float EkmanMinLatDeg = 3f;
 
         public readonly CubeGrid Grid;
         public readonly int Cells, Verts;
@@ -77,6 +86,7 @@ namespace Planeta
             _vxN = new float[Verts]; _vyN = new float[Verts]; _vzN = new float[Verts];
             _f = new float[Verts]; _lapW = new float[4 * Verts];
             _tx = new float[Verts]; _ty = new float[Verts]; _tz = new float[Verts];
+            _mx = new float[Verts]; _my = new float[Verts]; _mz = new float[Verts]; EkmanW = new float[Cells];
             _ex = new float[Verts]; _ey = new float[Verts]; _ez = new float[Verts];
             _nx = new float[Verts]; _ny = new float[Verts]; _nz = new float[Verts];
             for (int v = 0; v < Verts; v++)
@@ -346,6 +356,7 @@ namespace Planeta
         public void Step(float lagDeclinationDeg, double dayOfYear)
         {
             if (_obsE != null) InterpolateObservedWind(dayOfYear); else ComputeWind(lagDeclinationDeg);
+            ComputeEkman();
             UpdateDensityAndSinking();
             float dt = StepSeconds;
             float R = (float)RadiusM;
@@ -425,6 +436,41 @@ namespace Planeta
 
             // 3) sal: transporte pelas correntes, chuva e evaporação
             StepSalt(dt, dayOfYear);
+        }
+
+        /// <summary>Transporte de Ekman M = tau x k / (rho f) nos vértices molhados e sua divergência por célula.</summary>
+        void ComputeEkman()
+        {
+            var g = Grid;
+            float R = (float)RadiusM;
+            float fMin = (float)(2.0 * Math.Abs(OmegaRadS) * Math.Sin(EkmanMinLatDeg * Math.PI / 180.0));
+            Parallel.For(0, Verts, v =>
+            {
+                if (!Wet[v] || fMin <= 0f) { _mx[v] = _my[v] = _mz[v] = 0f; return; }
+                float f = _f[v];
+                float fa = Math.Max(Math.Abs(f), fMin);
+                float fr = (f < 0f || (f == 0f && OmegaRadS < 0)) ? -fa : fa;
+                float px = (float)g.VX[v], py = (float)g.VY[v], pz = (float)g.VZ[v];
+                float k = 1f / (Rho * fr);
+                _mx[v] = (_ty[v] * pz - _tz[v] * py) * k;
+                _my[v] = (_tz[v] * px - _tx[v] * pz) * k;
+                _mz[v] = (_tx[v] * py - _ty[v] * px) * k;
+            });
+            const float WMax = 6e-5f;   // ~5 m/dia
+            Parallel.For(0, Cells, c =>
+            {
+                if (!Ocean[c]) { EkmanW[c] = 0f; return; }
+                float div = 0f;
+                for (int e = 0; e < 4; e++)
+                {
+                    int s = 4 * c + e;
+                    int va = g.CellVert[s], vb = g.CellVert[4 * c + (e + 1) % 4];
+                    float mn = 0.5f * ((_mx[va] + _mx[vb]) * g.ENx[s] + (_my[va] + _my[vb]) * g.ENy[s] + (_mz[va] + _mz[vb]) * g.ENz[s]);
+                    div += mn * (float)g.EdgeLen[s];
+                }
+                float w = div / ((float)g.Area[c] * R);
+                EkmanW[c] = w > WMax ? WMax : (w < -WMax ? -WMax : w);
+            });
         }
 
         // ---------- Consultas ----------

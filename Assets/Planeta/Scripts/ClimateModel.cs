@@ -61,6 +61,13 @@ namespace Planeta
         const float IceFullM = 0.5f;     // a partir dessa espessura o gelo cobre a célula toda
         /// <summary>Calor que sobe do oceano fundo para a camada de cima sob o gelo (W/m²).</summary>
         public float DeepOceanHeat = 2f; // estabilidade da difusão explícita nas células menores
+        /// <summary>Temperatura da água que sobe de baixo da termoclina (°C).</summary>
+        public float UpwellT = 4f;
+        /// <summary>Quanto a água que sobe já se misturou com a de cima antes de chegar (0 = chega com UpwellT, 1 = sem efeito).</summary>
+        public float UpwellBlend = 0.5f;
+        /// <summary>Multiplica a subida de Ekman no calor (0 desliga).</summary>
+        public float UpwellFactor = 1f;
+        const float MixDepth = 60f;     // camada de mistura (m), a mesma de COcean
 
         public readonly CubeGrid Grid;
         public readonly int Count;
@@ -76,6 +83,8 @@ namespace Planeta
 
         /// <summary>Correntes do oceano no centro de cada célula (vetor 3D tangente, m/s). Transportam calor no mar.</summary>
         public float[] OceanVX, OceanVY, OceanVZ;
+        /// <summary>Subida de água por Ekman na base da camada de mistura (m/s, positiva = sobe), do oceano.</summary>
+        public float[] Upwelling;
 
         readonly float[] _next, _annualAcc;
         double _annualSeconds;
@@ -96,7 +105,7 @@ namespace Planeta
             Grid = grid; Count = grid.CellCount;
             T = new float[Count]; SurfaceT = new float[Count]; Albedo = new float[Count]; Frozen = new float[Count];
             SnowLand = new float[Count]; IceSea = new float[Count]; IceThick = new float[Count]; AnnualMean = new float[Count]; Insolation = new float[Count];
-            OceanVX = new float[Count]; OceanVY = new float[Count]; OceanVZ = new float[Count];
+            OceanVX = new float[Count]; OceanVY = new float[Count]; OceanVZ = new float[Count]; Upwelling = new float[Count];
             _next = new float[Count]; _annualAcc = new float[Count];
             _ocean = new bool[Count]; _sheet = new bool[Count];
             _lapse = new float[Count]; _baseAlbedo = new float[Count];
@@ -154,7 +163,7 @@ namespace Planeta
         /// Versão da física do clima: aumentar sempre que uma mudança no código alterar o resultado,
         /// para que partidas salvas em disco sejam recalculadas.
         /// </summary>
-        public const int PhysicsVersion = 6;   // 6 = gelo marinho com espessura e calor latente   // 3 = ventos dominantes com passo estável
+        public const int PhysicsVersion = 7;   // 7 = subida de Ekman traz água de baixo; 6 = gelo marinho com espessura e calor latente   // 3 = ventos dominantes com passo estável
 
         /// <summary>Impressão digital dos parâmetros que mudam o clima equilibrado.</summary>
         public uint ParamKey()
@@ -162,7 +171,7 @@ namespace Planeta
             uint h = 2166136261u;
             void Add(float x) { foreach (var b in BitConverter.GetBytes(x)) { h ^= b; h *= 16777619u; } }
             Add(PhysicsVersion); Add(Grid.N); Add(ObliquityDeg); Add(Eccentricity); Add(PerihelionLonDeg);
-            Add(SolarConstant); Add(Co2Ppm); Add((float)RadiusM); Add(WindSpeed); Add(RotationSign); Add(OceanHeatFactor); Add(DeepOceanHeat);
+            Add(SolarConstant); Add(Co2Ppm); Add((float)RadiusM); Add(WindSpeed); Add(RotationSign); Add(OceanHeatFactor); Add(DeepOceanHeat); Add(UpwellT); Add(UpwellBlend); Add(UpwellFactor);
             for (int i = 0; i < Count; i++) { Add(_lapse[i]); h ^= (byte)((_ocean[i] ? 1 : 0) | (_sheet[i] ? 2 : 0)); h *= 16777619u; }
             return h;
         }
@@ -295,6 +304,13 @@ namespace Planeta
                 }
 
                 float net = Insolation[i] * (1f - a) - (A + B * t);
+                // água fria (ou, no Oceano Austral, mais quente que o gelo) subindo onde o vento afasta a água de cima
+                float up = 0f;
+                if (ocean && UpwellFactor > 0f)
+                {
+                    float wu = Upwelling[i] * UpwellFactor;
+                    if (wu > 0f) up = wu / MixDepth * (1f - UpwellBlend) * (UpwellT - tw);   // K/s na camada de mistura
+                }
                 // passo explícito: a soma dos pesos dos vizinhos precisa ficar abaixo de 1 (senão vira xadrez
                 // que explode); nas células de terra pequenas, difusão + vento passavam disso
                 if (wsum > MaxTotalWeight) { float k = MaxTotalWeight / wsum; diff *= k; air *= k; }
@@ -304,7 +320,7 @@ namespace Planeta
                 else if (ice <= 0f)
                 {
                     // mar aberto; abaixo de Tf, o frio extra vira gelo (calor latente), e a água fica em Tf
-                    tn = t + net * k0 + diff + dt * adv * OceanHeatFactor + air;
+                    tn = t + net * k0 + diff + dt * adv * OceanHeatFactor + air + dt * up;
                     if (tn < Tf) { IceThick[i] = (Tf - tn) * COcean / RhoLIce; tn = Tf; }
                 }
                 else
@@ -312,7 +328,7 @@ namespace Planeta
                     // gelo: a superfície recebe o calor conduzido pelo gelo desde a água (Tf);
                     // embaixo, o gelo cresce com o que é conduzido e derrete com o calor do oceano
                     float fc = KIce * (Tf - t) / Math.Max(ice, 0.1f);
-                    float fo = DeepOceanHeat + Math.Max(0f, adv) * OceanHeatFactor * COcean;
+                    float fo = DeepOceanHeat + Math.Max(0f, adv) * OceanHeatFactor * COcean + Math.Max(0f, up) * COcean;
                     tn = t + (net + fc * frozen) * k0 + diff + air;
                     ice += dt * (fc - fo) / RhoLIce;
                     if (tn > 0f) { ice -= (tn - 0f) * cap / RhoLIce; tn = 0f; }   // derrete por cima
