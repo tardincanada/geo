@@ -50,6 +50,10 @@ namespace Planeta
         public float RhCloud = 0.85f, RhCloudHigh = 0.9f, RhConv = 0.8f;
         public float CdSea = 1.3e-3f, CdLand = 3e-3f, Gust = 2f;
         public float CLand = 1e6f, CIce = 2e6f;
+        /// <summary>Capacidade térmica da superfície coberta de neve funda (a neve isola o solo).</summary>
+        public float CSnow = 2e5f;
+        /// <summary>Ar estável (chão mais frio que o ar): turbulência cai como 1/(1 + StableK·Ri), até StableMin.</summary>
+        public float StableK = 5f, StableMin = 0.1f;
         public float AlbSea = 0.07f, AlbSeaIce = 0.55f, AlbLand = 0.22f, AlbSnow = 0.45f, AlbSheet = 0.75f;   // neve 0,45: média de neve aberta e floresta com neve (testado contra a NOAA: viés da terra -0,1 °C)
         public float SeaIceT = 271.35f;
         public float BucketCap = 150f;        // kg/m² de água que o solo guarda
@@ -334,7 +338,7 @@ namespace Planeta
                 AlbSea, AlbSeaIce, AlbLand, AlbSnow, AlbSheet, SeaIceT, BucketCap,
                 PblSigma, PblRatePerDay / day, SpongePerDay / day,
                 HsT0, HsDTy, HsDThz, HsKaPerDay / day, HsKsPerDay / day, HsKfPerDay / day, HsSigmaB,
-                HeldSuarez ? 1f : 0f
+                HeldSuarez ? 1f : 0f, CSnow, StableK, StableMin
             };
         }
 
@@ -347,7 +351,7 @@ namespace Planeta
             "AlbSea", "AlbSeaIce", "AlbLand", "AlbSnow", "AlbSheet", "SeaIceT", "BucketCap",
             "PblSigma", "PblRate", "SpongeRate",
             "HsT0", "HsDTy", "HsDThz", "HsKa", "HsKs", "HsKf", "HsSigmaB",
-            null
+            null, "CSnow", "StableK", "StableMin"
         };
 
         void RebuildCommands(float[] key)

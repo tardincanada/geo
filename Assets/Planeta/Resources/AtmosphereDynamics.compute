@@ -46,6 +46,8 @@ float RhConv;         // umidade relativa mínima para a convecção úmida
 float DryLapse;       // limite seco do gradiente (K/m) = g/cp
 float CdSea, CdLand, Gust;
 float CLand, CIce;    // capacidade térmica da superfície (J/m²/K)
+float CSnow;          // superfície com neve funda (a neve isola o solo)
+float StableK, StableMin; // ar estável: turbulência / (1 + StableK * Ri), no mínimo StableMin
 float AlbSea, AlbSeaIce, AlbLand, AlbSnow, AlbSheet;
 float SeaIceT;        // mar abaixo disto (K) está congelado
 float BucketCap;      // água que o solo guarda (kg/m²)
@@ -443,6 +445,12 @@ void PhysicsCells(uint3 id : SV_DispatchThreadID)
     float Tas = T[K - 1] / pow(max(SigmaMid[K - 1], 1e-4), Kappa);
     float rho = ps / (Rd * Tas);
     float cd = (sea && !seaIce) ? CdSea : CdLand;
+    // ar estável (chão mais frio que o ar, noites e invernos polares): a turbulência quase some
+    {
+        float zA = Rd * Tas / Grav * log(1.0 / SigmaMid[K - 1]);
+        float rib = Grav * zA * (Tas - Ts) / (Tas * spd * spd);
+        if (rib > 0) cd *= max(1.0 / (1.0 + StableK * rib), StableMin);
+    }
     float H = rho * Cpd * cd * spd * (Ts - Tas);
     float hMax = abs(Ts - Tas) * Cpd * mass[K - 1] / Dt * 0.5;
     H = clamp(H, -hMax, hMax);
@@ -543,7 +551,7 @@ void PhysicsCells(uint3 id : SV_DispatchThreadID)
     float runoff = 0;
     if (!sea || seaIce)
     {
-        float C = (kind > 0.5 && kind < 1.5) ? CLand : CIce;
+        float C = (kind > 0.5 && kind < 1.5) ? lerp(CLand, CSnow, snow / (snow + 30.0)) : CIce;
         float cond = seaIce ? 2.0 * (SeaIceT - Ts) : 0;   // calor do mar sob o gelo
         Ts += (net + cond) * Dt / C;
         if (seaIce && Ts > 273.15) { oceanHeat += (Ts - 273.15) * C / Dt; Ts = 273.15; }   // gelo marinho derretendo: o calor vai para o mar
