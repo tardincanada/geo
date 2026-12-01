@@ -9,26 +9,60 @@ namespace Planeta
     /// <summary>
     /// Teste do acoplamento atmosfera + clima de superfície + oceano, tudo na thread do editor,
     /// hora a hora (sem o atraso da versão do jogo). Precisa da GPU: batchmode SEM -nographics.
-    ///   Unity.exe -batchmode -projectPath ... -executeMethod Planeta.CoupledTest.Run -quit -logFile log.txt
+    ///   Unity.exe -batchmode -projectPath ... -executeMethod Planeta.CoupledTest.Run -logFile log.txt   (SEM -quit: sai sozinho)
+    /// Roda dentro do modo Play numa cena vazia, um dia simulado por quadro: a placa só recicla a memória
+    /// temporária dos despachos no fim de cada quadro (num laço sem quadros ela acabava em ~2 anos).
     /// PLANETA_COUPLED_YEARS: anos acoplados (padrão 2). PLANETA_COUPLED_SPINUP_DAYS: dias da atmosfera
     /// sozinha sobre o mar do clima antes de acoplar (padrão 60).
     /// Parte do mesmo equilíbrio do oceano que o jogo usa (cache) e do clima antigo ajustado 4 anos.
     /// </summary>
+    [UnityEditor.InitializeOnLoad]
     public static class CoupledTest
     {
+        const string Key = "Planeta.CoupledTest";
+        static IEnumerator<int> _co;
+
+        static CoupledTest()
+        {
+            if (UnityEditor.SessionState.GetBool(Key, false)) UnityEditor.EditorApplication.update += Tick;
+        }
+
         public static void Run()
         {
-            try { RunInner(); }
-            catch (Exception e) { Log("ERRO: " + e); }
+            UnityEditor.SessionState.SetBool(Key, true);
+            UnityEditor.SceneManagement.EditorSceneManager.NewScene(UnityEditor.SceneManagement.NewSceneSetup.DefaultGameObjects);
+            UnityEditor.EditorApplication.update += Tick;
+            UnityEditor.EditorApplication.EnterPlaymode();
+        }
+
+        static void Tick()
+        {
+            if (!UnityEditor.EditorApplication.isPlaying) return;
+            try
+            {
+                _co ??= RunInner();
+                if (!_co.MoveNext()) Finish(0);
+            }
+            catch (Exception e) { Log("ERRO: " + e); Finish(1); }
+        }
+
+        static void Finish(int code)
+        {
+            UnityEditor.SessionState.SetBool(Key, false);
+            UnityEditor.EditorApplication.update -= Tick;
+            try { _co?.Dispose(); } catch (Exception) { }
+            _co = null;
+            UnityEditor.EditorApplication.ExitPlaymode();
+            UnityEditor.EditorApplication.Exit(code);
         }
 
         static float Env(string name, float def) =>
             float.TryParse(Environment.GetEnvironmentVariable(name), NumberStyles.Float, CultureInfo.InvariantCulture, out float v) ? v : def;
 
-        static void RunInner()
+        static IEnumerator<int> RunInner()
         {
             Log($"GPU: {SystemInfo.graphicsDeviceName}, compute: {SystemInfo.supportsComputeShaders}");
-            if (!AtmosphereModel.Supported) { Log("sem compute shaders (rodou com -nographics?)"); return; }
+            if (!AtmosphereModel.Supported) { Log("sem compute shaders (rodou com -nographics?)"); yield break; }
             int years = Mathf.Max(1, Mathf.RoundToInt(Env("PLANETA_COUPLED_YEARS", 2f)));
             float spinDays = Env("PLANETA_COUPLED_SPINUP_DAYS", 60f);
 
@@ -70,6 +104,7 @@ namespace Planeta
             atm.ReadBack();
             double mass0 = atm.TotalMass();
             Log($"difusão de calor no oceano {climate.OceanDiffusion} W/m²/K (esfera unitária), calor das correntes x{climate.OceanHeatFactor}");
+            yield return 0;
             Log($"atmosfera aquecida {spinDays} dias sobre o mar do clima em {sw.Elapsed.TotalSeconds:0.0} s; dia {atm.Day:0.0} (clima {climate.Day:0.0})");
 
             // 3) acoplado, hora a hora
@@ -169,6 +204,7 @@ namespace Planeta
                     }
                     if (h % (24 * 30) == 0 && h > 0)
                         Log($"  ano {yr + 1} dia {h / 24}: T global {climate.GlobalMean(climate.T):0.0} C, {sw.Elapsed.TotalSeconds:0} s");
+                    if (h % 24 == 23) yield return 0;   // um dia por quadro
                 }
                 climate.UpdateDiagnostics(); ocean.UpdateDiagnostics(); atm.ReadBack();
                 var cs = new System.Text.StringBuilder("  jan/jul modelo (real):");
