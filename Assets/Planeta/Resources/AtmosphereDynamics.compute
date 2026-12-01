@@ -48,6 +48,7 @@ float AlbSea, AlbSeaIce, AlbLand, AlbSnow, AlbSheet;
 float SeaIceT;        // mar abaixo disto (K) está congelado
 float BucketCap;      // água que o solo guarda (kg/m²)
 float PblSigma, PblRate;   // mistura de momento abaixo de PblSigma, taxa (1/s)
+float SpongeRate;     // freio do vento na camada de cima (1/s); metade disso na segunda
 StructuredBuffer<float> Insol;      // W/m² no topo, média do dia
 StructuredBuffer<float> SfcKind;    // 0 mar, 1 terra, 2 manto de gelo
 StructuredBuffer<float> SstIn;      // temperatura do mar (K)
@@ -400,7 +401,7 @@ void PhysicsCells(uint3 id : SV_DispatchThreadID)
         float rh = q[k0] / Qsat(T[k0], p[k0]);
         cf[k0] = SigmaMid[k0] > 0.15 ? saturate((rh - RhCloud) / (1 - RhCloud)) : 0;
         cf[k0] *= cf[k0];
-        clear *= 1 - cf[k0];
+        clear = min(clear, 1 - cf[k0]);   // sobreposição máxima: nuvens de camadas vizinhas ficam umas sobre as outras
         pw += q[k0] * mass[k0];
     }
     float cloud = 1 - clear;
@@ -579,6 +580,10 @@ void PhysicsVerts(uint3 id : SV_DispatchThreadID)
     ub /= (1 + a);
     VRW[(K - 1) * NV + v] = ub;
     StressW[v] = rho * cd * spd * ub;
+
+    // esponja no topo: segura os jatos da estratosfera (o modelo não tem ondas de gravidade que fazem isso)
+    VRW[v] *= exp(-SpongeRate * Dt);
+    VRW[NV + v] *= exp(-0.3 * SpongeRate * Dt);
 
     // mistura de momento na camada limite
     [unroll] for (int k = K - 2; k >= 0; k--)

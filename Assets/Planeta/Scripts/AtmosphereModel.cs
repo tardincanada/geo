@@ -54,6 +54,7 @@ namespace Planeta
         public float SeaIceT = 271.35f;
         public float BucketCap = 150f;        // kg/m² de água que o solo guarda
         public float PblSigma = 0.7f, PblRatePerDay = 4f;
+        public float SpongePerDay = 1f / 3f;  // freio na camada do topo
 
         /// <summary>true = forçamento de teste de Held-Suarez; false = radiação e superfície.</summary>
         public bool HeldSuarez = false;
@@ -285,6 +286,7 @@ namespace Planeta
                 _cs.SetFloat("AlbSnow", AlbSnow); _cs.SetFloat("AlbSheet", AlbSheet); _cs.SetFloat("SeaIceT", SeaIceT);
                 _cs.SetFloat("BucketCap", BucketCap);
                 _cs.SetFloat("PblSigma", PblSigma); _cs.SetFloat("PblRate", PblRatePerDay / day);
+                _cs.SetFloat("SpongeRate", SpongePerDay / day);
                 _cs.SetBuffer(_kPhC, "PsIn", _ps0); _cs.SetBuffer(_kPhC, "PTRW", _pt0); _cs.SetBuffer(_kPhC, "PQRW", _pq0); _cs.SetBuffer(_kPhC, "VIn", _v0);
                 _cs.Dispatch(_kPhC, _gC, 1, 1);
                 _cs.SetBuffer(_kPhV, "PsIn", _ps0); _cs.SetBuffer(_kPhV, "VRW", _v0);
