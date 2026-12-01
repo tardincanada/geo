@@ -35,6 +35,8 @@ namespace Planeta
         public float[] OceanH, OceanVX, OceanVY, OceanVZ;
         public float[] OceanS, OceanSigma, OceanSink;
         public float AmocSv, SinkNorthSv, SinkSouthSv;
+        // ar (por célula do clima): só com a atmosfera completa; null = não calculado
+        public float[] AirT, RelHumidity, ColumnWater;   // °C a 2 m, 0..1 perto do chão, kg/m² de vapor na coluna
 
         public Snapshot(int climateCells, int oceanCells, int oceanVerts)
         {

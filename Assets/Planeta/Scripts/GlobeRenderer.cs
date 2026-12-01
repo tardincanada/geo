@@ -3,7 +3,8 @@ using UnityEngine.Rendering;
 
 namespace Planeta
 {
-    public enum DataLayer { Natural = 0, Temperature = 1, AnnualTemperature = 2, Insolation = 3, Albedo = 4, Currents = 5, Thermocline = 6, Salinity = 7, Density = 8 }
+    public enum DataLayer { Natural = 0, Temperature = 1, AnnualTemperature = 2, Insolation = 3, Albedo = 4, Currents = 5, Thermocline = 6, Salinity = 7, Density = 8,
+        SeaTemperature = 9, AirTemperature = 10, RelativeHumidity = 11, ColumnWater = 12 }
 
     /// <summary>Malha do globo com relevo exagerado, textura do relevo e textura da simulação.</summary>
     public class GlobeRenderer : MonoBehaviour
@@ -242,6 +243,10 @@ namespace Planeta
                         v = m.OceanSink[oc] > 0f ? 1.05f + Mathf.Clamp01(m.OceanSink[oc] / 1.2e-5f) : Mathf.Clamp01((m.OceanSigma[oc] - 24f) / 4.5f);
                         break;
                     }
+                    case DataLayer.SeaTemperature: v = (T[i] + 2f) / 34f; break;                     // -2 a 32 °C
+                    case DataLayer.AirTemperature: v = ((m.AirT ?? T)[i] + 40f) / 80f; break;
+                    case DataLayer.RelativeHumidity: v = m.RelHumidity != null ? m.RelHumidity[i] : -1f; break;   // -1 = sem dado
+                    case DataLayer.ColumnWater: v = m.ColumnWater != null ? m.ColumnWater[i] / 70f : -1f; break;    // 0 a 70 kg/m²
                     default: v = 0f; break;
                 }
                 // g = neve sobre terra, a = gelo sobre o mar; o shader escolhe pela máscara de alta resolução

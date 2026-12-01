@@ -135,6 +135,30 @@ Shader "Planeta/Globe"
                 return lerp(c1, c2, s - 1);
             }
 
+            float3 rampHumidity(float t)
+            {
+                // seco = bege, médio = verde, saturado = azul
+                float3 c0 = float3(0.85, 0.72, 0.45);
+                float3 c1 = float3(0.45, 0.75, 0.40);
+                float3 c2 = float3(0.15, 0.35, 0.85);
+                float s = saturate(t) * 2.0;
+                if (s < 1) return lerp(c0, c1, s);
+                return lerp(c1, c2, s - 1);
+            }
+
+            float3 rampWater(float t)
+            {
+                // pouca água = branco, muita = azul-escuro e roxo
+                float3 c0 = float3(0.95, 0.95, 0.92);
+                float3 c1 = float3(0.40, 0.70, 0.95);
+                float3 c2 = float3(0.10, 0.25, 0.75);
+                float3 c3 = float3(0.35, 0.10, 0.50);
+                float s = saturate(t) * 3.0;
+                if (s < 1) return lerp(c0, c1, s);
+                if (s < 2) return lerp(c1, c2, s - 1);
+                return lerp(c2, c3, s - 2);
+            }
+
             fixed4 frag (v2f i) : SV_Target
             {
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
@@ -156,6 +180,10 @@ Shader "Planeta/Globe"
                 else if (layer == 5) col = lerp(col, rampCurrent(sim.r), 0.9 * (1 - baseS.a));
                 else if (layer == 6) col = lerp(col, rampThermocline(sim.r), 0.9 * ocean);
                 else if (layer == 7) col = lerp(col, rampSalt(sim.r), 0.9 * ocean);
+                else if (layer == 9) col = lerp(col, rampTemperature(sim.r), 0.85 * ocean);
+                else if (layer == 10) col = lerp(col, rampTemperature(sim.r), 0.85);
+                else if (layer == 11 && sim.r >= 0) col = lerp(col, rampHumidity(sim.r), 0.85);
+                else if (layer == 12 && sim.r >= 0) col = lerp(col, rampWater(sim.r), 0.85);
                 else if (layer == 8)
                 {
                     float3 d = sim.r > 1.0 ? lerp(float3(1.0, 0.3, 0.8), float3(1.0, 1.0, 1.0), saturate(sim.r - 1.05)) : rampDensity(sim.r);

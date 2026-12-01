@@ -271,6 +271,8 @@ namespace Planeta
         static readonly Color[] RampThermo = { new Color(0.10f, 0.25f, 0.75f), new Color(0.92f, 0.92f, 0.92f), new Color(0.80f, 0.15f, 0.20f) };
         static readonly Color[] RampGray = { Color.black, Color.white };
         static readonly Color[] RampSalt = { new Color(0.10f, 0.45f, 0.40f), new Color(0.92f, 0.92f, 0.88f), new Color(0.90f, 0.45f, 0.10f) };
+        static readonly Color[] RampHumidity = { new Color(0.85f, 0.72f, 0.45f), new Color(0.45f, 0.75f, 0.40f), new Color(0.15f, 0.35f, 0.85f) };
+        static readonly Color[] RampWater = { new Color(0.95f, 0.95f, 0.92f), new Color(0.40f, 0.70f, 0.95f), new Color(0.10f, 0.25f, 0.75f), new Color(0.35f, 0.10f, 0.50f) };
         static readonly Color[] RampDensity = { new Color(0.95f, 0.90f, 0.55f), new Color(0.30f, 0.65f, 0.75f), new Color(0.08f, 0.12f, 0.45f), new Color(1f, 0.3f, 0.8f) };
 
         void Legend(out Color[] stops, out string lo, out string hi, out string text)
@@ -302,6 +304,21 @@ namespace Planeta
                 case DataLayer.Density:
                     stops = RampDensity; lo = "leve"; hi = "densa · rosa = afundando";
                     text = "Água fria e salgada é densa e afunda (rosa):\né o motor da circulação profunda (AMOC)."; break;
+                case DataLayer.SeaTemperature:
+                    stops = RampTemperature; lo = "-2 °C"; hi = "+32 °C";
+                    text = "Temperatura da água na superfície do mar.\nBranco = 15 °C. -1,8 °C = a água congela."; break;
+                case DataLayer.AirTemperature:
+                    stops = RampTemperature; lo = "-40 °C"; hi = "+40 °C";
+                    text = Ready && _snap.AirT != null ? "Temperatura do ar a 2 m do chão.\nBranco = 0 °C."
+                         : "Ar a 2 m do chão. No modelo atual é igual\nà da superfície; a atmosfera nova separa."; break;
+                case DataLayer.RelativeHumidity:
+                    stops = RampHumidity; lo = "0 % (seco)"; hi = "100 % (saturado)";
+                    text = Ready && _snap.RelHumidity != null ? "Umidade relativa do ar perto do chão."
+                         : "Vem com a atmosfera nova (ainda em teste)."; break;
+                case DataLayer.ColumnWater:
+                    stops = RampWater; lo = "0"; hi = "70 kg/m²";
+                    text = Ready && _snap.ColumnWater != null ? "Vapor de água em toda a coluna de ar\n(1 kg/m² = 1 mm se chovesse tudo)."
+                         : "Vem com a atmosfera nova (ainda em teste)."; break;
                 default:
                     text = "Relevo, mares, neve e gelo."; break;
             }
@@ -310,11 +327,15 @@ namespace Planeta
         void DrawLayers(UiPanel ui, Rect a)
         {
             float y = a.y;
+            // duas colunas: 13 camadas não cabem numa só
+            float bw = (a.width - 1f) / 2f;
+            int rowsN = (LayerCount + 1) / 2;
             for (int i = 0; i < LayerCount; i++)
             {
-                if (ui.Button(new Rect(a.x, y, a.width, 7f), LayerNames[i], (int)_layer == i, 3.3f)) _layer = (DataLayer)i;
-                y += 7.8f;
+                int col = i / rowsN, row = i % rowsN;
+                if (ui.Button(new Rect(a.x + col * (bw + 1f), y + row * 7.3f, bw, 6.6f), LayerNames[i], (int)_layer == i, 2.8f)) _layer = (DataLayer)i;
             }
+            y += rowsN * 7.3f;
             y += 2f;
             Legend(out var stops, out var lo, out var hi, out var text);
             if (stops != null)
@@ -497,11 +518,14 @@ namespace Planeta
             var rows = new List<(string, string)>
             {
                 ("Tipo", kind),
-                ("Temperatura agora", F(s.SurfaceT[i2], "0.0") + " °C"),
-                ("Média do último ano", s.HasAnnualMean ? F(s.AnnualMean[i2], "0.0") + " °C" : "aguardando 1 ano"),
-                ("Sol (média do dia)", F(s.Insolation[i2], "0") + " W/m²"),
-                ("Albedo", F(s.Albedo[i2], "0.00")),
+                ("Temperatura da superfície", F(s.SurfaceT[i2], "0.0") + " °C agora · " + (s.HasAnnualMean ? F(s.AnnualMean[i2], "0.0") + " °C média do ano" : "média: aguardando 1 ano")),
             };
+            if (ocean) rows.Add(("Temperatura do mar", F(s.SurfaceT[i2], "0.0") + " °C"));
+            rows.Add(("Ar junto ao chão (2 m)", F((s.AirT ?? s.SurfaceT)[i2], "0.0") + " °C"));
+            rows.Add(("Umidade do ar", s.RelHumidity != null && s.ColumnWater != null
+                ? $"{F(100f * s.RelHumidity[i2], "0")} % relativa · {F(s.ColumnWater[i2], "0")} kg/m² na coluna"
+                : "vem com a atmosfera nova"));
+            rows.Add(("Sol (média do dia) · albedo", F(s.Insolation[i2], "0") + " W/m² · " + F(s.Albedo[i2], "0.00")));
             string cover = s.SnowLand[i2] > 0.5f && !ocean ? "neve" : s.IceSea[i2] > 0.5f && ocean ? "gelo marinho" : "nenhuma";
             rows.Add(("Neve / gelo", ice > 100f ? "gelo continental" : cover));
             if (ocean && SampleCurrent(lat, lon, out float u, out float v))
@@ -515,9 +539,9 @@ namespace Planeta
             }
             foreach (var (label, value) in rows)
             {
-                ui.Text(new Rect(a.x, y, a.width, 4f), label, 2.9f, UiPanel.TextDim);
-                ui.Text(new Rect(a.x, y + 4.2f, a.width, 5f), value, 3.7f, UiPanel.TextCol);
-                y += 10.5f;
+                ui.Text(new Rect(a.x, y, a.width, 3.6f), label, 2.7f, UiPanel.TextDim);
+                ui.Text(new Rect(a.x, y + 3.7f, a.width, 4.8f), value, 3.4f, UiPanel.TextCol);
+                y += 9.3f;
             }
             if (ui.Button(new Rect(a.x, a.yMax - 9f, a.width, 9f), "Limpar ponto", false, 3.4f)) _hasPick = false;
         }

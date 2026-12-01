@@ -167,7 +167,7 @@ namespace Planeta
             uint h = 2166136261u;
             void Add(float x) { foreach (var b in BitConverter.GetBytes(x)) { h ^= b; h *= 16777619u; } }
             Add(PhysicsVersion); Add(Grid.N); Add(ObliquityDeg); Add(Eccentricity); Add(PerihelionLonDeg);
-            Add(SolarConstant); Add(Co2Ppm); Add((float)RadiusM); Add(WindSpeed); Add(RotationSign); Add(OceanHeatFactor); Add(AtmosphereFluxes ? 1f : 0f); if (AtmosphereFluxes) Add(OceanDiffusion);
+            Add(SolarConstant); Add(Co2Ppm); Add((float)RadiusM); Add(WindSpeed); Add(RotationSign); Add(OceanHeatFactor); if (AtmosphereFluxes) { Add(1f); Add(OceanDiffusion); }   // só entra na chave quando ligado: não invalida as partidas salvas sem atmosfera
             for (int i = 0; i < Count; i++) { Add(_lapse[i]); h ^= (byte)((_ocean[i] ? 1 : 0) | (_sheet[i] ? 2 : 0)); h *= 16777619u; }
             return h;
         }

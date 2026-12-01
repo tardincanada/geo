@@ -24,8 +24,9 @@ namespace Planeta
 
         static readonly float[] Speeds = { 1f / 24f, 0.25f, 1f, 5f, 15f, 30f, 60f, 120f }; // dias simulados por segundo
         static readonly string[] SpeedNames = { "1 hora/s", "6 horas/s", "1 dia/s", "5 dias/s", "15 dias/s", "1 mês/s", "2 meses/s", "4 meses/s" };
-        static readonly string[] LayerNames = { "Natural", "Temperatura agora", "Temperatura média do ano", "Insolação (média do dia)", "Albedo", "Correntes do oceano", "Profundidade da termoclina", "Salinidade do mar", "Densidade e afundamento" };
-        const int LayerCount = 9;
+        static readonly string[] LayerNames = { "Natural", "Temperatura agora", "Temperatura média do ano", "Insolação (média do dia)", "Albedo", "Correntes do oceano", "Profundidade da termoclina", "Salinidade do mar", "Densidade e afundamento",
+                                                       "Temperatura do mar", "Temperatura do ar", "Umidade relativa", "Água no ar" };
+        const int LayerCount = 13;
         static readonly string[] MonthNames = { "jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez" };
         static readonly int[] MonthStart = { 0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334 };
         static readonly string[] ShadeNames = { "dia e noite", "média do dia", "luz total" };

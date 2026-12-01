@@ -86,7 +86,14 @@ namespace Planeta
                     t.GetField("_pickLat", bf).SetValue(ctrl, -5f);
                     t.GetField("_pickLon", bf).SetValue(ctrl, -5f);
                 }
-                if (tab == 0) t.GetField("_layer", bf).SetValue(ctrl, DataLayer.Currents);
+                if (tab == 0)
+                {
+                    // PLANETA_SHOT_LAYER: número ou nome da camada (padrão: correntes)
+                    var ls = Environment.GetEnvironmentVariable("PLANETA_SHOT_LAYER");
+                    var layer = DataLayer.Currents;
+                    if (!string.IsNullOrEmpty(ls) && Enum.TryParse(ls, true, out DataLayer pl)) layer = pl;
+                    t.GetField("_layer", bf).SetValue(ctrl, layer);
+                }
                 _stage++;
                 return;
             }

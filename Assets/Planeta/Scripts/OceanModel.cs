@@ -236,7 +236,7 @@ namespace Planeta
             for (int i = 0; i < Wet.Length; i++) Add(Wet[i] ? (byte)1 : (byte)0);
             Add(OmegaRadS >= 0 ? (byte)1 : (byte)0);
             Add(UsingObservedWind ? (byte)1 : (byte)0);
-            Add(AtmosphereCoupled ? (byte)1 : (byte)0);
+            if (AtmosphereCoupled) Add((byte)7);   // só entra na chave quando ligado
             Add(HasSaltData ? (byte)1 : (byte)0);
             foreach (var b in BitConverter.GetBytes(DeepSigma)) Add(b);
             foreach (var b in BitConverter.GetBytes(SaltRestoreYears)) Add(b);
