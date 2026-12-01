@@ -32,9 +32,10 @@ namespace Planeta
             SimulationRunner.CoupleOceanToClimate(ocean, climate, grids);
             if (float.TryParse(Environment.GetEnvironmentVariable("PLANETA_DEEP_SIGMA"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float ds)) ocean.DeepSigma = ds;
             if (float.TryParse(Environment.GetEnvironmentVariable("PLANETA_STRAIT_SPEED"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float ss)) ocean.StraitSpeed = ss;
+            if (float.TryParse(Environment.GetEnvironmentVariable("PLANETA_H_DIFF"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float hd)) ocean.HDiff = hd;
             var map = new int[climate.Count];
             for (int c = 0; c < climate.Count; c++) map[c] = grids.ClimateGrid.CenterVertexIn(grids.OceanGrid, c);
-            Log($"DeepSigma {ocean.DeepSigma}, StraitSpeed {ocean.StraitSpeed}, dados de sal: {ocean.HasSaltData}");
+            Log($"HDiff {ocean.HDiff} m²/s, DeepSigma {ocean.DeepSigma}, StraitSpeed {ocean.StraitSpeed}, dados de sal: {ocean.HasSaltData}");
             Log($"estreitos achados: {ocean.StraitCount}");
             foreach (var st in ocean.StraitList())
                 Log($"  estreito {st.latA:0.0},{st.lonA:0.0} <-> {st.latB:0.0},{st.lonB:0.0}");
@@ -93,6 +94,7 @@ namespace Planeta
                 ocean.UpdateDiagnostics();
                 Log($"  AMOC 26,5N {ocean.Amoc26Sv:0.0} Sv; afundamento N {ocean.SinkNorthSv:0.0} Sv, S {ocean.SinkSouthSv:0.0} Sv; onde mais afunda: {TopSinks(ocean)}");
                 Log($"  sal (modelo/WOA): Atl N 60N30W {SaltAt(ocean, 60, -30)}, Atl subtrop 26N50W {SaltAt(ocean, 26.5f, -50)}, Pac N 50N160W {SaltAt(ocean, 50, -160)}, Mediterrâneo 35N18E {SaltAt(ocean, 35, 18)}, Austral 60S0E {SaltAt(ocean, -60, 0)}");
+                Log($"  ruído de célula em h (média |h - média dos vizinhos|, m): Atlântico {Rough(ocean, -40, 60, -70, 10):0.00}, Pacífico {Rough(ocean, -40, 60, 150, 280):0.00}, Índico {Rough(ocean, -40, 25, 40, 110):0.00}");
                 bool finite = !float.IsNaN(hMin) && !float.IsInfinity(hMax);
                 Log($"ano {yr + 1}: h {hMin:0.0}..{hMax:0.0} m, vel max {uMax:0.000} m/s, Golfo {gulf:0.000} m/s, " +
                     $"T global {climate.GlobalMean(climate.SurfaceT):0.0} C, finito {finite}");
@@ -103,6 +105,23 @@ namespace Planeta
             Log($"velocidade máxima estimada: {1000.0 / ((perStepO + perStepC) * 24.0):0.0} dias simulados por segundo");
             Log($"Europa W (50N,0E) {At(climate, 50, 0):0.0} C   Labrador (54N,60W) {At(climate, 54, -60):0.0} C");
             Log("SimTest concluído");
+        }
+
+        /// <summary>Rugosidade de h na escala da célula numa caixa lat/lon (lon pode passar de 180).</summary>
+        static float Rough(OceanModel o, float lat0, float lat1, float lon0, float lon1)
+        {
+            var g = o.Grid; double sum = 0; int n = 0;
+            for (int c = 0; c < o.Cells; c++)
+            {
+                if (!o.Ocean[c] || g.Lat[c] < lat0 || g.Lat[c] > lat1) continue;
+                float lon = g.Lon[c]; if (lon < lon0) lon += 360f;
+                if (lon > lon1) continue;
+                float m = 0; int k = 0; bool ok = true;
+                for (int e = 0; e < 4; e++) { int nb = g.Nb[4 * c + e]; if (!o.Ocean[nb]) { ok = false; break; } m += o.Hd[nb]; k++; }
+                if (!ok) continue;
+                sum += Math.Abs(o.Hd[c] - m / k); n++;
+            }
+            return n > 0 ? (float)(sum / n) : 0f;
         }
 
         static float At(ClimateModel m, float lat, float lon) => m.At(m.SurfaceT, lat, lon);

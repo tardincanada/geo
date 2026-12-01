@@ -33,6 +33,13 @@ namespace Planeta
         const float Drag = 1f / (2f * 365f * 86400f);
         const float Visc = 4e4f;              // viscosidade lateral (m²/s)
         const float TauH = 5f * 365f * 86400f; // mistura vertical: a termoclina relaxa para o repouso em ~5 anos
+        /// <summary>
+        /// Difusão da espessura h entre células vizinhas (m²/s). Na malha B (h nas células, velocidade nos vértices)
+        /// um xadrez em h não gera gradiente nos vértices e nunca se desfaz sozinho; este termo apaga esse ruído
+        /// de uma célula para outra em ~1 semana e mexe pouco nas feições maiores.
+        /// </summary>
+        public float HDiff = 1500f;
+        readonly float[] _hDiffW;
 
         public readonly CubeGrid Grid;
         public readonly int Cells, Verts;
@@ -59,6 +66,7 @@ namespace Planeta
         {
             Grid = grid; Cells = grid.CellCount; Verts = grid.VertexCount;
             Hd = new float[Cells]; _hN = new float[Cells]; Ocean = new bool[Cells];
+            _hDiffW = new float[4 * Cells];
             S = new float[Cells]; _sN = new float[Cells]; Sigma = new float[Cells]; Sink = new float[Cells];
             VelX = new float[Verts]; VelY = new float[Verts]; VelZ = new float[Verts]; Wet = new bool[Verts];
             _vxN = new float[Verts]; _vyN = new float[Verts]; _vzN = new float[Verts];
@@ -89,6 +97,8 @@ namespace Planeta
                     _lapW[s] = Grid.VNb[s] < 0 ? 0f : (float)(4.0 / n / (Grid.VNbDist[s] * R * Grid.VNbDist[s] * R));
                 }
             }
+            for (int s = 0; s < 4 * Cells; s++)
+                _hDiffW[s] = (float)(Grid.EdgeLen[s] / (Grid.EdgeDist[s] * Grid.Area[s / 4] * R * R));
             for (int c = 0; c < Cells; c++) Ocean[c] = terrain.IsOcean(c);
             ComputeWet();
             ResetSalt();
@@ -202,7 +212,8 @@ namespace Planeta
         {
             uint h = 2166136261u;
             void Add(byte x) { h ^= x; h *= 16777619u; }
-            Add((byte)Grid.N); Add(4);   // 4 = versão do formato do oceano (com sal)
+            Add((byte)Grid.N); Add(5);   // 5 = versão do oceano (com sal e difusão de h)
+            foreach (var b in BitConverter.GetBytes(HDiff)) Add(b);
             for (int i = 0; i < Wet.Length; i++) Add(Wet[i] ? (byte)1 : (byte)0);
             Add(OmegaRadS >= 0 ? (byte)1 : (byte)0);
             Add(UsingObservedWind ? (byte)1 : (byte)0);
@@ -337,7 +348,17 @@ namespace Planeta
                     div += vn * (float)g.EdgeLen[s];
                 }
                 div /= (float)g.Area[c] * R;
-                _hN[c] = Hd[c] - dt * H0 * div - dt * Hd[c] / TauH - dt * Sink[c];
+                // difusão de h só entre células ligadas por água (aresta com algum vértice molhado)
+                float lap = 0f;
+                if (HDiff > 0f)
+                    for (int e = 0; e < 4; e++)
+                    {
+                        int s = 4 * c + e, n = g.Nb[s];
+                        if (!Ocean[n]) continue;
+                        if (!Wet[g.CellVert[s]] && !Wet[g.CellVert[4 * c + (e + 1) % 4]]) continue;
+                        lap += _hDiffW[s] * (Hd[n] - Hd[c]);
+                    }
+                _hN[c] = Hd[c] - dt * H0 * div + dt * HDiff * lap - dt * Hd[c] / TauH - dt * Sink[c];
             });
             Array.Copy(_hN, Hd, Cells);
             StepStraits(dt);
