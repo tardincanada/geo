@@ -22,12 +22,12 @@ namespace Planeta
         public float SinkMax = 2.4e-5f;          // velocidade máxima de afundamento (m/s)
         public float SinkSigmaScale = 0.15f;     // quanto acima da água funda para afundar no máximo
         public float SaltRestoreYears = 3f;      // 0 = sem puxar para a salinidade medida
-        public float StraitSpeed = 0.1f;         // m/s por metro de desnível da termoclina, por metro de largura
+        public float StraitSpeed = 1.0f;         // m/s por metro de desnível da termoclina, por metro de largura
         public float StraitWidthM = 20000f;      // largura efetiva de um estreito
 
         const float S0 = 35f;
         /// <summary>Espessura mínima da camada que recebe chuva, rios e evaporação (m).</summary>
-        public float MinThickForSalt = 100f;
+        public float MinThickForSalt = 200f;
         const float MaxThickForSalt = 1000f;
 
         // ---------- Estado ----------
