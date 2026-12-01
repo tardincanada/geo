@@ -39,6 +39,10 @@ namespace Planeta
             if (float.TryParse(Environment.GetEnvironmentVariable("PLANETA_SALT_MIN_THICK"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float smt)) ocean.MinThickForSalt = smt;
             if (float.TryParse(Environment.GetEnvironmentVariable("PLANETA_WIND"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float wu)) climate.WindSpeed = wu;
             if (float.TryParse(Environment.GetEnvironmentVariable("PLANETA_OHT"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float oht)) climate.OceanHeatFactor = oht;
+            if (float.TryParse(Environment.GetEnvironmentVariable("PLANETA_EKMAN"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float ekf)) climate.UpwellFactor = ekf;
+            if (float.TryParse(Environment.GetEnvironmentVariable("PLANETA_EKMAN_T"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float ekt)) climate.UpwellT = ekt;
+            if (float.TryParse(Environment.GetEnvironmentVariable("PLANETA_EKMAN_SCALE"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float ekb)) climate.UpwellScaleM = ekb;
+            Log($"subida de Ekman no calor x{climate.UpwellFactor}, água de baixo {climate.UpwellT} C, escala da termoclina {climate.UpwellScaleM} m");
             var map = new int[climate.Count];
             for (int c = 0; c < climate.Count; c++) map[c] = grids.ClimateGrid.CenterVertexIn(grids.OceanGrid, c);
             Log($"vento dominante {climate.WindSpeed} m/s, calor das correntes x{climate.OceanHeatFactor}, TauH {ocean.TauHYears} anos, subida uniforme {ocean.UniformUpwelling}, HDiff {ocean.HDiff} m²/s, SinkMax {ocean.SinkMax}, DeepSigma {ocean.DeepSigma}, StraitSpeed {ocean.StraitSpeed}, dados de sal: {ocean.HasSaltData}");
@@ -168,6 +172,7 @@ namespace Planeta
                 Log($"  AMOC 26,5N {ocean.Amoc26Sv:0.0} Sv; afundamento N {ocean.SinkNorthSv:0.0} Sv, S {ocean.SinkSouthSv:0.0} Sv; onde mais afunda: {TopSinks(ocean)}");
                 Log($"  sal (modelo/WOA): Atl N 60N30W {SaltAt(ocean, 60, -30)}, Atl subtrop 26N50W {SaltAt(ocean, 26.5f, -50)}, Pac N 50N160W {SaltAt(ocean, 50, -160)}, Mediterrâneo 35N18E {SaltAt(ocean, 35, 18)}, Austral 60S0E {SaltAt(ocean, -60, 0)}, Ártico 84N45E {SaltAt(ocean, 84, 45)}, Groenlândia 75N5W {SaltAt(ocean, 75, -5)}");
                 Log($"  gelo perene (0..1) e T média anual: Ártico 84N45E {IceAt(ocean, climate, 84, 45)}, 82N16E {IceAt(ocean, climate, 82, 16)}, Groenlândia 75N5W {IceAt(ocean, climate, 75, -5)}, Noruega 69N14E {IceAt(ocean, climate, 69, 14)}, Labrador 58N52W {IceAt(ocean, climate, 58, -52)}");
+                Log($"  subida de Ekman (m/dia) e T anual: Pacífico equatorial 0N110W {EkAt(ocean, climate, 0, -110)}, Peru 15S77W {EkAt(ocean, climate, -15, -77)}, Benguela 25S14E {EkAt(ocean, climate, -25, 14)}, Califórnia 35N122W {EkAt(ocean, climate, 35, -122)}, Austral 62S0E {EkAt(ocean, climate, -62, 0)}, Ross 70S180W {EkAt(ocean, climate, -70, -180)}, giro subtropical 30S120W {EkAt(ocean, climate, -30, -120)}");
                 Log($"  Bering: {ocean.StraitFlowSv(64.5f, 67.5f, -172f, -164f):0.00} Sv nos estreitos (Terra ~0,8); h no Ártico 84N45E {HAt(ocean, 84, 45):0} m, Groenlândia 75N5W {HAt(ocean, 75, -5):0} m");
                 Log($"  ruído de célula em h (média |h - média dos vizinhos|, m): Atlântico {Rough(ocean, -40, 60, -70, 10):0.00}, Pacífico {Rough(ocean, -40, 60, 150, 280):0.00}, Índico {Rough(ocean, -40, 25, 40, 110):0.00}");
                 bool finite = !float.IsNaN(hMin) && !float.IsInfinity(hMax);
@@ -205,6 +210,12 @@ namespace Planeta
         {
             int c = o.Grid.LocateLatLon(lat, lon, out _, out _);
             return o.Ocean[c] ? $"{o.S[c]:0.00}/{o.ObservedSalt(c):0.00} sigma {o.Sigma[c]:0.00}" : "terra";
+        }
+
+        static string EkAt(OceanModel o, ClimateModel m, float lat, float lon)
+        {
+            int c = o.Grid.LocateLatLon(lat, lon, out _, out _);
+            return o.Ocean[c] ? $"{o.EkmanW[c] * 86400f:0.00} D={o.ThermoclineDepth(c):0} ({m.At(m.AnnualMean, lat, lon):0.0} C)" : "terra";
         }
 
         static float HAt(OceanModel o, float lat, float lon) => o.Hd[o.Grid.LocateLatLon(lat, lon, out _, out _)];
