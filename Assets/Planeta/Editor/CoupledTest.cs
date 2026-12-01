@@ -39,6 +39,7 @@ namespace Planeta
             ocean.SetHighResElevation(grids.HiResSurface, grids.HiW, grids.HiH);
             ocean.SetSaltData(NoaaField.Load("noaa_evap"), NoaaField.Load("noaa_precip"), NoaaField.Load("noaa_woa_salt"));
             SimulationRunner.CoupleOceanToClimate(ocean, climate, grids);
+            climate.OceanDiffusion = Env("PLANETA_OCEAN_DIFF", climate.OceanDiffusion);
             var map = SimulationRunner.ClimateToOceanVertex(grids);
 
             // 1) ponto de partida igual ao do jogo sem atmosfera
@@ -67,6 +68,7 @@ namespace Planeta
             atm.TakeCouplingAverages();   // descarta as médias do aquecimento
             atm.ReadBack();
             double mass0 = atm.TotalMass();
+            Log($"difusão de calor no oceano {climate.OceanDiffusion} W/m²/K (esfera unitária), calor das correntes x{climate.OceanHeatFactor}");
             Log($"atmosfera aquecida {spinDays} dias sobre o mar do clima em {sw.Elapsed.TotalSeconds:0.0} s; dia {atm.Day:0.0} (clima {climate.Day:0.0})");
 
             // 3) acoplado, hora a hora
@@ -85,7 +87,9 @@ namespace Planeta
             {
                 var janSum = new double[cities.Length]; var julSum = new double[cities.Length]; int janN = 0, julN = 0;
                 var tauE = new double[nb]; var tauA = new double[nb];
-                double heat = 0, prec = 0, evap = 0, area = 0, oceanArea = 0, n = 0;
+                double heat = 0, heatIce = 0, prec = 0, evap = 0, area = 0, oceanArea = 0, iceArea = 0, n = 0;
+                double toaIn = 0, toaRefl = 0, toaOlr = 0, landTs = 0, landA = 0;
+                var bandTs = new double[nb]; var bandIce = new double[nb]; var bandA = new double[nb]; var bandOA = new double[nb]; var bandHeat = new double[nb];
                 for (int h = 0; h < hoursPerYear; h++)
                 {
                     swA.Start();
@@ -119,11 +123,23 @@ namespace Planeta
                         }
                         // médias diárias de fluxos e tensão do vento no mar
                         var g = grids.ClimateGrid;
+                        atm.ReadBack();
+                        climate.UpdateDiagnostics();
                         for (int c = 0; c < atm.NC; c++)
                         {
                             float a = (float)g.Area[c];
                             prec += d.Precip[c] * a; evap += d.Evap[c] * a; area += a;
-                            if (atm.SurfaceKind[c] < 0.5f) { heat += d.Heat[c] * a; oceanArea += a; }
+                            toaIn += atm.InsolationTop[c] * a; toaRefl += atm.SfcDiag2[c].w * a; toaOlr += atm.SfcDiag[c].y * a;
+                            int b = Band(g.Lat[c]);
+                            bandTs[b] += climate.SurfaceT[c] * a; bandA[b] += a;
+                            if (atm.SurfaceKind[c] < 0.5f)
+                            {
+                                bool ice = climate.T[c] <= -1.8f;
+                                if (ice) { heatIce += d.Heat[c] * a; iceArea += a; bandIce[b] += a; }
+                                else { heat += d.Heat[c] * a; oceanArea += a; bandHeat[b] += d.Heat[c] * a; }
+                                bandOA[b] += a;
+                            }
+                            else { landTs += climate.SurfaceT[c] * a; landA += a; }
                         }
                         for (int v = 0; v < atm.NV; v++)
                         {
@@ -144,7 +160,13 @@ namespace Planeta
                 var ts = new System.Text.StringBuilder("  tensão do vento leste média por faixa (N/m², 85S..85N):");
                 for (int b = 0; b < nb; b++) ts.Append($" {(b * 10 - 85):0}:{tauE[b] / Math.Max(1, tauA[b]):0.000}");
                 Log(ts.ToString());
-                Log($"  ano {yr + 1}: T global {climate.GlobalMean(climate.SurfaceT):0.0} C (Terra ~14,5), calor para o mar {heat / Math.Max(oceanArea, 1e-9):0.0} W/m², " +
+                var zb = new System.Text.StringBuilder("  por faixa (85S..85N) T sup média anual °C / fração de gelo no mar / calor para o mar aberto W/m²:");
+                for (int b = 0; b < nb; b++)
+                    zb.Append($" {(b * 10 - 85):0}:{bandTs[b] / Math.Max(bandA[b], 1e-12):0.0}/{bandIce[b] / Math.Max(bandOA[b], 1e-12):0.00}/{bandHeat[b] / Math.Max(bandOA[b] - bandIce[b], 1e-12):0}");
+                Log(zb.ToString());
+                Log($"  balanço: topo {(toaIn - toaRefl - toaOlr) / area:+0.0;-0.0} W/m² (sol {toaIn / area:0}, albedo {toaRefl / Math.Max(toaIn, 1e-9):0.000}, OLR {toaOlr / area:0}); " +
+                    $"mar aberto {heat / Math.Max(oceanArea, 1e-12):+0.0;-0.0} W/m² em {oceanArea / Math.Max(oceanArea + iceArea, 1e-12):0.00} do mar, sob gelo {heatIce / Math.Max(iceArea, 1e-12):+0.0;-0.0}; terra T média {landTs / Math.Max(landA, 1e-12):0.0} °C");
+                Log($"  ano {yr + 1}: T global {climate.GlobalMean(climate.SurfaceT):0.0} C (Terra ~14,5), " +
                     $"chuva {prec / Math.Max(area, 1e-9) * 86400:0.00} evap {evap / Math.Max(area, 1e-9) * 86400:0.00} mm/dia, rios {ocean.RiverTotalSv:0.00} Sv (Ártico {ocean.RiverArcticSv:0.000}), " +
                     $"gelo N {climate.FrozenFraction(true):0.00} S {climate.FrozenFraction(false):0.00}, massa do ar {(atm.TotalMass() / mass0 - 1) * 100:+0.000;-0.000}%");
                 Log($"  AMOC 26,5N {ocean.Amoc26Sv:0.0} Sv; afundamento N {ocean.SinkNorthSv:0.0} S {ocean.SinkSouthSv:0.0} Sv; " +

@@ -50,6 +50,12 @@ namespace Planeta
         /// </summary>
         public bool AtmosphereFluxes;
         public float[] AtmHeat, AtmSurfaceTK;
+        /// <summary>
+        /// Com a atmosfera: calor que o oceano leva para os polos além das correntes de superfície
+        /// (giros, redemoinhos e a circulação funda que o modelo de 1 camada não tem), como difusão
+        /// só entre células de mar, em W/m²/K na esfera unitária (0,25 ~ 3e4 m²/s numa camada de 60 m).
+        /// </summary>
+        public float OceanDiffusion = 0.25f;
 
         // ---------- Constantes calibradas ----------
         const float A0 = 201f;          // W/m² (T em °C) para CO2 = 420 ppm
@@ -161,7 +167,7 @@ namespace Planeta
             uint h = 2166136261u;
             void Add(float x) { foreach (var b in BitConverter.GetBytes(x)) { h ^= b; h *= 16777619u; } }
             Add(PhysicsVersion); Add(Grid.N); Add(ObliquityDeg); Add(Eccentricity); Add(PerihelionLonDeg);
-            Add(SolarConstant); Add(Co2Ppm); Add((float)RadiusM); Add(WindSpeed); Add(RotationSign); Add(OceanHeatFactor); Add(AtmosphereFluxes ? 1f : 0f);
+            Add(SolarConstant); Add(Co2Ppm); Add((float)RadiusM); Add(WindSpeed); Add(RotationSign); Add(OceanHeatFactor); Add(AtmosphereFluxes ? 1f : 0f); if (AtmosphereFluxes) Add(OceanDiffusion);
             for (int i = 0; i < Count; i++) { Add(_lapse[i]); h ^= (byte)((_ocean[i] ? 1 : 0) | (_sheet[i] ? 2 : 0)); h *= 16777619u; }
             return h;
         }
@@ -325,19 +331,18 @@ namespace Planeta
                 }
                 else
                 {
-                    float adv = 0f;
-                    if (t > -1.8f)
+                    float adv = 0f, diff = 0f;
+                    float vx = OceanVX[i], vy = OceanVY[i], vz = OceanVZ[i];
+                    for (int e = 0; e < 4; e++)
                     {
-                        float vx = OceanVX[i], vy = OceanVY[i], vz = OceanVZ[i];
-                        for (int e = 0; e < 4; e++)
-                        {
-                            int s = 4 * i + e, j = nb[s];
-                            if (!_ocean[j]) continue;
-                            float un = vx * Grid.ENx[s] + vy * Grid.ENy[s] + vz * Grid.ENz[s];
-                            if (un < 0f) adv += -un * _advW[s] * (T[j] - t);
-                        }
+                        int s = 4 * i + e, j = nb[s];
+                        if (!_ocean[j]) continue;
+                        diff += _diffW[s] * (OceanDiffusion / D) * (T[j] - t);   // conserva: mesmo peso dos dois lados da aresta
+                        if (t <= -1.8f) continue;
+                        float un = vx * Grid.ENx[s] + vy * Grid.ENy[s] + vz * Grid.ENz[s];
+                        if (un < 0f) adv += -un * _advW[s] * (T[j] - t);
                     }
-                    float tn = t + AtmHeat[i] * dt / COcean + dt * adv * OceanHeatFactor;
+                    float tn = t + (AtmHeat[i] + diff) * dt / COcean + dt * adv * OceanHeatFactor;
                     _next[i] = tn < -1.8f ? -1.8f : tn;   // abaixo disso a água vira gelo (a atmosfera cuida da superfície do gelo)
                 }
                 float ts = _next[i] - _lapse[i];
