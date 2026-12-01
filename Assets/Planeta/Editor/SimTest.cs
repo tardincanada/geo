@@ -95,7 +95,8 @@ namespace Planeta
                 }
                 ocean.UpdateDiagnostics();
                 Log($"  AMOC 26,5N {ocean.Amoc26Sv:0.0} Sv; afundamento N {ocean.SinkNorthSv:0.0} Sv, S {ocean.SinkSouthSv:0.0} Sv; onde mais afunda: {TopSinks(ocean)}");
-                Log($"  sal (modelo/WOA): Atl N 60N30W {SaltAt(ocean, 60, -30)}, Atl subtrop 26N50W {SaltAt(ocean, 26.5f, -50)}, Pac N 50N160W {SaltAt(ocean, 50, -160)}, Mediterrâneo 35N18E {SaltAt(ocean, 35, 18)}, Austral 60S0E {SaltAt(ocean, -60, 0)}");
+                Log($"  sal (modelo/WOA): Atl N 60N30W {SaltAt(ocean, 60, -30)}, Atl subtrop 26N50W {SaltAt(ocean, 26.5f, -50)}, Pac N 50N160W {SaltAt(ocean, 50, -160)}, Mediterrâneo 35N18E {SaltAt(ocean, 35, 18)}, Austral 60S0E {SaltAt(ocean, -60, 0)}, Ártico 84N45E {SaltAt(ocean, 84, 45)}, Groenlândia 75N5W {SaltAt(ocean, 75, -5)}");
+                Log($"  gelo perene (0..1) e T média anual: Ártico 84N45E {IceAt(ocean, climate, 84, 45)}, 82N16E {IceAt(ocean, climate, 82, 16)}, Groenlândia 75N5W {IceAt(ocean, climate, 75, -5)}, Noruega 69N14E {IceAt(ocean, climate, 69, 14)}, Labrador 58N52W {IceAt(ocean, climate, 58, -52)}");
                 Log($"  ruído de célula em h (média |h - média dos vizinhos|, m): Atlântico {Rough(ocean, -40, 60, -70, 10):0.00}, Pacífico {Rough(ocean, -40, 60, 150, 280):0.00}, Índico {Rough(ocean, -40, 25, 40, 110):0.00}");
                 bool finite = !float.IsNaN(hMin) && !float.IsInfinity(hMax);
                 Log($"ano {yr + 1}: h {hMin:0.0}..{hMax:0.0} m, vel max {uMax:0.000} m/s, Golfo {gulf:0.000} m/s, " +
@@ -131,7 +132,13 @@ namespace Planeta
         static string SaltAt(OceanModel o, float lat, float lon)
         {
             int c = o.Grid.LocateLatLon(lat, lon, out _, out _);
-            return o.Ocean[c] ? $"{o.S[c]:0.00}/sigma {o.Sigma[c]:0.00}" : "terra";
+            return o.Ocean[c] ? $"{o.S[c]:0.00}/{o.ObservedSalt(c):0.00} sigma {o.Sigma[c]:0.00}" : "terra";
+        }
+
+        static string IceAt(OceanModel o, ClimateModel m, float lat, float lon)
+        {
+            int c = o.Grid.LocateLatLon(lat, lon, out _, out _);
+            return $"{o.PerennialIce(c):0.00} ({m.At(m.AnnualMean, lat, lon):0.0} C)";
         }
 
         static string TopSinks(OceanModel o)

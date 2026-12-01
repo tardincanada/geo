@@ -18,8 +18,8 @@ namespace Planeta
     public partial class OceanModel
     {
         // ---------- Parâmetros ----------
-        public float DeepSigma = 27.5f;          // densidade - 1000 da água funda (kg/m³): só afunda o que for mais denso
-        public float SinkMax = 1.2e-5f;          // velocidade máxima de afundamento (m/s)
+        public float DeepSigma = 27.35f;          // densidade - 1000 da água funda (kg/m³): só afunda o que for mais denso
+        public float SinkMax = 2.4e-5f;          // velocidade máxima de afundamento (m/s)
         public float SinkSigmaScale = 0.15f;     // quanto acima da água funda para afundar no máximo
         public float SaltRestoreYears = 3f;      // 0 = sem puxar para a salinidade medida
         public float StraitSpeed = 0.1f;         // m/s por metro de desnível da termoclina, por metro de largura
@@ -102,7 +102,7 @@ namespace Planeta
         /// <summary>Fração da chuva sobre a terra que chega ao mar pelos rios (0,6 com a chuva da NOAA dá ~1,2 Sv, como na Terra).</summary>
         public float RunoffFraction = 0.6f;
         /// <summary>Média anual (°C) abaixo da qual o gelo marinho começa a durar o ano todo, e a faixa até cobrir tudo.</summary>
-        public float PerennialIceStartC = -6f, PerennialIceRangeC = 6f;
+        public float PerennialIceStartC = -2f, PerennialIceRangeC = 4f;
         /// <summary>Último cálculo: vazão total dos rios (Sv) e quanto vai para o mar ao norte de 65° N.</summary>
         public float RiverTotalSv, RiverArcticSv;
 
@@ -271,6 +271,16 @@ namespace Planeta
             SinkNorthSv = (float)(north / 1e6); SinkSouthSv = (float)(south / 1e6);
             Upwell = UniformUpwelling && area > 0 ? (float)((north + south) / area) : 0f;
         }
+
+        /// <summary>Fator de gelo perene (0 = mar aberto no ano, 1 = coberto o ano todo) numa célula, para testes.</summary>
+        public float PerennialIce(int c)
+        {
+            if (ClimateAnnualT == null || ClimateCell == null || ClimateAnnualReady == null || !ClimateAnnualReady()) return 0f;
+            return Clamp01((PerennialIceStartC - ClimateAnnualT[ClimateCell[c]]) / PerennialIceRangeC);
+        }
+
+        /// <summary>Salinidade observada (WOA) usada para a volta lenta, NaN se não houver.</summary>
+        public float ObservedSalt(int c) => _sObs != null ? _sObs[c] : float.NaN;
 
         static float Clamp01(float x) => x < 0f ? 0f : (x > 1f ? 1f : x);
 
