@@ -178,8 +178,8 @@ namespace Planeta
             if (font == null) try { font = Resources.GetBuiltinResource<Font>("Arial.ttf"); } catch { }
 
             _hudT = new GameObject("Painel").transform;
-            _hudTitle = MakeText(font, _hudT, new Vector3(0f, 0.05f, 0f), 0.0032f, new Color(1f, 0.95f, 0.8f));
-            _hudBody = MakeText(font, _hudT, Vector3.zero, 0.0022f, new Color(0.85f, 0.9f, 1f));
+            _hudTitle = MakeText(font, _hudT, new Vector3(0f, 0.075f, 0f), 0.0048f, new Color(1f, 0.95f, 0.8f));
+            _hudBody = MakeText(font, _hudT, Vector3.zero, 0.0033f, new Color(0.85f, 0.9f, 1f));
         }
 
         static TextMesh MakeText(Font font, Transform parent, Vector3 localPos, float size, Color color)
@@ -287,8 +287,46 @@ namespace Planeta
             float dist = Mathf.Max(0.3f, (camPos - _hudT.position).magnitude);
             _hudT.localScale = Vector3.one * Mathf.Clamp(dist / 0.9f, 0.6f, 3f);
 
-            _hudTitle.text = Title();
-            _hudBody.text = Body();
+            // no desktop o painel 3D some e o texto vai para a tela (OnGUI), em tamanho legível
+            _hudT.gameObject.SetActive(_vr);
+            if (_vr)
+            {
+                _hudTitle.text = Title();
+                _hudBody.text = Body();
+            }
+        }
+
+        GUIStyle _guiTitle, _guiBody, _guiBox;
+        Texture2D _guiBg;
+
+        /// <summary>Painel de texto na tela do desktop; a fonte acompanha a altura da janela.</summary>
+        void OnGUI()
+        {
+            if (_vr || _runner == null) return;
+            if (_guiBg == null)
+            {
+                _guiBg = new Texture2D(1, 1);
+                _guiBg.SetPixel(0, 0, new Color(0.02f, 0.04f, 0.08f, 0.72f));
+                _guiBg.Apply();
+            }
+            int fs = Mathf.Clamp(Screen.height / 42, 14, 40);
+            if (_guiBody == null || _guiBody.fontSize != fs)
+            {
+                _guiBox = new GUIStyle { normal = { background = _guiBg } };
+                _guiTitle = new GUIStyle(GUI.skin.label) { fontSize = Mathf.RoundToInt(fs * 1.35f), fontStyle = FontStyle.Bold, wordWrap = true };
+                _guiTitle.normal.textColor = new Color(1f, 0.95f, 0.8f);
+                _guiBody = new GUIStyle(GUI.skin.label) { fontSize = fs, wordWrap = true };
+                _guiBody.normal.textColor = new Color(0.88f, 0.92f, 1f);
+            }
+            string title = Title(), body = Body().Replace("   ·   ", "\n");
+            float pad = fs * 0.6f;
+            float w = Mathf.Min(Screen.width - 2 * pad, fs * 34f);
+            float hT = _guiTitle.CalcHeight(new GUIContent(title), w - 2 * pad);
+            float hB = _guiBody.CalcHeight(new GUIContent(body), w - 2 * pad);
+            var box = new Rect(pad, pad, w, hT + hB + 3 * pad);
+            GUI.Box(box, GUIContent.none, _guiBox);
+            GUI.Label(new Rect(box.x + pad, box.y + pad, w - 2 * pad, hT), title, _guiTitle);
+            GUI.Label(new Rect(box.x + pad, box.y + 2 * pad + hT, w - 2 * pad, hB), body, _guiBody);
         }
 
         string Title()
