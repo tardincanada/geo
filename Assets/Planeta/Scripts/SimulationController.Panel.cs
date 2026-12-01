@@ -92,7 +92,8 @@ namespace Planeta
             {
                 // preso à câmera, encostado no lado direito da tela
                 const float d = 0.5f;
-                float halfH = d * Mathf.Tan(_cam.fieldOfView * 0.5f * Mathf.Deg2Rad);
+                // na vista paralela a área visível não cresce com a distância
+                float halfH = _parallelView ? ViewHalfHeight : d * Mathf.Tan(_cam.fieldOfView * 0.5f * Mathf.Deg2Rad);
                 float halfW = halfH * _cam.aspect;
                 float unit = Mathf.Min(2f * halfH * 0.96f / H, 2f * halfW * 0.55f / W);
                 float margin = halfH * 0.03f;
@@ -252,7 +253,7 @@ namespace Planeta
 
             string hint = _vr
                 ? "Gatilho direito: aponta e clica (no painel ou no globo)\nGrip: gira o globo · os dois grips: tamanho · Y: centraliza"
-                : "Clique no globo para ver um ponto · arraste para girar · roda: zoom\nH: esconde o painel · espaço: pausa · L: camada · +/-: velocidade";
+                : "Clique no globo para ver um ponto · arraste para girar · roda: zoom\nH: esconde o painel · O: vista telescópica · espaço: pausa · L: camada · +/-: velocidade";
             ui.Box(new Rect(0, H - 12, W, 12), UiPanel.BgLight, -0.05f);
             ui.Text(new Rect(4, H - 11, W - 8, 10), hint, 2.7f, UiPanel.TextDim, TextAnchor.UpperLeft);
             ui.End();
@@ -364,9 +365,15 @@ namespace Planeta
                     $"Hemisfério norte: {seasonN[q]}\nHemisfério sul: {seasonN[(q + 2) % 4]}", 3.4f, UiPanel.TextCol, TextAnchor.UpperLeft);
             }
             y += 14f;
-            if (ui.Button(new Rect(a.x, y, a.width, 9f), _vr ? "Trazer o globo para a frente" : "Câmera de volta ao início", false, 3.4f))
+            if (_vr)
             {
-                if (_vr) Recenter(); else { _camYaw = 0f; _camPitch = 10f; _camDist = 1.3f; }
+                if (ui.Button(new Rect(a.x, y, a.width, 9f), "Trazer o globo para a frente", false, 3.4f)) Recenter();
+            }
+            else
+            {
+                float hw = (a.width - 1f) * 0.5f;
+                if (ui.Button(new Rect(a.x, y, hw, 9f), "Câmera de volta ao início", false, 3.0f)) { _camYaw = 0f; _camPitch = 10f; _camDist = 1.3f; }
+                if (ui.Button(new Rect(a.x + hw + 1f, y, hw, 9f), "Vista telescópica (O)", _parallelView, 3.0f)) _parallelView = !_parallelView;
             }
             y += 11f;
             if (ui.Button(new Rect(a.x, y, a.width, 9f), "Recomeçar a Terra do zero", false, 3.4f)) { ResetEarth(); _history.Clear(); }

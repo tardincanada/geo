@@ -81,7 +81,7 @@ namespace Planeta
 
         // ---------- Desktop ----------
 
-        public enum K { Pause, Layer, Faster, Slower, NextParam, PrevParam, Left, Right, Reset, Light, Recenter, Panel }
+        public enum K { Pause, Layer, Faster, Slower, NextParam, PrevParam, Left, Right, Reset, Light, Recenter, Panel, Parallel }
 
         public static bool KeyDown(K k)
         {
@@ -100,6 +100,7 @@ namespace Planeta
                 case K.Light: return kb.fKey.wasPressedThisFrame;
                 case K.Recenter: return kb.cKey.wasPressedThisFrame;
                 case K.Panel: return kb.hKey.wasPressedThisFrame;
+                case K.Parallel: return kb.oKey.wasPressedThisFrame;
             }
             return false;
 #elif ENABLE_LEGACY_INPUT_MANAGER
@@ -115,6 +116,7 @@ namespace Planeta
                 case K.Light: return Input.GetKeyDown(KeyCode.F);
                 case K.Recenter: return Input.GetKeyDown(KeyCode.C);
                 case K.Panel: return Input.GetKeyDown(KeyCode.H);
+                case K.Parallel: return Input.GetKeyDown(KeyCode.O);
             }
             return false;
 #else

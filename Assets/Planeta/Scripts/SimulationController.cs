@@ -209,7 +209,7 @@ namespace Planeta
 
             bool wasVr = _vr;
             _vr = AppInput.XRActive;
-            if (_vr && !wasVr) _cam.ResetProjectionMatrix();
+            if (_vr && !wasVr) { _cam.orthographic = false; _cam.ResetProjectionMatrix(); }
             if (_vr) _input.UpdateXR();
             if (_vr) HandleVR(); else HandleDesktop();
 
@@ -396,6 +396,16 @@ namespace Planeta
 
         float _camDist = 1.3f;
         float _camYaw, _camPitch = 10f;
+        /// <summary>
+        /// Vista paralela (ortográfica), como um telescópio olhando de muito longe: os raios de visão
+        /// são paralelos, então metade exata do globo aparece, com os dois polos na borda quando
+        /// o equador está de frente. Só no monitor: em VR cada olho precisa de perspectiva.
+        /// </summary>
+        bool _parallelView;
+        const float ParallelCamDist = 40f;
+
+        /// <summary>Meia altura da área visível na distância do globo (igual nos dois modos, para o tamanho não pular).</summary>
+        float ViewHalfHeight => _camDist * Mathf.Tan(_cam.fieldOfView * 0.5f * Mathf.Deg2Rad);
 
         void HandleDesktop()
         {
@@ -409,6 +419,7 @@ namespace Planeta
             if (AppInput.KeyDown(AppInput.K.PrevParam)) NextParam(-1);
             if (AppInput.KeyDown(AppInput.K.Reset)) ResetEarth();
             if (AppInput.KeyDown(AppInput.K.Light)) CycleLight();
+            if (AppInput.KeyDown(AppInput.K.Parallel)) _parallelView = !_parallelView;
             AdjustParam(AppInput.AdjustAxis(), Time.deltaTime);
 
             var drag = rotating ? AppInput.MouseDrag() : Vector2.zero;
@@ -417,10 +428,18 @@ namespace Planeta
             _camDist = Mathf.Clamp(_camDist * Mathf.Pow(0.9f, AppInput.MouseScroll()), 0.5f, 5f);
 
             var rot = Quaternion.Euler(_camPitch, _camYaw, 0f);
-            _cam.transform.position = _globeT.position + rot * (Vector3.back * _camDist);
+            _cam.transform.position = _globeT.position + rot * (Vector3.back * (_parallelView ? ParallelCamDist : _camDist));
             // desloca a imagem (não a câmera) para o globo ficar no meio da parte da tela livre do painel;
             // mover a câmera de lado deixaria o globo achatado pela perspectiva
-            var proj = Matrix4x4.Perspective(_cam.fieldOfView, _cam.aspect, _cam.nearClipPlane, _cam.farClipPlane);
+            Matrix4x4 proj;
+            _cam.orthographic = _parallelView;
+            if (_parallelView)
+            {
+                float hh = ViewHalfHeight;
+                _cam.orthographicSize = hh;
+                proj = Matrix4x4.Ortho(-hh * _cam.aspect, hh * _cam.aspect, -hh, hh, _cam.nearClipPlane, _cam.farClipPlane);
+            }
+            else proj = Matrix4x4.Perspective(_cam.fieldOfView, _cam.aspect, _cam.nearClipPlane, _cam.farClipPlane);
             proj.SetRow(0, proj.GetRow(0) - _panelScreenFraction * proj.GetRow(3));
             _cam.projectionMatrix = proj;
             _cam.transform.rotation = rot;

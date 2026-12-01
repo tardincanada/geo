@@ -65,13 +65,21 @@ namespace Planeta
             cam.aspect = 1600f / 900f;
             var tabField = t.GetField("_tab", bf);
             var tabType = tabField.FieldType;
-            string[] names = { "camadas", "tempo", "parametros", "dados", "ponto" };
+            string[] names = { "camadas", "tempo", "parametros", "dados", "ponto", "telescopica" };
             int tab = _stage / 2;
             if (tab >= names.Length) { Finish(0); return; }
             if (_stage % 2 == 0)
             {
                 // escolhe a aba e espera um quadro para o painel se redesenhar
-                tabField.SetValue(ctrl, Enum.ToObject(tabType, tab));
+                tabField.SetValue(ctrl, Enum.ToObject(tabType, tab == 5 ? 1 : tab));
+                if (tab == 5)
+                {
+                    // vista paralela, equador de frente: os dois polos na borda
+                    t.GetField("_parallelView", bf).SetValue(ctrl, true);
+                    t.GetField("_camPitch", bf).SetValue(ctrl, 0f);
+                    t.GetField("_hasPick", bf).SetValue(ctrl, false);
+                    t.GetField("_layer", bf).SetValue(ctrl, DataLayer.Temperature);
+                }
                 if (tab == 4)
                 {
                     t.GetField("_hasPick", bf).SetValue(ctrl, true);
