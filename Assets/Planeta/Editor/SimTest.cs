@@ -34,9 +34,11 @@ namespace Planeta
             if (float.TryParse(Environment.GetEnvironmentVariable("PLANETA_STRAIT_SPEED"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float ss)) ocean.StraitSpeed = ss;
             if (float.TryParse(Environment.GetEnvironmentVariable("PLANETA_H_DIFF"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float hd)) ocean.HDiff = hd;
             if (float.TryParse(Environment.GetEnvironmentVariable("PLANETA_SINK_MAX"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float sm)) ocean.SinkMax = sm;
+            if (float.TryParse(Environment.GetEnvironmentVariable("PLANETA_TAU_H"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float th)) ocean.TauHYears = th;
+            if (Environment.GetEnvironmentVariable("PLANETA_UPWELL") == "0") ocean.UniformUpwelling = false;
             var map = new int[climate.Count];
             for (int c = 0; c < climate.Count; c++) map[c] = grids.ClimateGrid.CenterVertexIn(grids.OceanGrid, c);
-            Log($"HDiff {ocean.HDiff} m²/s, SinkMax {ocean.SinkMax}, DeepSigma {ocean.DeepSigma}, StraitSpeed {ocean.StraitSpeed}, dados de sal: {ocean.HasSaltData}");
+            Log($"TauH {ocean.TauHYears} anos, subida uniforme {ocean.UniformUpwelling}, HDiff {ocean.HDiff} m²/s, SinkMax {ocean.SinkMax}, DeepSigma {ocean.DeepSigma}, StraitSpeed {ocean.StraitSpeed}, dados de sal: {ocean.HasSaltData}");
             Log($"estreitos achados: {ocean.StraitCount}");
             foreach (var st in ocean.StraitList())
                 Log($"  estreito {st.latA:0.0},{st.lonA:0.0} <-> {st.latB:0.0},{st.lonB:0.0}");
@@ -48,8 +50,8 @@ namespace Planeta
                 $"Panamá {Connected(ocean, 15.5, -75.5, 4.5, -85.5, -2, 25, -100, -65)}, " +
                 $"Suez {Connected(ocean, 33.5, 30.5, 25.5, 35.5, 20, 40, 20, 45)}, " +
                 $"Malásia {Connected(ocean, 5.5, 97.5, 5.5, 105.5, -2, 15, 92, 110)}, " +
-                $"Gibraltar {Connected(ocean, 36.5, -10.5, 36.5, 0.5, 30, 45, -15, 5)}, " +
-                $"Bering {Connected(ocean, 62.5, -172.5, 68.5, -168.5, 55, 75, -180, -155)}, " +
+                $"Gibraltar {Connected(ocean, 36.5, -10.5, 37.5, 4.0, 30, 45, -15, 8)}, " +
+                $"Bering {Connected(ocean, 60.0, -178.0, 70.0, -166.0, 55, 75, -180, -155)}, " +
                 $"Drake {Connected(ocean, -58, -75, -58, -50, -66, -50, -85, -40)}");
 
             if (Environment.GetEnvironmentVariable("PLANETA_TEST_COLD") != "1")
@@ -155,11 +157,12 @@ namespace Planeta
         }
 
         /// <summary>A água vai do ponto A ao ponto B sem sair da caixa? (arestas com algum vértice molhado, ou estreitos)</summary>
-        static bool Connected(OceanModel o, double latA, double lonA, double latB, double lonB, double lat0, double lat1, double lon0, double lon1)
+        static string Connected(OceanModel o, double latA, double lonA, double latB, double lonB, double lat0, double lat1, double lon0, double lon1)
         {
             var g = o.Grid;
             int a = g.LocateLatLon(latA, lonA, out _, out _), b = g.LocateLatLon(latB, lonB, out _, out _);
-            if (!o.Ocean[a] || !o.Ocean[b]) return false;
+            if (!o.Ocean[a]) return "ponto A em terra";
+            if (!o.Ocean[b]) return "ponto B em terra";
             var extra = new System.Collections.Generic.Dictionary<int, System.Collections.Generic.List<int>>();
             foreach (var (sa, sb) in o.StraitCells())
             {
@@ -173,7 +176,7 @@ namespace Planeta
             while (q.Count > 0)
             {
                 int c = q.Dequeue();
-                if (c == b) return true;
+                if (c == b) return "True";
                 for (int e = 0; e < 4; e++)
                 {
                     int n = g.Nb[4 * c + e];
@@ -187,7 +190,7 @@ namespace Planeta
                     foreach (int n in links)
                         if (!seen[n]) { seen[n] = true; q.Enqueue(n); }   // estreito mais fino que a malha
             }
-            return false;
+            return "False";
         }
 
         static void Log(string s) => UnityEngine.Debug.Log("[SimTest] " + s);

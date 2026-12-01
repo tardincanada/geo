@@ -32,7 +32,8 @@ namespace Planeta
         const float Rho = 1025f;
         const float Drag = 1f / (2f * 365f * 86400f);
         const float Visc = 4e4f;              // viscosidade lateral (m²/s)
-        const float TauH = 5f * 365f * 86400f; // mistura vertical: a termoclina relaxa para o repouso em ~5 anos
+        /// <summary>Mistura vertical: a termoclina relaxa para o repouso nesse tempo (anos).</summary>
+        public float TauHYears = 5f;
         /// <summary>
         /// Difusão da espessura h entre células vizinhas (m²/s). Na malha B (h nas células, velocidade nos vértices)
         /// um xadrez em h não gera gradiente nos vértices e nunca se desfaz sozinho; este termo apaga esse ruído
@@ -219,6 +220,8 @@ namespace Planeta
             foreach (var b in BitConverter.GetBytes(HDiff)) Add(b);
             foreach (var b in BitConverter.GetBytes(SinkDepthRange)) Add(b);
             foreach (var b in BitConverter.GetBytes(SinkMax)) Add(b);
+            foreach (var b in BitConverter.GetBytes(TauHYears)) Add(b);
+            foreach (var b in BitConverter.GetBytes(UniformUpwelling ? 1f : 0f)) Add(b);
             for (int i = 0; i < Wet.Length; i++) Add(Wet[i] ? (byte)1 : (byte)0);
             Add(OmegaRadS >= 0 ? (byte)1 : (byte)0);
             Add(UsingObservedWind ? (byte)1 : (byte)0);
@@ -341,6 +344,7 @@ namespace Planeta
             var g = Grid;
 
             // 1) continuidade, por célula
+            float invTauH = TauHYears > 0f ? 1f / (TauHYears * 365f * 86400f) : 0f;
             Parallel.For(0, Cells, c =>
             {
                 if (!Ocean[c]) { _hN[c] = 0f; return; }
@@ -363,7 +367,9 @@ namespace Planeta
                         if (!Wet[g.CellVert[s]] && !Wet[g.CellVert[4 * c + (e + 1) % 4]]) continue;
                         lap += _hDiffW[s] * (Hd[n] - Hd[c]);
                     }
-                _hN[c] = Hd[c] - dt * H0 * div + dt * HDiff * lap - dt * Hd[c] / TauH - dt * Sink[c];
+                // a água que afunda volta à camada de cima espalhada por todo o oceano (subida lenta);
+                // assim o retorno precisa vir de longe, e não só da mistura local
+                _hN[c] = Hd[c] - dt * H0 * div + dt * HDiff * lap - dt * Hd[c] * invTauH - dt * Sink[c] + dt * Upwell;
             });
             Array.Copy(_hN, Hd, Cells);
             StepStraits(dt);

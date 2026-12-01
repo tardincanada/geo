@@ -45,6 +45,9 @@ namespace Planeta
 
         // diagnósticos (Sv = 1e6 m³/s)
         public float SinkNorthSv, SinkSouthSv, Amoc26Sv;
+        /// <summary>Devolver a água afundada por subida uniforme em todo o oceano (m/s em Upwell).</summary>
+        public bool UniformUpwelling = true;
+        public float Upwell { get; private set; }
 
         // ---------- Dados ----------
 
@@ -154,7 +157,7 @@ namespace Planeta
         void UpdateDensityAndSinking()
         {
             float R = (float)RadiusM;
-            double north = 0, south = 0;
+            double north = 0, south = 0, area = 0;
             for (int c = 0; c < Cells; c++)
             {
                 if (!Ocean[c]) { Sigma[c] = 0f; Sink[c] = 0f; continue; }
@@ -169,8 +172,10 @@ namespace Planeta
                 Sink[c] = w;
                 double q = w * Grid.Area[c] * R * R;
                 if (Grid.Lat[c] >= 0) north += q; else south += q;
+                area += Grid.Area[c] * R * R;
             }
             SinkNorthSv = (float)(north / 1e6); SinkSouthSv = (float)(south / 1e6);
+            Upwell = UniformUpwelling && area > 0 ? (float)((north + south) / area) : 0f;
         }
 
         static float Clamp01(float x) => x < 0f ? 0f : (x > 1f ? 1f : x);
