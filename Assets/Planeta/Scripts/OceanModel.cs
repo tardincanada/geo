@@ -167,22 +167,56 @@ namespace Planeta
             }
         }
 
-        /// <summary>Carrega um estado já equilibrado (cabeçalho "OCN1", W, H, depois h, u, v em float32).</summary>
+        /// <summary>
+        /// Impressão digital da configuração que define o estado de equilíbrio: pontos molhados
+        /// (costas, barreiras), sentido da rotação e tipo de vento. Muda se o planeta for editado.
+        /// FNV-1a de 32 bits.
+        /// </summary>
+        public uint StateKey()
+        {
+            uint h = 2166136261u;
+            void Add(byte x) { h ^= x; h *= 16777619u; }
+            for (int i = 0; i < Wet.Length; i++) Add(Wet[i] ? (byte)1 : (byte)0);
+            Add(OmegaRadS >= 0 ? (byte)1 : (byte)0);
+            Add(UsingObservedWind ? (byte)1 : (byte)0);
+            return h;
+        }
+
+        /// <summary>
+        /// Carrega um estado já equilibrado: "OCN2", W, H, chave (uint32), depois h, u, v em float32.
+        /// Recusa o arquivo se a chave não bater com a configuração atual (ex.: planeta editado).
+        /// </summary>
         public bool LoadState(byte[] b)
         {
-            if (b == null || b.Length < 12 || b[0] != 'O' || b[1] != 'C' || b[2] != 'N' || b[3] != '1') return false;
+            if (b == null || b.Length < 12 || b[0] != 'O' || b[1] != 'C' || b[2] != 'N') return false;
+            const int off = 16;
+            if (b[3] != '2' || b.Length < 16 || BitConverter.ToUInt32(b, 12) != StateKey()) return false;
             if (BitConverter.ToInt32(b, 4) != W || BitConverter.ToInt32(b, 8) != H) return false;
             int n = W * H;
-            if (b.Length < 12 + 12 * n) return false;
-            Buffer.BlockCopy(b, 12, Hd, 0, 4 * n);
-            Buffer.BlockCopy(b, 12 + 4 * n, U, 0, 4 * n);
-            Buffer.BlockCopy(b, 12 + 8 * n, V, 0, 4 * n);
+            if (b.Length < off + 12 * n) return false;
+            Buffer.BlockCopy(b, off, Hd, 0, 4 * n);
+            Buffer.BlockCopy(b, off + 4 * n, U, 0, 4 * n);
+            Buffer.BlockCopy(b, off + 8 * n, V, 0, 4 * n);
             for (int i = 0; i < n; i++)
             {
                 if (!Ocean[i]) Hd[i] = 0f;
                 if (!Wet[i]) { U[i] = 0f; V[i] = 0f; }
             }
             return true;
+        }
+
+        public byte[] SaveState()
+        {
+            int n = W * H;
+            var b = new byte[16 + 12 * n];
+            b[0] = (byte)'O'; b[1] = (byte)'C'; b[2] = (byte)'N'; b[3] = (byte)'2';
+            Buffer.BlockCopy(BitConverter.GetBytes(W), 0, b, 4, 4);
+            Buffer.BlockCopy(BitConverter.GetBytes(H), 0, b, 8, 4);
+            Buffer.BlockCopy(BitConverter.GetBytes(StateKey()), 0, b, 12, 4);
+            Buffer.BlockCopy(Hd, 0, b, 16, 4 * n);
+            Buffer.BlockCopy(U, 0, b, 16 + 4 * n, 4 * n);
+            Buffer.BlockCopy(V, 0, b, 16 + 8 * n, 4 * n);
+            return b;
         }
 
         /// <summary>

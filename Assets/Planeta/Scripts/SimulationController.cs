@@ -65,6 +65,7 @@ namespace Planeta
             _earth = PlanetData.LoadEarth();
             var spin = Resources.Load<TextAsset>("earth_ocean_spinup");
             _runner = new SimulationRunner(_earth, spin != null ? spin.bytes : null, SpinupYears);
+            _runner.CacheDir = System.IO.Path.Combine(Application.persistentDataPath, "equilibrio");
             _runner.Ocean.SetObservedWind(NoaaField.Load("noaa_taux"), NoaaField.Load("noaa_tauy"));
             var etopo = NoaaField.LoadInt16Layer("noaa_etopo", 0, out int ew, out int eh);
             _runner.Ocean.SetHighResElevation(etopo, ew, eh);

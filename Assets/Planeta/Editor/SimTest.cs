@@ -8,7 +8,7 @@ namespace Planeta
     /// Teste sem janela da física (oceano + clima), para comparar com os protótipos em Python.
     /// Uso: Unity.exe -batchmode -nographics -projectPath ... -executeMethod Planeta.SimTest.Run -quit -logFile log.txt
     /// Anos simulados: variável de ambiente PLANETA_TEST_YEARS (padrão 2).
-    /// Parte do oceano já aquecido (earth_ocean_spinup); PLANETA_TEST_COLD=1 parte do repouso.
+    /// Parte do oceano equilibrado (12 anos, calculado e guardado na primeira vez); PLANETA_TEST_COLD=1 parte do repouso.
     /// </summary>
     public static class SimTest
     {
@@ -28,8 +28,11 @@ namespace Planeta
             Log($"vento observado: {ocean.UsingObservedWind}, pontos molhados {wetN}");
             if (Environment.GetEnvironmentVariable("PLANETA_TEST_COLD") != "1")
             {
-                var spin = Resources.Load<TextAsset>("earth_ocean_spinup");
-                Log($"estado inicial do oceano carregado: {spin != null && ocean.LoadState(spin.bytes)}");
+                // mesmo equilíbrio que o jogo usa (calcula e guarda na primeira vez)
+                var swE = Stopwatch.StartNew();
+                string cache = System.IO.Path.Combine(Application.persistentDataPath, "equilibrio");
+                SimulationRunner.EquilibrateOcean(ocean, climate, cache, 12);
+                Log($"oceano equilibrado em {swE.Elapsed.TotalSeconds:0.0} s (chave {ocean.StateKey():x8}, pasta {cache})");
             }
 
             int stepsPerYear = (int)(ClimateModel.DaysPerYear * 86400.0 / ClimateModel.StepSeconds);

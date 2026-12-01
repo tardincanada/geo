@@ -53,6 +53,10 @@ namespace Planeta
 
         public const double MaxBacklogSeconds = 30 * 86400.0;
 
+        /// <summary>Pasta onde o equilíbrio do oceano calculado no próprio PC fica guardado (null = não guarda).</summary>
+        public string CacheDir;
+        public int OceanSpinupYears = 12;
+
         public SimulationRunner(PlanetData planet, byte[] oceanSpinup, int spinupYears)
         {
             _planet = planet;
@@ -129,6 +133,7 @@ namespace Planeta
             Status = "preparando o oceano";
             Ocean.Setup(_planet);
             bool loaded = Ocean.LoadState(_oceanSpinup);
+            if (!loaded) loaded = SpinupOceanOrLoadCache();
             Climate.LoadSurface(_planet);
             Climate.ResetTemperature();
             SampleOcean();
@@ -141,6 +146,44 @@ namespace Planeta
                 StepAll(!loaded);
             }
             Status = "";
+        }
+
+        bool SpinupOceanOrLoadCache() =>
+            EquilibrateOcean(Ocean, Climate, CacheDir, OceanSpinupYears, p => Status = $"equilibrando o oceano: {p}%", () => _resetRequested || !_running);
+
+        /// <summary>
+        /// Sem estado pronto para esta configuração (planeta novo ou editado), o oceano gira sozinho
+        /// alguns anos até equilibrar, e o resultado fica guardado no PC para a próxima vez.
+        /// Devolve false se foi cancelado.
+        /// </summary>
+        public static bool EquilibrateOcean(OceanModel ocean, ClimateModel climate, string cacheDir, int years,
+                                            Action<int> progress = null, Func<bool> cancel = null)
+        {
+            string path = null;
+            if (!string.IsNullOrEmpty(cacheDir))
+            {
+                path = System.IO.Path.Combine(cacheDir, $"oceano_{ocean.StateKey():x8}.bytes");
+                try { if (System.IO.File.Exists(path) && ocean.LoadState(System.IO.File.ReadAllBytes(path))) return true; }
+                catch (Exception) { }
+            }
+            int steps = (int)(years * ClimateModel.DaysPerYear * 86400.0 / ClimateModel.StepSeconds);
+            double day = 0;
+            for (int s = 0; s < steps; s++)
+            {
+                if (cancel != null && cancel()) return false;
+                if (s % 2000 == 0) progress?.Invoke(100 * s / steps);
+                double doy = day - Math.Floor(day / ClimateModel.DaysPerYear) * ClimateModel.DaysPerYear;
+                double lag = doy - 25.0; if (lag < 0) lag += ClimateModel.DaysPerYear;
+                climate.SunPosition(lag, out double dec, out _);
+                ocean.Step((float)(dec * 180.0 / Math.PI), doy);
+                day += ClimateModel.StepSeconds / 86400.0;
+            }
+            if (path != null)
+            {
+                try { System.IO.Directory.CreateDirectory(cacheDir); System.IO.File.WriteAllBytes(path, ocean.SaveState()); }
+                catch (Exception) { }
+            }
+            return true;
         }
 
         void StepAll(bool stepOcean)

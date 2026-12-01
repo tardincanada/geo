@@ -75,7 +75,7 @@ Ao abrir, o modelo roda 6 anos simulados em segundo plano para equilibrar o clim
 - `Assets/Planeta/Scripts/OceanModel.cs`: o oceano (correntes e termoclina).
 - `Assets/Planeta/Scripts/SimulationRunner.cs`: roda clima e oceano numa thread própria.
 - `Assets/Planeta/Scripts/CurrentParticles.cs`: partículas que seguem as correntes.
-- `Assets/Planeta/Resources/earth_ocean_spinup.bytes`: estado do oceano depois de 15 anos simulados, para não esperar o oceano se formar a cada Play.
+- O equilíbrio do oceano (12 anos simulados) é calculado no seu PC no primeiro Play (cerca de 1 minuto) e guardado em `%USERPROFILE%\AppData\LocalLow\...\equilibrio`. Se as costas, a rotação ou o vento mudarem, ele é recalculado sozinho.
 - `Tools/`: scripts Python que geraram os dados e os protótipos usados para calibrar os modelos (`ocean_prototype.py` usa exatamente o mesmo esquema numérico do `OceanModel.cs`).
 
 ## Dados
