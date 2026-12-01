@@ -64,11 +64,11 @@ namespace Planeta
             Application.targetFrameRate = -1;
             _earth = PlanetData.LoadEarth();
             var spin = Resources.Load<TextAsset>("earth_ocean_spinup");
-            _runner = new SimulationRunner(_earth, spin != null ? spin.bytes : null, SpinupYears);
+            var grids = PlanetGrids.Earth(_earth);
+            _runner = new SimulationRunner(grids, spin != null ? spin.bytes : null, SpinupYears);
             _runner.CacheDir = System.IO.Path.Combine(Application.persistentDataPath, "equilibrio");
             _runner.Ocean.SetObservedWind(NoaaField.Load("noaa_taux"), NoaaField.Load("noaa_tauy"));
-            var etopo = NoaaField.LoadInt16Layer("noaa_etopo", 0, out int ew, out int eh);
-            _runner.Ocean.SetHighResElevation(etopo, ew, eh);
+            _runner.Ocean.SetHighResElevation(grids.HiResSurface, grids.HiW, grids.HiH);
             _model = _runner.Climate;
 
             BuildRig();
@@ -89,7 +89,7 @@ namespace Planeta
             var go = new GameObject("Partículas das correntes");
             go.transform.SetParent(_globeT, false);
             _particles = go.AddComponent<CurrentParticles>();
-            _particles.Init(_runner.Ocean.Ocean, new Material(Shader.Find("Planeta/Additive")));
+            _particles.Init(_runner.Ocean.Grid, _runner.Ocean.Ocean, new Material(Shader.Find("Planeta/Additive")));
             go.SetActive(false);
         }
 
@@ -120,6 +120,7 @@ namespace Planeta
             _globeT = go.transform;
             _globe = go.AddComponent<GlobeRenderer>();
             _globe.Build(_earth);
+            _globe.SetGrids(_runner.Climate.Grid, _runner.Ocean.Grid);
             _globeT.localScale = Vector3.one * GlobeRadius;
             // posição inicial; em VR é recentralizada à frente da cabeça
             _globeT.position = new Vector3(0f, 1.2f, 0.8f);

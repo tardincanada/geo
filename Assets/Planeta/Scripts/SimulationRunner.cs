@@ -4,6 +4,24 @@ using System.Threading;
 
 namespace Planeta
 {
+    /// <summary>As duas malhas (clima N, oceano 2N) e o relevo de cada uma.</summary>
+    public class PlanetGrids
+    {
+        public const int ClimateN = 48, OceanN = 96;
+        public CubeGrid ClimateGrid, OceanGrid;
+        public CubeTerrain ClimateTerrain, OceanTerrain;
+        public short[] HiResSurface;
+        public int HiW, HiH;
+
+        public static PlanetGrids Earth(PlanetData fallback)
+        {
+            var p = new PlanetGrids { ClimateGrid = new CubeGrid(ClimateN), OceanGrid = new CubeGrid(OceanN) };
+            p.OceanTerrain = CubeTerrain.LoadEarth(p.OceanGrid, fallback, out p.HiResSurface, out p.HiW, out p.HiH);
+            p.ClimateTerrain = p.OceanTerrain.Coarsen(p.OceanGrid, p.ClimateGrid);
+            return p;
+        }
+    }
+
     /// <summary>Cópia do estado para desenhar, trocada entre a thread da simulação e a do Unity.</summary>
     public class Snapshot
     {
@@ -11,15 +29,18 @@ namespace Planeta
         public int CompletedYears;
         public bool HasAnnualMean;
         public float GlobalMeanT, FrozenN, FrozenS;
-        public float[] SurfaceT = new float[ClimateModel.W * ClimateModel.H];
-        public float[] SnowLand = new float[ClimateModel.W * ClimateModel.H];
-        public float[] IceSea = new float[ClimateModel.W * ClimateModel.H];
-        public float[] Albedo = new float[ClimateModel.W * ClimateModel.H];
-        public float[] AnnualMean = new float[ClimateModel.W * ClimateModel.H];
-        public float[] RowInsolation = new float[ClimateModel.H];
-        public float[] OceanH = new float[OceanModel.W * OceanModel.H];
-        public float[] OceanU = new float[OceanModel.W * OceanModel.H];
-        public float[] OceanV = new float[OceanModel.W * OceanModel.H];
+        // clima, por célula da malha do clima
+        public float[] SurfaceT, SnowLand, IceSea, Albedo, AnnualMean, Insolation;
+        // oceano: h por célula, velocidade por vértice da malha do oceano
+        public float[] OceanH, OceanVX, OceanVY, OceanVZ;
+
+        public Snapshot(int climateCells, int oceanCells, int oceanVerts)
+        {
+            SurfaceT = new float[climateCells]; SnowLand = new float[climateCells]; IceSea = new float[climateCells];
+            Albedo = new float[climateCells]; AnnualMean = new float[climateCells]; Insolation = new float[climateCells];
+            OceanH = new float[oceanCells];
+            OceanVX = new float[oceanVerts]; OceanVY = new float[oceanVerts]; OceanVZ = new float[oceanVerts];
+        }
     }
 
     /// <summary>
@@ -34,7 +55,7 @@ namespace Planeta
         public volatile string Status = "";
         public volatile Exception Error;
 
-        readonly PlanetData _planet;
+        public readonly PlanetGrids Planet;
         readonly byte[] _oceanSpinup;
         readonly int _spinupYears;
         readonly Thread _thread;
@@ -42,7 +63,8 @@ namespace Planeta
         volatile bool _running = true;
         volatile bool _resetRequested = true;
         double _pendingSeconds;
-        Snapshot _front = new Snapshot(), _back = new Snapshot(), _reading = new Snapshot();
+        Snapshot _front, _back, _reading;
+        readonly int[] _climateToOceanVertex;
         bool _fresh;
 
         // taxa medida (dias simulados por segundo real)
@@ -57,15 +79,20 @@ namespace Planeta
         public string CacheDir;
         public int OceanSpinupYears = 12;
 
-        public SimulationRunner(PlanetData planet, byte[] oceanSpinup, int spinupYears)
+        public SimulationRunner(PlanetGrids planet, byte[] oceanSpinup, int spinupYears)
         {
-            _planet = planet;
+            Planet = planet;
             _oceanSpinup = oceanSpinup;
             _spinupYears = spinupYears;
-            Climate = new ClimateModel(planet);
-            Ocean = new OceanModel(planet);
+            Climate = new ClimateModel(planet.ClimateGrid, planet.ClimateTerrain);
+            Ocean = new OceanModel(planet.OceanGrid, planet.OceanTerrain);
+            _climateToOceanVertex = new int[Climate.Count];
+            for (int c = 0; c < Climate.Count; c++) _climateToOceanVertex[c] = planet.ClimateGrid.CenterVertexIn(planet.OceanGrid, c);
+            _front = NewSnapshot(); _back = NewSnapshot(); _reading = NewSnapshot();
             _thread = new Thread(Loop) { IsBackground = true, Name = "Simulação do planeta", Priority = ThreadPriority.BelowNormal };
         }
+
+        Snapshot NewSnapshot() => new Snapshot(Climate.Count, Ocean.Cells, Ocean.Verts);
 
         /// <summary>Começa a thread (configure ventos e parâmetros antes).</summary>
         public void Start() => _thread.Start();
@@ -131,10 +158,10 @@ namespace Planeta
         void Reset()
         {
             Status = "preparando o oceano";
-            Ocean.Setup(_planet);
+            Ocean.Setup(Planet.OceanTerrain);
             bool loaded = Ocean.LoadState(_oceanSpinup);
             if (!loaded) loaded = SpinupOceanOrLoadCache();
-            Climate.LoadSurface(_planet);
+            Climate.LoadSurface(Planet.ClimateTerrain);
             Climate.ResetTemperature();
             SampleOcean();
             // o clima se ajusta com as correntes paradas no estado equilibrado (bem mais rápido);
@@ -200,15 +227,15 @@ namespace Planeta
             Interlocked.Increment(ref _stepsDone);
         }
 
-        /// <summary>Correntes de 1° para o centro das células de 2° do clima.</summary>
-        void SampleOcean()
+        /// <summary>Correntes no centro das células do clima (= vértices da malha do oceano).</summary>
+        void SampleOcean() => SampleOcean(Ocean, Climate, _climateToOceanVertex);
+
+        public static void SampleOcean(OceanModel ocean, ClimateModel climate, int[] map)
         {
-            for (int r = 0; r < ClimateModel.H; r++)
-            for (int c = 0; c < ClimateModel.W; c++)
+            for (int c = 0; c < climate.Count; c++)
             {
-                int k = (2 * r) * OceanModel.W + 2 * c;   // canto que fica no centro do bloco 2x2
-                Climate.OceanU[r * ClimateModel.W + c] = Ocean.U[k];
-                Climate.OceanV[r * ClimateModel.W + c] = Ocean.V[k];
+                int v = map[c];
+                climate.OceanVX[c] = ocean.VelX[v]; climate.OceanVY[c] = ocean.VelY[v]; climate.OceanVZ[c] = ocean.VelZ[v];
             }
         }
 
@@ -227,10 +254,11 @@ namespace Planeta
             Array.Copy(Climate.IceSea, b.IceSea, b.IceSea.Length);
             Array.Copy(Climate.Albedo, b.Albedo, b.Albedo.Length);
             Array.Copy(Climate.AnnualMean, b.AnnualMean, b.AnnualMean.Length);
-            Array.Copy(Climate.RowInsolation, b.RowInsolation, b.RowInsolation.Length);
+            Array.Copy(Climate.Insolation, b.Insolation, b.Insolation.Length);
             Array.Copy(Ocean.Hd, b.OceanH, b.OceanH.Length);
-            Array.Copy(Ocean.U, b.OceanU, b.OceanU.Length);
-            Array.Copy(Ocean.V, b.OceanV, b.OceanV.Length);
+            Array.Copy(Ocean.VelX, b.OceanVX, b.OceanVX.Length);
+            Array.Copy(Ocean.VelY, b.OceanVY, b.OceanVY.Length);
+            Array.Copy(Ocean.VelZ, b.OceanVZ, b.OceanVZ.Length);
             lock (_lock)
             {
                 var t = _front; _front = _back; _back = t;   // _reading não é tocado

@@ -195,8 +195,8 @@ namespace Planeta
                 if (day < NextDay) return;
                 NextDay = day + Interval;
                 float vmax = 0f;
-                var U = s.OceanU; var V = s.OceanV;
-                for (int i = 0; i < U.Length; i++) { float q = U[i] * U[i] + V[i] * V[i]; if (q > vmax) vmax = q; }
+                var X = s.OceanVX; var Y = s.OceanVY; var Z = s.OceanVZ;
+                for (int i = 0; i < X.Length; i++) { float q = X[i] * X[i] + Y[i] * Y[i] + Z[i] * Z[i]; if (q > vmax) vmax = q; }
                 Day.Add(day); T.Add(s.GlobalMeanT); IceN.Add(s.FrozenN * 100f); IceS.Add(s.FrozenS * 100f); VMax.Add(Mathf.Sqrt(vmax));
                 if (Day.Count > 3000)
                 {
@@ -466,18 +466,16 @@ namespace Planeta
             ui.Text(new Rect(a.x, y, a.width, 7f), $"{latS}   {lonS}", 5f, UiPanel.Accent);
             y += 9f;
 
-            int r1 = Mathf.Clamp((int)(90f - lat), 0, _earth.Height - 1);
-            int c1 = Mathf.Clamp((int)(lon + 180f), 0, _earth.Width - 1);
-            int i1 = _earth.Index(r1, c1);
-            float bed = _earth.Bed[i1], ice = _earth.Ice[i1];
-            bool ocean = _earth.IsOcean(i1);
+            // relevo e máscara exatamente como a simulação vê (célula da malha do oceano)
+            int i1 = _runner.Ocean.Grid.LocateLatLon(lat, lon, out _, out _);
+            var terr = _runner.Planet.OceanTerrain;
+            float bed = terr.Bed[i1], ice = terr.Ice[i1];
+            bool ocean = _runner.Ocean.Ocean[i1];
             string kind = ice > 100f ? $"Gelo continental, {F(ice, "0")} m de espessura"
                         : ocean ? $"Oceano, {F(-bed, "0")} m de profundidade"
                         : $"Terra, {F(bed, "0")} m de altitude";
 
-            int r2 = Mathf.Clamp((int)((90f - lat) / 2f), 0, ClimateModel.H - 1);
-            int c2 = Mathf.Clamp((int)((lon + 180f) / 2f), 0, ClimateModel.W - 1);
-            int i2 = r2 * ClimateModel.W + c2;
+            int i2 = _runner.Climate.Grid.LocateLatLon(lat, lon, out _, out _);
             var s = _snap;
 
             var rows = new List<(string, string)>
@@ -485,7 +483,7 @@ namespace Planeta
                 ("Tipo", kind),
                 ("Temperatura agora", F(s.SurfaceT[i2], "0.0") + " °C"),
                 ("Média do último ano", s.HasAnnualMean ? F(s.AnnualMean[i2], "0.0") + " °C" : "aguardando 1 ano"),
-                ("Sol (média do dia)", F(s.RowInsolation[r2], "0") + " W/m²"),
+                ("Sol (média do dia)", F(s.Insolation[i2], "0") + " W/m²"),
                 ("Albedo", F(s.Albedo[i2], "0.00")),
             };
             string cover = s.SnowLand[i2] > 0.5f && !ocean ? "neve" : s.IceSea[i2] > 0.5f && ocean ? "gelo marinho" : "nenhuma";
@@ -494,8 +492,7 @@ namespace Planeta
             {
                 float sp = Mathf.Sqrt(u * u + v * v);
                 rows.Add(("Corrente", sp < 0.005f ? "quase parada" : $"{F(sp, "0.00")} m/s para {Compass(u, v)}"));
-                int ih = Mathf.Clamp((int)(90f - lat), 0, OceanModel.H - 1) * OceanModel.W + Mathf.Clamp((int)(lon + 180f), 0, OceanModel.W - 1);
-                float hh = s.OceanH[ih];
+                float hh = s.OceanH[_runner.Ocean.Grid.LocateLatLon(lat, lon, out _, out _)];
                 rows.Add(("Termoclina", Mathf.Abs(hh) < 5f ? "no normal" : $"{F(Mathf.Abs(hh), "0")} m mais {(hh > 0 ? "funda" : "rasa")} que o normal"));
             }
             foreach (var (label, value) in rows)
@@ -507,20 +504,8 @@ namespace Planeta
             if (ui.Button(new Rect(a.x, a.yMax - 9f, a.width, 9f), "Limpar ponto", false, 3.4f)) _hasPick = false;
         }
 
-        bool SampleCurrent(float lat, float lon, out float u, out float v)
-        {
-            u = v = 0f;
-            float fr = 89f - lat, fc = lon + 179f;
-            int r0 = Mathf.FloorToInt(fr), c0 = Mathf.FloorToInt(fc);
-            if (r0 < 0 || r0 >= OceanModel.H - 1) return false;
-            float tr = fr - r0, tc = fc - c0;
-            int ca = ((c0 % OceanModel.W) + OceanModel.W) % OceanModel.W, cb = (ca + 1) % OceanModel.W;
-            var U = _snap.OceanU; var V = _snap.OceanV;
-            int a = r0 * OceanModel.W, b = (r0 + 1) * OceanModel.W;
-            u = Mathf.Lerp(Mathf.Lerp(U[a + ca], U[a + cb], tc), Mathf.Lerp(U[b + ca], U[b + cb], tc), tr);
-            v = Mathf.Lerp(Mathf.Lerp(V[a + ca], V[a + cb], tc), Mathf.Lerp(V[b + ca], V[b + cb], tc), tr);
-            return true;
-        }
+        bool SampleCurrent(float lat, float lon, out float u, out float v) =>
+            OceanModel.SampleVelocity(_runner.Ocean.Grid, _snap.OceanVX, _snap.OceanVY, _snap.OceanVZ, lat, lon, out u, out v);
 
         static string Compass(float u, float v)
         {

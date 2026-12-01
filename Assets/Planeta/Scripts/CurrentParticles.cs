@@ -19,12 +19,14 @@ namespace Planeta
         Color[] _cols;
         Mesh _mesh;
         Snapshot _snap;
-        bool[] _ocean;
+        bool[] _ocean;      // por célula da malha do oceano
+        CubeGrid _grid;
         System.Random _rnd = new System.Random(11);
 
-        public void Init(bool[] oceanMask1deg, Material mat)
+        public void Init(CubeGrid oceanGrid, bool[] oceanCells, Material mat)
         {
-            _ocean = oceanMask1deg;
+            _grid = oceanGrid;
+            _ocean = oceanCells;
             _lat = new float[Count]; _lon = new float[Count]; _age = new float[Count]; _life = new float[Count];
             _verts = new Vector3[Count * 2];
             _cols = new Color[Count * 2];
@@ -48,30 +50,20 @@ namespace Planeta
             for (int tries = 0; tries < 50; tries++)
             {
                 // sorteio uniforme em área
-                float lat = Mathf.Asin((float)(_rnd.NextDouble() * 2 - 1) * Mathf.Sin(78f * Mathf.Deg2Rad)) * Mathf.Rad2Deg;
+                float lat = Mathf.Asin((float)(_rnd.NextDouble() * 2 - 1)) * Mathf.Rad2Deg;
                 float lon = (float)(_rnd.NextDouble() * 360 - 180);
-                int r = Mathf.Clamp((int)(89.5f - lat + 0.5f), 0, 179), c = Mathf.Clamp((int)(lon + 180f), 0, 359);
-                if (_ocean[r * 360 + c]) { _lat[p] = lat; _lon[p] = lon; break; }
+                if (_ocean[_grid.LocateLatLon(lat, lon, out _, out _)]) { _lat[p] = lat; _lon[p] = lon; break; }
             }
             _life[p] = 3f + (float)_rnd.NextDouble() * 5f;
             _age[p] = randomAge ? (float)_rnd.NextDouble() * _life[p] : 0f;
         }
 
-        /// <summary>Velocidade interpolada nos cantos da grade B (m/s).</summary>
+        /// <summary>Velocidade (leste, norte) interpolada nos vértices da malha do oceano (m/s).</summary>
         bool Sample(float lat, float lon, out float u, out float v)
         {
             u = v = 0f;
             if (_snap == null) return false;
-            float fr = 89f - lat, fc = lon + 179f;
-            int r0 = Mathf.FloorToInt(fr), c0 = Mathf.FloorToInt(fc);
-            if (r0 < 0 || r0 >= 179) return false;
-            float tr = fr - r0, tc = fc - c0;
-            int ca = ((c0 % 360) + 360) % 360, cb = (ca + 1) % 360;
-            var U = _snap.OceanU; var V = _snap.OceanV;
-            int a = r0 * 360, b = (r0 + 1) * 360;
-            u = Mathf.Lerp(Mathf.Lerp(U[a + ca], U[a + cb], tc), Mathf.Lerp(U[b + ca], U[b + cb], tc), tr);
-            v = Mathf.Lerp(Mathf.Lerp(V[a + ca], V[a + cb], tc), Mathf.Lerp(V[b + ca], V[b + cb], tc), tr);
-            return true;
+            return OceanModel.SampleVelocity(_grid, _snap.OceanVX, _snap.OceanVY, _snap.OceanVZ, lat, lon, out u, out v);
         }
 
         void Update()
@@ -94,7 +86,7 @@ namespace Planeta
                 float cosLat = Mathf.Max(Mathf.Cos(_lat[p] * Mathf.Deg2Rad), 0.05f);
                 float dLat = v * simSeconds / metersPerDeg;
                 float dLon = u * simSeconds / (metersPerDeg * cosLat);
-                _lat[p] = Mathf.Clamp(_lat[p] + dLat, -85f, 85f);
+                _lat[p] = Mathf.Clamp(_lat[p] + dLat, -89.5f, 89.5f);
                 _lon[p] += dLon;
                 if (_lon[p] > 180f) _lon[p] -= 360f; else if (_lon[p] < -180f) _lon[p] += 360f;
 

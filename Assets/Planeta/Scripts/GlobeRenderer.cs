@@ -11,7 +11,11 @@ namespace Planeta
         public float ReliefExaggeration = 30f;
         public const float EarthRadiusM = 6371000f;
 
+        const int TexW = 360, TexH = 180;   // textura lat-lon que o shader lê; cada texel aponta para uma célula
         Material _mat;
+        int[] _texClimate, _texOcean, _texV;   // por texel: célula do clima, célula do oceano, 4 vértices do oceano
+        float[] _texW;                         // 4 pesos por texel
+        double _lastDay = -1; DataLayer _lastLayer; bool _lastAnnual;
         Texture2D _baseTex;
         Texture2D _simTex;
         Color[] _simPixels;
@@ -31,11 +35,11 @@ namespace Planeta
             _baseTex = LoadHighResTexture() ?? BuildBaseTexture(data);
             _mat.SetTexture("_BaseTex", _baseTex);
 
-            _simTex = new Texture2D(OceanModel.W, OceanModel.H, TextureFormat.RGBAFloat, false, true);
+            _simTex = new Texture2D(TexW, TexH, TextureFormat.RGBAFloat, false, true);
             _simTex.wrapModeU = TextureWrapMode.Repeat;
             _simTex.wrapModeV = TextureWrapMode.Clamp;
             _simTex.filterMode = FilterMode.Bilinear;
-            _simPixels = new Color[OceanModel.W * OceanModel.H];
+            _simPixels = new Color[TexW * TexH];
             _mat.SetTexture("_SimTex", _simTex);
         }
 
@@ -179,45 +183,64 @@ namespace Planeta
 
         // ---------- Atualização a partir do modelo ----------
 
+        /// <summary>Liga cada texel da textura lat-lon às células e vértices das malhas de cubo esférico.</summary>
+        public void SetGrids(CubeGrid climate, CubeGrid ocean)
+        {
+            int n = TexW * TexH;
+            _texClimate = new int[n]; _texOcean = new int[n]; _texV = new int[4 * n]; _texW = new float[4 * n];
+            for (int r = 0; r < TexH; r++)
+            for (int c = 0; c < TexW; c++)
+            {
+                // a textura vai de sul (linha 0) para norte
+                double lat = -90.0 + (r + 0.5) * 180.0 / TexH, lon = -180.0 + (c + 0.5) * 360.0 / TexW;
+                int k = r * TexW + c;
+                _texClimate[k] = climate.LocateLatLon(lat, lon, out _, out _);
+                int oc = ocean.LocateLatLon(lat, lon, out float fi, out float fj);
+                _texOcean[k] = oc;
+                for (int q = 0; q < 4; q++) _texV[4 * k + q] = ocean.CellVert[4 * oc + q];
+                _texW[4 * k] = (1 - fi) * (1 - fj); _texW[4 * k + 1] = fi * (1 - fj); _texW[4 * k + 2] = fi * fj; _texW[4 * k + 3] = (1 - fi) * fj;
+            }
+            _lastDay = -1;
+        }
+
         public void UpdateFromSnapshot(Snapshot m, DataLayer layer, int shadeMode, Vector3 sunDirLocal)
         {
-            // textura de 1° (360x180); campos do clima (2°) repetidos em blocos 2x2
-            int W = OceanModel.W, H = OceanModel.H, CW = ClimateModel.W;
+            _mat.SetFloat("_Layer", (float)layer);
+            if (_texClimate == null) return;
+            if (m.Day == _lastDay && layer == _lastLayer && m.HasAnnualMean == _lastAnnual) return;
+            _lastDay = m.Day; _lastLayer = layer; _lastAnnual = m.HasAnnualMean;
             float[] T = m.SurfaceT;
             float[] annual = m.HasAnnualMean ? m.AnnualMean : m.SurfaceT;
-            for (int r = 0; r < H; r++)
+            for (int k = 0; k < _simPixels.Length; k++)
             {
-                int cr = r >> 1;
-                float ins = m.RowInsolation[cr];
-                int dst = (H - 1 - r) * W;
-                for (int c = 0; c < W; c++)
+                int i = _texClimate[k];
+                float ins = m.Insolation[i];
+                float v;
+                switch (layer)
                 {
-                    int i = cr * CW + (c >> 1);
-                    float v;
-                    switch (layer)
+                    case DataLayer.Temperature: v = (T[i] + 40f) / 80f; break;
+                    case DataLayer.AnnualTemperature: v = (annual[i] + 40f) / 80f; break;
+                    case DataLayer.Insolation: v = ins / 550f; break;
+                    case DataLayer.Albedo: v = m.Albedo[i]; break;
+                    case DataLayer.Currents:
                     {
-                        case DataLayer.Temperature: v = (T[i] + 40f) / 80f; break;
-                        case DataLayer.AnnualTemperature: v = (annual[i] + 40f) / 80f; break;
-                        case DataLayer.Insolation: v = ins / 550f; break;
-                        case DataLayer.Albedo: v = m.Albedo[i]; break;
-                        case DataLayer.Currents:
+                        float ux = 0, uy = 0, uz = 0;
+                        for (int q = 0; q < 4; q++)
                         {
-                            int cw = c == 0 ? W - 1 : c - 1;
-                            float uu = m.OceanU[r * W + c] + m.OceanU[r * W + cw], vv = m.OceanV[r * W + c] + m.OceanV[r * W + cw];
-                            if (r > 0) { uu += m.OceanU[(r - 1) * W + c] + m.OceanU[(r - 1) * W + cw]; vv += m.OceanV[(r - 1) * W + c] + m.OceanV[(r - 1) * W + cw]; }
-                            v = Mathf.Sqrt(Mathf.Sqrt(uu * uu + vv * vv) * 0.25f / 0.5f);   // raiz: correntes fracas ficam visíveis; 0,5 m/s = cor máxima
-                            break;
+                            int vv = _texV[4 * k + q]; float w = _texW[4 * k + q];
+                            ux += w * m.OceanVX[vv]; uy += w * m.OceanVY[vv]; uz += w * m.OceanVZ[vv];
                         }
-                        case DataLayer.Thermocline: v = 0.5f + m.OceanH[r * W + c] / 300f; break;   // ±150 m
-                        default: v = 0f; break;
+                        v = Mathf.Sqrt(Mathf.Sqrt(ux * ux + uy * uy + uz * uz) / 0.5f);   // raiz: correntes fracas ficam visíveis; 0,5 m/s = cor máxima
+                        break;
                     }
-                    // g = neve sobre terra, a = gelo sobre o mar; o shader escolhe pela máscara de alta resolução
-                    _simPixels[dst + c] = new Color(v, m.SnowLand[i], ins / 500f, m.IceSea[i]);
+                    case DataLayer.Thermocline: v = 0.5f + m.OceanH[_texOcean[k]] / 300f; break;   // ±150 m
+                    default: v = 0f; break;
                 }
+                // g = neve sobre terra, a = gelo sobre o mar; o shader escolhe pela máscara de alta resolução
+                _simPixels[k] = new Color(v, m.SnowLand[i], ins / 500f, m.IceSea[i]);
             }
             _simTex.SetPixels(_simPixels);
             _simTex.Apply(false);
-            _mat.SetFloat("_Layer", (float)layer);
         }
 
         public void SetLighting(int shadeMode, Vector3 sunDirLocal)

@@ -4,220 +4,239 @@ using System.Threading.Tasks;
 namespace Planeta
 {
     /// <summary>
-    /// Oceano de gravidade reduzida (1,5 camada) em grade B de 1 grau.
+    /// Oceano de gravidade reduzida (1,5 camada) na malha de cubo esférico (N = 96, ~0,94°).
     ///
     /// Uma camada superior ativa (termoclina, ~400 m) sobre água profunda parada:
-    ///   du/dt =  f v - g' dh/dx + tau_x/(rho H0) - r u + A lap(u)
-    ///   dv/dt = -f u - g' dh/dy + tau_y/(rho H0) - r v + A lap(v)
-    ///   dh/dt = -H0 div(u) - h/tau   (tau ~5 anos: mistura vertical)
-    /// h = deslocamento da termoclina (m, positivo = mais funda). u, v = velocidade média da camada.
+    ///   dv/dt = -f k x v - g' grad h + tau/(rho H0) - r v + A lap(v)
+    ///   dh/dt = -H0 div(v) - h/tau   (tau ~5 anos: mistura vertical)
+    /// h = deslocamento da termoclina (m, positivo = mais funda), no centro das células.
+    /// v = velocidade média da camada, vetor 3D tangente à esfera, nos vértices (como a grade B).
     ///
-    /// Tudo vem dos dados do planeta: costas (máscara de mar), raio e rotação (com sinal).
-    /// Nada é ajustado para bacias específicas da Terra. Linhas acima de 80° ficam fora
-    /// (a grade lat-lon fica estreita demais perto dos polos); a grade da M2 resolve isso.
+    /// Tudo vem dos dados do planeta: costas, relevo fino (istmos e estreitos), raio e rotação
+    /// (com sinal). Nada é ajustado para bacias específicas da Terra, e não há polos especiais.
     ///
     /// Esquema: avançado-atrasado (h primeiro, depois velocidades com o h novo),
-    /// Coriolis Crank-Nicolson. Neutramente estável para c dt/dx menor que 1.
-    /// Mesmo esquema e constantes do protótipo Tools/ocean_prototype.py.
+    /// Coriolis Crank-Nicolson (neutro).
     /// </summary>
     public class OceanModel
     {
-        public const int W = 360, H = 180;
         public const float StepSeconds = 3600f;
-        const double D = Math.PI / 180.0;
 
-        // ---------- Planeta (editável no futuro) ----------
+        // ---------- Planeta ----------
         public double RadiusM = 6.371e6;
         public double OmegaRadS = 7.292e-5;   // positivo = gira de oeste para leste como a Terra
-        public float MaxAbsLat = 80f;
 
         // ---------- Constantes ----------
         const float Gp = 0.02f;               // gravidade reduzida (m/s²)
         const float H0 = 400f;                // espessura da camada superior em repouso (m)
         const float Rho = 1025f;
         const float Drag = 1f / (2f * 365f * 86400f);
-        const float Visc0 = 4e4f;             // viscosidade lateral no equador (m²/s), cai com cos²(lat)
+        const float Visc = 4e4f;              // viscosidade lateral (m²/s)
         const float TauH = 5f * 365f * 86400f; // mistura vertical: a termoclina relaxa para o repouso em ~5 anos
 
+        public readonly CubeGrid Grid;
+        public readonly int Cells, Verts;
+
         // ---------- Estado ----------
-        public float[] Hd = new float[W * H];   // deslocamento da termoclina (m), centros
-        public float[] U = new float[W * H];    // m/s, nos cantos (canto sudeste da célula)
-        public float[] V = new float[W * H];
-        public bool[] Ocean = new bool[W * H];
-        public bool[] Wet = new bool[W * H];
+        public float[] Hd;                    // deslocamento da termoclina (m), por célula
+        public float[] VelX, VelY, VelZ;      // m/s, por vértice
+        public bool[] Ocean;                  // por célula
+        public bool[] Wet;                    // por vértice
 
-        readonly float[] _hN = new float[W * H], _uN = new float[W * H], _vN = new float[W * H];
-        readonly float[] _cosC = new float[H], _cosV = new float[H], _cosN = new float[H], _cosS = new float[H];
-        readonly float[] _f = new float[H], _a = new float[H], _dxV = new float[H], _area = new float[H];
-        readonly float[] _latV = new float[H];
-        readonly float[] _tx = new float[H], _ty = new float[H];
-
-        // vento observado (NOAA/NCEP, 12 meses) nos pontos de velocidade; null = vento aproximado
-        float[][] _obsTx, _obsTy;
-        readonly float[] _curTx = new float[W * H], _curTy = new float[W * H];
-        public bool UsingObservedWind => _obsTx != null;
-        float _dy;
-
-        public OceanModel(PlanetData d)
-        {
-            if (d.Width != W || d.Height != H) throw new ArgumentException("O oceano espera uma grade de 1 grau (360x180).");
-            Setup(d);
-        }
-
-        public void Setup(PlanetData d)
-        {
-            double R = RadiusM;
-            _dy = (float)(R * D);
-            for (int r = 0; r < H; r++)
-            {
-                double latC = 89.5 - r, latV = 89.0 - r;
-                _cosC[r] = (float)Math.Cos(latC * D);
-                _cosV[r] = (float)Math.Cos(latV * D);
-                _cosN[r] = (float)Math.Cos((latC + 0.5) * D);
-                _cosS[r] = (float)Math.Cos((latC - 0.5) * D);
-                _latV[r] = (float)latV;
-                _f[r] = (float)(2.0 * OmegaRadS * Math.Sin(latV * D));
-                _a[r] = Visc0 * _cosV[r] * _cosV[r];
-                _dxV[r] = (float)(R * _cosV[r] * D);
-                _area[r] = (float)(R * R * _cosC[r] * D * D);
-            }
-            for (int r = 0; r < H; r++)
-            for (int c = 0; c < W; c++)
-            {
-                int i = r * W + c;
-                Ocean[i] = d.Bed[i] < 0f && d.Ice[i] < 100f && Math.Abs(89.5f - r) < MaxAbsLat;
-            }
-            ComputeWet();
-            Array.Clear(Hd, 0, Hd.Length); Array.Clear(U, 0, U.Length); Array.Clear(V, 0, V.Length);
-        }
+        readonly float[] _hN, _vxN, _vyN, _vzN;
+        readonly float[] _f;                  // Coriolis por vértice
+        readonly float[] _lapW;               // 4 por vértice
+        readonly float[] _tx, _ty, _tz;       // tensão do vento atual por vértice (N/m², 3D)
+        readonly float[] _ex, _ey, _ez, _nx, _ny, _nz;   // base leste/norte por vértice
+        float[][] _obsE, _obsN;               // vento observado (12 meses) por vértice, leste/norte; null = aproximado
+        public bool UsingObservedWind => _obsE != null;
 
         // relevo de alta resolução (opcional): true = abaixo do nível do mar
         bool[] _hiSea;
         int _hiW, _hiH;
 
+        public OceanModel(CubeGrid grid, CubeTerrain terrain)
+        {
+            Grid = grid; Cells = grid.CellCount; Verts = grid.VertexCount;
+            Hd = new float[Cells]; _hN = new float[Cells]; Ocean = new bool[Cells];
+            VelX = new float[Verts]; VelY = new float[Verts]; VelZ = new float[Verts]; Wet = new bool[Verts];
+            _vxN = new float[Verts]; _vyN = new float[Verts]; _vzN = new float[Verts];
+            _f = new float[Verts]; _lapW = new float[4 * Verts];
+            _tx = new float[Verts]; _ty = new float[Verts]; _tz = new float[Verts];
+            _ex = new float[Verts]; _ey = new float[Verts]; _ez = new float[Verts];
+            _nx = new float[Verts]; _ny = new float[Verts]; _nz = new float[Verts];
+            for (int v = 0; v < Verts; v++)
+            {
+                CubeGrid.Basis(grid.VX[v], grid.VY[v], grid.VZ[v], out double ex, out double ey, out double ez, out double nx, out double ny, out double nz);
+                _ex[v] = (float)ex; _ey[v] = (float)ey; _ez[v] = (float)ez;
+                _nx[v] = (float)nx; _ny[v] = (float)ny; _nz[v] = (float)nz;
+            }
+            Setup(terrain);
+        }
+
+        public void Setup(CubeTerrain terrain)
+        {
+            double R = RadiusM;
+            for (int v = 0; v < Verts; v++)
+            {
+                _f[v] = (float)(2.0 * OmegaRadS * Grid.VZ[v]);
+                int n = 0;
+                for (int k = 0; k < 4; k++) if (Grid.VNb[4 * v + k] >= 0) n++;
+                for (int k = 0; k < 4; k++)
+                {
+                    int s = 4 * v + k;
+                    _lapW[s] = Grid.VNb[s] < 0 ? 0f : (float)(4.0 / n / (Grid.VNbDist[s] * R * Grid.VNbDist[s] * R));
+                }
+            }
+            for (int c = 0; c < Cells; c++) Ocean[c] = terrain.IsOcean(c);
+            ComputeWet();
+            Array.Clear(Hd, 0, Hd.Length);
+            Array.Clear(VelX, 0, Verts); Array.Clear(VelY, 0, Verts); Array.Clear(VelZ, 0, Verts);
+        }
+
         /// <summary>
-        /// Usa um relevo mais fino que a grade (ex.: ETOPO a 1/4 de grau) para respeitar barreiras
-        /// estreitas, como istmos e cadeias de ilhas, que a grade de 1° não enxerga. Vale para
-        /// qualquer planeta: só depende do relevo, nada é escrito à mão para a Terra.
+        /// Usa um relevo mais fino que a malha (ex.: ETOPO a 1/4 de grau, linha 0 = norte) para
+        /// respeitar barreiras estreitas, como istmos e cadeias de ilhas. Vale para qualquer planeta.
         /// </summary>
         public void SetHighResElevation(short[] surface, int width, int height)
         {
-            if (surface == null || width % W != 0 || height % H != 0 || width / W != height / H) { _hiSea = null; return; }
+            if (surface == null || width <= 0 || height <= 0) { _hiSea = null; return; }
             _hiW = width; _hiH = height;
             _hiSea = new bool[surface.Length];
             for (int i = 0; i < surface.Length; i++) _hiSea[i] = surface[i] < 0;
             ComputeWet();
         }
 
-        /// <summary>
-        /// Um ponto de velocidade (canto de 4 células) só é molhado se as 4 células forem oceano e,
-        /// no relevo fino, a água das 4 se ligar por dentro desse bloco 2x2 (vizinhança de 4 lados).
-        /// Assim um istmo que corta o bloco fecha a passagem mesmo sendo mais fino que uma célula.
-        /// </summary>
-        void ComputeWet()
+        bool HiSea(double x, double y, double z)
         {
-            int k = _hiSea != null ? _hiW / W : 0;
-            int n = 2 * k;
-            var win = k > 0 ? new bool[n * n] : null;
-            var seen = k > 0 ? new bool[n * n] : null;
-            var stack = k > 0 ? new int[n * n] : null;
-            for (int r = 0; r < H; r++)
-            for (int c = 0; c < W; c++)
-            {
-                int c1 = c == W - 1 ? 0 : c + 1;
-                bool wet = r < H - 1 && Ocean[r * W + c] && Ocean[r * W + c1]
-                           && Ocean[(r + 1) * W + c] && Ocean[(r + 1) * W + c1];
-                if (wet && k > 0)
-                {
-                    for (int y = 0; y < n; y++)
-                    for (int x = 0; x < n; x++)
-                    {
-                        int hc = (c * k + x) % _hiW;
-                        win[y * n + x] = _hiSea[(r * k + y) * _hiW + hc];
-                        seen[y * n + x] = false;
-                    }
-                    int start = -1;
-                    for (int y = 0; y < k && start < 0; y++)
-                    for (int x = 0; x < k; x++) if (win[y * n + x]) { start = y * n + x; break; }
-                    if (start < 0) wet = false;
-                    else
-                    {
-                        int sp = 0;
-                        stack[sp++] = start; seen[start] = true;
-                        while (sp > 0)
-                        {
-                            int q = stack[--sp], y = q / n, x = q % n;
-                            if (x > 0 && win[q - 1] && !seen[q - 1]) { seen[q - 1] = true; stack[sp++] = q - 1; }
-                            if (x < n - 1 && win[q + 1] && !seen[q + 1]) { seen[q + 1] = true; stack[sp++] = q + 1; }
-                            if (y > 0 && win[q - n] && !seen[q - n]) { seen[q - n] = true; stack[sp++] = q - n; }
-                            if (y < n - 1 && win[q + n] && !seen[q + n]) { seen[q + n] = true; stack[sp++] = q + n; }
-                        }
-                        for (int qy = 0; qy < 2 && wet; qy++)
-                        for (int qx = 0; qx < 2 && wet; qx++)
-                        {
-                            bool any = false;
-                            for (int y = qy * k; y < (qy + 1) * k && !any; y++)
-                            for (int x = qx * k; x < (qx + 1) * k; x++) if (seen[y * n + x]) { any = true; break; }
-                            wet = any;
-                        }
-                    }
-                }
-                Wet[r * W + c] = wet;
-                if (!wet) { U[r * W + c] = 0f; V[r * W + c] = 0f; }
-            }
+            CubeGrid.ToLatLon(x, y, z, out float lat, out float lon);
+            int r = (int)((90f - lat) / 180f * _hiH); if (r < 0) r = 0; else if (r >= _hiH) r = _hiH - 1;
+            int c = (int)Math.Floor((lon + 180f) / 360f * _hiW); c = ((c % _hiW) + _hiW) % _hiW;
+            return _hiSea[r * _hiW + c];
         }
 
         /// <summary>
-        /// Impressão digital da configuração que define o estado de equilíbrio: pontos molhados
+        /// Um vértice só é molhado se todas as células em volta forem oceano e, no relevo fino,
+        /// a água delas se ligar por dentro desse pedaço (vizinhança de 4 lados). Assim um istmo
+        /// mais fino que uma célula fecha a passagem.
+        /// </summary>
+        void ComputeWet()
+        {
+            const int S = 12;
+            Parallel.For(0, Verts, () => (new bool[S * S], new int[S * S], new int[S * S]), (v, _, buf) =>
+            {
+                var (sea, label, stack) = buf;
+                bool wet = true;
+                int m = 0;
+                for (int k = 0; k < 4; k++)
+                {
+                    int c = Grid.VCells[4 * v + k];
+                    if (c < 0) break;
+                    m++;
+                    if (!Ocean[c]) wet = false;
+                }
+                if (wet && _hiSea != null)
+                {
+                    double px = Grid.VX[v], py = Grid.VY[v], pz = Grid.VZ[v];
+                    double ex = _ex[v], ey = _ey[v], ez = _ez[v], nx = _nx[v], ny = _ny[v], nz = _nz[v];
+                    double ext = 0;
+                    for (int k = 0; k < m; k++)
+                    {
+                        int c = Grid.VCells[4 * v + k];
+                        double dot = Grid.CX[c] * px + Grid.CY[c] * py + Grid.CZ[c] * pz;
+                        double qx = Grid.CX[c] / dot - px, qy = Grid.CY[c] / dot - py, qz = Grid.CZ[c] / dot - pz;
+                        ext = Math.Max(ext, Math.Max(Math.Abs(qx * ex + qy * ey + qz * ez), Math.Abs(qx * nx + qy * ny + qz * nz)));
+                    }
+                    for (int yy = 0; yy < S; yy++)
+                    for (int xx = 0; xx < S; xx++)
+                    {
+                        double a = (-1.0 + (xx + 0.5) * 2.0 / S) * ext, b = (-1.0 + (yy + 0.5) * 2.0 / S) * ext;
+                        double qx = px + a * ex + b * nx, qy = py + a * ey + b * ny, qz = pz + a * ez + b * nz;
+                        double l = Math.Sqrt(qx * qx + qy * qy + qz * qz); qx /= l; qy /= l; qz /= l;
+                        int q = yy * S + xx;
+                        sea[q] = HiSea(qx, qy, qz);
+                        int best = 0; double bd = -2;
+                        for (int k = 0; k < m; k++)
+                        {
+                            int c = Grid.VCells[4 * v + k];
+                            double d = Grid.CX[c] * qx + Grid.CY[c] * qy + Grid.CZ[c] * qz;
+                            if (d > bd) { bd = d; best = k; }
+                        }
+                        label[q] = best;
+                    }
+                    // inunda a partir da água da primeira célula
+                    int start = -1;
+                    for (int q = 0; q < S * S; q++) if (sea[q] && label[q] == 0) { start = q; break; }
+                    if (start < 0) wet = false;
+                    else
+                    {
+                        int reached = 0, sp = 0;
+                        stack[sp++] = start; sea[start] = false; reached |= 1 << label[start];
+                        while (sp > 0)
+                        {
+                            int q = stack[--sp], y = q / S, x = q % S;
+                            if (x > 0 && sea[q - 1]) { sea[q - 1] = false; reached |= 1 << label[q - 1]; stack[sp++] = q - 1; }
+                            if (x < S - 1 && sea[q + 1]) { sea[q + 1] = false; reached |= 1 << label[q + 1]; stack[sp++] = q + 1; }
+                            if (y > 0 && sea[q - S]) { sea[q - S] = false; reached |= 1 << label[q - S]; stack[sp++] = q - S; }
+                            if (y < S - 1 && sea[q + S]) { sea[q + S] = false; reached |= 1 << label[q + S]; stack[sp++] = q + S; }
+                        }
+                        wet = reached == (1 << m) - 1;
+                    }
+                }
+                Wet[v] = wet;
+                if (!wet) { VelX[v] = VelY[v] = VelZ[v] = 0f; }
+                return buf;
+            }, _ => { });
+        }
+
+        // ---------- Estado salvo ----------
+
+        /// <summary>
+        /// Impressão digital da configuração que define o equilíbrio: malha, pontos molhados
         /// (costas, barreiras), sentido da rotação e tipo de vento. Muda se o planeta for editado.
-        /// FNV-1a de 32 bits.
         /// </summary>
         public uint StateKey()
         {
             uint h = 2166136261u;
             void Add(byte x) { h ^= x; h *= 16777619u; }
+            Add((byte)Grid.N); Add(3);   // 3 = versão do formato do oceano
             for (int i = 0; i < Wet.Length; i++) Add(Wet[i] ? (byte)1 : (byte)0);
             Add(OmegaRadS >= 0 ? (byte)1 : (byte)0);
             Add(UsingObservedWind ? (byte)1 : (byte)0);
             return h;
         }
 
-        /// <summary>
-        /// Carrega um estado já equilibrado: "OCN2", W, H, chave (uint32), depois h, u, v em float32.
-        /// Recusa o arquivo se a chave não bater com a configuração atual (ex.: planeta editado).
-        /// </summary>
+        /// <summary>"OCC1", N, chave, depois h (células) e vx, vy, vz (vértices) em float32.</summary>
         public bool LoadState(byte[] b)
         {
-            if (b == null || b.Length < 12 || b[0] != 'O' || b[1] != 'C' || b[2] != 'N') return false;
-            const int off = 16;
-            if (b[3] != '2' || b.Length < 16 || BitConverter.ToUInt32(b, 12) != StateKey()) return false;
-            if (BitConverter.ToInt32(b, 4) != W || BitConverter.ToInt32(b, 8) != H) return false;
-            int n = W * H;
-            if (b.Length < off + 12 * n) return false;
-            Buffer.BlockCopy(b, off, Hd, 0, 4 * n);
-            Buffer.BlockCopy(b, off + 4 * n, U, 0, 4 * n);
-            Buffer.BlockCopy(b, off + 8 * n, V, 0, 4 * n);
-            for (int i = 0; i < n; i++)
-            {
-                if (!Ocean[i]) Hd[i] = 0f;
-                if (!Wet[i]) { U[i] = 0f; V[i] = 0f; }
-            }
+            if (b == null || b.Length < 12 || b[0] != 'O' || b[1] != 'C' || b[2] != 'C' || b[3] != '1') return false;
+            if (BitConverter.ToInt32(b, 4) != Grid.N || BitConverter.ToUInt32(b, 8) != StateKey()) return false;
+            if (b.Length < 12 + 4 * (Cells + 3 * Verts)) return false;
+            int o = 12;
+            Buffer.BlockCopy(b, o, Hd, 0, 4 * Cells); o += 4 * Cells;
+            Buffer.BlockCopy(b, o, VelX, 0, 4 * Verts); o += 4 * Verts;
+            Buffer.BlockCopy(b, o, VelY, 0, 4 * Verts); o += 4 * Verts;
+            Buffer.BlockCopy(b, o, VelZ, 0, 4 * Verts);
+            for (int c = 0; c < Cells; c++) if (!Ocean[c]) Hd[c] = 0f;
+            for (int v = 0; v < Verts; v++) if (!Wet[v]) VelX[v] = VelY[v] = VelZ[v] = 0f;
             return true;
         }
 
         public byte[] SaveState()
         {
-            int n = W * H;
-            var b = new byte[16 + 12 * n];
-            b[0] = (byte)'O'; b[1] = (byte)'C'; b[2] = (byte)'N'; b[3] = (byte)'2';
-            Buffer.BlockCopy(BitConverter.GetBytes(W), 0, b, 4, 4);
-            Buffer.BlockCopy(BitConverter.GetBytes(H), 0, b, 8, 4);
-            Buffer.BlockCopy(BitConverter.GetBytes(StateKey()), 0, b, 12, 4);
-            Buffer.BlockCopy(Hd, 0, b, 16, 4 * n);
-            Buffer.BlockCopy(U, 0, b, 16 + 4 * n, 4 * n);
-            Buffer.BlockCopy(V, 0, b, 16 + 8 * n, 4 * n);
+            var b = new byte[12 + 4 * (Cells + 3 * Verts)];
+            b[0] = (byte)'O'; b[1] = (byte)'C'; b[2] = (byte)'C'; b[3] = (byte)'1';
+            Buffer.BlockCopy(BitConverter.GetBytes(Grid.N), 0, b, 4, 4);
+            Buffer.BlockCopy(BitConverter.GetBytes(StateKey()), 0, b, 8, 4);
+            int o = 12;
+            Buffer.BlockCopy(Hd, 0, b, o, 4 * Cells); o += 4 * Cells;
+            Buffer.BlockCopy(VelX, 0, b, o, 4 * Verts); o += 4 * Verts;
+            Buffer.BlockCopy(VelY, 0, b, o, 4 * Verts); o += 4 * Verts;
+            Buffer.BlockCopy(VelZ, 0, b, o, 4 * Verts);
             return b;
         }
+
+        // ---------- Vento ----------
 
         /// <summary>
         /// Ventos prescritos até a atmosfera chegar (M2): alísios, ventos de oeste e polares,
@@ -228,38 +247,48 @@ namespace Planeta
         {
             float shift = 0.21f * lagDeclinationDeg;
             float sgn = OmegaRadS >= 0 ? 1f : -1f;
-            for (int r = 0; r < H; r++)
+            for (int v = 0; v < Verts; v++)
             {
-                float phi = _latV[r] - shift;
+                float phi = Grid.VLat[v] - shift;
                 float a = Math.Abs(phi);
                 float west = phi > 0 ? 0.10f : 0.17f;
-                float tx = -0.07f * G((a - 12f) / 12f) + west * G((a - 47f) / 11f) - 0.03f * G((a - 72f) / 8f);
-                float ty = -0.02f * Math.Sign(phi) * G((a - 15f) / 10f);
-                _tx[r] = sgn * tx;
-                _ty[r] = ty;
+                float te = sgn * (-0.07f * G((a - 12f) / 12f) + west * G((a - 47f) / 11f) - 0.03f * G((a - 72f) / 8f));
+                float tn = -0.02f * Math.Sign(phi) * G((a - 15f) / 10f);
+                _tx[v] = te * _ex[v] + tn * _nx[v];
+                _ty[v] = te * _ey[v] + tn * _ny[v];
+                _tz[v] = te * _ez[v] + tn * _nz[v];
             }
         }
 
         static float G(float x) => (float)Math.Exp(-x * x);
 
-        /// <summary>Usa a tensão do vento mensal observada (N/m², centros de célula de 1°).</summary>
+        /// <summary>Tensão do vento mensal observada (N/m², grade lat-lon de 1°, linha 0 = 89,5 N, coluna 0 = 179,5 O).</summary>
         public void SetObservedWind(NoaaField taux, NoaaField tauy)
         {
-            if (taux == null || tauy == null || taux.W != W || taux.H != H || taux.N != 12 || tauy.N != 12) { _obsTx = _obsTy = null; return; }
-            _obsTx = new float[12][]; _obsTy = new float[12][];
-            for (int m = 0; m < 12; m++)
+            if (taux == null || tauy == null || taux.N != 12 || tauy.N != 12 || taux.W != tauy.W || taux.H != tauy.H) { _obsE = _obsN = null; return; }
+            _obsE = new float[12][]; _obsN = new float[12][];
+            int w = taux.W, h = taux.H;
+            for (int m = 0; m < 12; m++) { _obsE[m] = new float[Verts]; _obsN[m] = new float[Verts]; }
+            for (int v = 0; v < Verts; v++)
             {
-                _obsTx[m] = new float[W * H]; _obsTy[m] = new float[W * H];
-                for (int r = 0; r < H; r++)
-                for (int c = 0; c < W; c++)
+                // bilinear nos centros das células de origem
+                double fr = (90.0 - Grid.VLat[v]) / 180.0 * h - 0.5, fc = (Grid.VLon[v] + 180.0) / 360.0 * w - 0.5;
+                int r0 = (int)Math.Floor(fr), c0 = (int)Math.Floor(fc);
+                float tr = (float)(fr - r0), tc = (float)(fc - c0);
+                int ra = Math.Max(0, Math.Min(h - 1, r0)), rb = Math.Max(0, Math.Min(h - 1, r0 + 1));
+                int ca = ((c0 % w) + w) % w, cb = (ca + 1) % w;
+                for (int m = 0; m < 12; m++)
                 {
-                    // média das 4 células em volta do canto (r,c)-(r+1,c+1)
-                    int r1 = r < H - 1 ? r + 1 : r, c1 = c == W - 1 ? 0 : c + 1;
-                    int a = r * W + c, b = r * W + c1, d = r1 * W + c, e = r1 * W + c1;
-                    _obsTx[m][a] = 0.25f * (taux[m, a] + taux[m, b] + taux[m, d] + taux[m, e]);
-                    _obsTy[m][a] = 0.25f * (tauy[m, a] + tauy[m, b] + tauy[m, d] + tauy[m, e]);
+                    _obsE[m][v] = Bilinear(taux, m, w, ra, rb, ca, cb, tr, tc);
+                    _obsN[m][v] = Bilinear(tauy, m, w, ra, rb, ca, cb, tr, tc);
                 }
             }
+        }
+
+        static float Bilinear(NoaaField f, int m, int w, int ra, int rb, int ca, int cb, float tr, float tc)
+        {
+            float a = f[m, ra * w + ca], b = f[m, ra * w + cb], c = f[m, rb * w + ca], d = f[m, rb * w + cb];
+            return (a + (b - a) * tc) * (1 - tr) + (c + (d - c) * tc) * tr;
         }
 
         void InterpolateObservedWind(double dayOfYear)
@@ -267,85 +296,100 @@ namespace Planeta
             double m = (dayOfYear - 15.2) / 30.44;
             int m0 = (((int)Math.Floor(m)) % 12 + 12) % 12, m1 = (m0 + 1) % 12;
             float t = (float)(m - Math.Floor(m));
-            float[] x0 = _obsTx[m0], x1 = _obsTx[m1], y0 = _obsTy[m0], y1 = _obsTy[m1];
-            for (int i = 0; i < W * H; i++)
+            float[] e0 = _obsE[m0], e1 = _obsE[m1], n0 = _obsN[m0], n1 = _obsN[m1];
+            for (int v = 0; v < Verts; v++)
             {
-                _curTx[i] = x0[i] + t * (x1[i] - x0[i]);
-                _curTy[i] = y0[i] + t * (y1[i] - y0[i]);
+                float te = e0[v] + t * (e1[v] - e0[v]), tn = n0[v] + t * (n1[v] - n0[v]);
+                _tx[v] = te * _ex[v] + tn * _nx[v];
+                _ty[v] = te * _ey[v] + tn * _ny[v];
+                _tz[v] = te * _ez[v] + tn * _nz[v];
             }
         }
 
+        // ---------- Passo de tempo ----------
+
         public void Step(float lagDeclinationDeg, double dayOfYear)
         {
-            bool obs = _obsTx != null;
-            if (obs) InterpolateObservedWind(dayOfYear); else ComputeWind(lagDeclinationDeg);
+            if (_obsE != null) InterpolateObservedWind(dayOfYear); else ComputeWind(lagDeclinationDeg);
             float dt = StepSeconds;
+            float R = (float)RadiusM;
+            var g = Grid;
 
-            // 1) continuidade
-            Parallel.For(0, H, r =>
+            // 1) continuidade, por célula
+            Parallel.For(0, Cells, c =>
             {
-                float R = (float)RadiusM;
-                float lenN = R * _cosN[r] * (float)D, lenS = R * _cosS[r] * (float)D;
-                for (int c = 0; c < W; c++)
+                if (!Ocean[c]) { _hN[c] = 0f; return; }
+                float div = 0f;
+                for (int e = 0; e < 4; e++)
                 {
-                    int i = r * W + c;
-                    if (!Ocean[i]) { _hN[i] = 0f; continue; }
-                    int cw = c == 0 ? W - 1 : c - 1;
-                    float uNE = 0, vNE = 0, uNW = 0, vNW = 0;
-                    if (r > 0) { uNE = U[(r - 1) * W + c]; vNE = V[(r - 1) * W + c]; uNW = U[(r - 1) * W + cw]; vNW = V[(r - 1) * W + cw]; }
-                    float uSE = U[i], vSE = V[i], uSW = U[r * W + cw], vSW = V[r * W + cw];
-                    float fe = 0.5f * (uNE + uSE) * _dy, fw = 0.5f * (uNW + uSW) * _dy;
-                    float fn = 0.5f * (vNE + vNW) * lenN, fs = 0.5f * (vSE + vSW) * lenS;
-                    _hN[i] = Hd[i] - dt * H0 * (fe - fw + fn - fs) / _area[r] - dt * Hd[i] / TauH;
+                    int s = 4 * c + e;
+                    int va = g.CellVert[s], vb = g.CellVert[4 * c + (e + 1) % 4];
+                    float vn = 0.5f * ((VelX[va] + VelX[vb]) * g.ENx[s] + (VelY[va] + VelY[vb]) * g.ENy[s] + (VelZ[va] + VelZ[vb]) * g.ENz[s]);
+                    div += vn * (float)g.EdgeLen[s];
                 }
+                div /= (float)g.Area[c] * R;
+                _hN[c] = Hd[c] - dt * H0 * div - dt * Hd[c] / TauH;
             });
-            Array.Copy(_hN, Hd, Hd.Length);
+            Array.Copy(_hN, Hd, Cells);
 
-            // 2) momento com o h novo, Coriolis Crank-Nicolson
-            Parallel.For(0, H, r =>
+            // 2) momento com o h novo, por vértice
+            Parallel.For(0, Verts, v =>
             {
-                float dx = _dxV[r], dy = _dy;
-                float invDx2 = 1f / (dx * dx), invDy2 = 1f / (dy * dy);
-                float A = _a[r];
-                float a = 0.5f * _f[r] * dt, den = 1f + a * a;
-                float forceX = _tx[r] / (Rho * H0), forceY = _ty[r] / (Rho * H0);
-                int rn = r > 0 ? r - 1 : r, rs = r < H - 1 ? r + 1 : r;
-                for (int c = 0; c < W; c++)
+                if (!Wet[v]) { _vxN[v] = _vyN[v] = _vzN[v] = 0f; return; }
+                float gx = 0f, gy = 0f, gz = 0f;
+                for (int k = 0; k < 4; k++)
                 {
-                    int i = r * W + c;
-                    if (!Wet[i]) { _uN[i] = 0f; _vN[i] = 0f; continue; }
-                    int ce = c == W - 1 ? 0 : c + 1, cw = c == 0 ? W - 1 : c - 1;
-                    float h00 = Hd[i], h01 = Hd[r * W + ce], h10 = Hd[(r + 1) * W + c], h11 = Hd[(r + 1) * W + ce];
-                    float dhdx = 0.5f * ((h01 + h11) - (h00 + h10)) / dx;
-                    float dhdy = 0.5f * ((h00 + h01) - (h10 + h11)) / dy;
-
-                    float u = U[i], v = V[i];
-                    float lapU = (U[r * W + ce] + U[r * W + cw] - 2f * u) * invDx2 + (U[rn * W + c] + U[rs * W + c] - 2f * u) * invDy2;
-                    float lapV = (V[r * W + ce] + V[r * W + cw] - 2f * v) * invDx2 + (V[rn * W + c] + V[rs * W + c] - 2f * v) * invDy2;
-
-                    float fx = obs ? _curTx[i] / (Rho * H0) : forceX;
-                    float fy = obs ? _curTy[i] / (Rho * H0) : forceY;
-                    float fu = -Gp * dhdx + fx - Drag * u + A * lapU;
-                    float fv = -Gp * dhdy + fy - Drag * v + A * lapV;
-                    float ru = u + a * v + dt * fu;
-                    float rv = v - a * u + dt * fv;
-                    _uN[i] = (ru + a * rv) / den;
-                    _vN[i] = (rv - a * ru) / den;
+                    int c = g.VCells[4 * v + k];
+                    if (c < 0) break;
+                    float h = Hd[c];
+                    gx += g.GWx[4 * v + k] * h; gy += g.GWy[4 * v + k] * h; gz += g.GWz[4 * v + k] * h;
                 }
+                float invR = 1f / R;
+                float ux = VelX[v], uy = VelY[v], uz = VelZ[v];
+                float lx = 0f, ly = 0f, lz = 0f;
+                for (int k = 0; k < 4; k++)
+                {
+                    int w = g.VNb[4 * v + k];
+                    if (w < 0) break;
+                    float lw = _lapW[4 * v + k];
+                    lx += lw * (VelX[w] - ux); ly += lw * (VelY[w] - uy); lz += lw * (VelZ[w] - uz);
+                }
+                float fx = -Gp * gx * invR + _tx[v] / (Rho * H0) - Drag * ux + Visc * lx;
+                float fy = -Gp * gy * invR + _ty[v] / (Rho * H0) - Drag * uy + Visc * ly;
+                float fz = -Gp * gz * invR + _tz[v] / (Rho * H0) - Drag * uz + Visc * lz;
+
+                // Crank-Nicolson para Coriolis: v' + a k x v' = v - a k x v + dt F
+                float px = (float)g.VX[v], py = (float)g.VY[v], pz = (float)g.VZ[v];
+                float a = 0.5f * _f[v] * dt;
+                float kxux = py * uz - pz * uy, kxuy = pz * ux - px * uz, kxuz = px * uy - py * ux;
+                float rx = ux - a * kxux + dt * fx, ry = uy - a * kxuy + dt * fy, rz = uz - a * kxuz + dt * fz;
+                // tira a parte radial antes de resolver
+                float rd = rx * px + ry * py + rz * pz; rx -= rd * px; ry -= rd * py; rz -= rd * pz;
+                float kxrx = py * rz - pz * ry, kxry = pz * rx - px * rz, kxrz = px * ry - py * rx;
+                float den = 1f + a * a;
+                _vxN[v] = (rx - a * kxrx) / den;
+                _vyN[v] = (ry - a * kxry) / den;
+                _vzN[v] = (rz - a * kxrz) / den;
             });
-            Array.Copy(_uN, U, U.Length);
-            Array.Copy(_vN, V, V.Length);
+            Array.Copy(_vxN, VelX, Verts); Array.Copy(_vyN, VelY, Verts); Array.Copy(_vzN, VelZ, Verts);
         }
 
-        /// <summary>Velocidade no centro de uma célula de 1 grau (média dos 4 cantos).</summary>
-        public void CellVelocity(int r, int c, out float u, out float v)
+        // ---------- Consultas ----------
+
+        /// <summary>Velocidade (leste, norte) num ponto, interpolando os 4 vértices da célula.</summary>
+        public static bool SampleVelocity(CubeGrid g, float[] vx, float[] vy, float[] vz, double lat, double lon, out float east, out float north)
         {
-            int cw = c == 0 ? W - 1 : c - 1;
-            int i0 = r * W + c, i1 = r * W + cw;
-            float un = 0, vn = 0;
-            if (r > 0) { un = U[(r - 1) * W + c] + U[(r - 1) * W + cw]; vn = V[(r - 1) * W + c] + V[(r - 1) * W + cw]; }
-            u = 0.25f * (un + U[i0] + U[i1]);
-            v = 0.25f * (vn + V[i0] + V[i1]);
+            CubeGrid.FromLatLon(lat, lon, out double x, out double y, out double z);
+            int c = g.Locate(x, y, z, out float fi, out float fj);
+            float w0 = (1 - fi) * (1 - fj), w1 = fi * (1 - fj), w2 = fi * fj, w3 = (1 - fi) * fj;
+            int a = g.CellVert[4 * c], b = g.CellVert[4 * c + 1], d = g.CellVert[4 * c + 2], e = g.CellVert[4 * c + 3];
+            float ux = w0 * vx[a] + w1 * vx[b] + w2 * vx[d] + w3 * vx[e];
+            float uy = w0 * vy[a] + w1 * vy[b] + w2 * vy[d] + w3 * vy[e];
+            float uz = w0 * vz[a] + w1 * vz[b] + w2 * vz[d] + w3 * vz[e];
+            CubeGrid.Basis(x, y, z, out double ex, out double ey, out double ez, out double nx, out double ny, out double nz);
+            east = (float)(ux * ex + uy * ey + uz * ez);
+            north = (float)(ux * nx + uy * ny + uz * nz);
+            return true;
         }
     }
 }

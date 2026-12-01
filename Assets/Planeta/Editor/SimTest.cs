@@ -18,14 +18,30 @@ namespace Planeta
             int.TryParse(Environment.GetEnvironmentVariable("PLANETA_TEST_YEARS"), out var y);
             if (y > 0) years = y;
 
+            var swSetup = Stopwatch.StartNew();
             var earth = PlanetData.LoadEarth();
-            var climate = new ClimateModel(earth);
-            var ocean = new OceanModel(earth);
+            var grids = PlanetGrids.Earth(earth);
+            Log($"malhas: clima {grids.ClimateGrid.CellCount} células, oceano {grids.OceanGrid.CellCount} células e {grids.OceanGrid.VertexCount} vértices; " +
+                $"relevo fino {grids.HiW}x{grids.HiH}; montagem {swSetup.Elapsed.TotalSeconds:0.0} s");
+            var climate = new ClimateModel(grids.ClimateGrid, grids.ClimateTerrain);
+            var ocean = new OceanModel(grids.OceanGrid, grids.OceanTerrain);
             ocean.SetObservedWind(NoaaField.Load("noaa_taux"), NoaaField.Load("noaa_tauy"));
-            var etopo = NoaaField.LoadInt16Layer("noaa_etopo", 0, out int ew, out int eh);
-            ocean.SetHighResElevation(etopo, ew, eh);
+            var swWet = Stopwatch.StartNew();
+            ocean.SetHighResElevation(grids.HiResSurface, grids.HiW, grids.HiH);
             int wetN = 0; foreach (var w in ocean.Wet) if (w) wetN++;
-            Log($"vento observado: {ocean.UsingObservedWind}, pontos molhados {wetN}");
+            int oceanN = 0; foreach (var o in ocean.Ocean) if (o) oceanN++;
+            Log($"vento observado: {ocean.UsingObservedWind}, células de oceano {oceanN}, vértices molhados {wetN}, estreitos em {swWet.Elapsed.TotalSeconds:0.0} s");
+            var map = new int[climate.Count];
+            for (int c = 0; c < climate.Count; c++) map[c] = grids.ClimateGrid.CenterVertexIn(grids.OceanGrid, c);
+
+            Log("passagens (true = a água passa): " +
+                $"Panamá {Connected(ocean, 15.5, -75.5, 4.5, -85.5, -2, 25, -100, -65)}, " +
+                $"Suez {Connected(ocean, 33.5, 30.5, 25.5, 35.5, 20, 40, 20, 45)}, " +
+                $"Malásia {Connected(ocean, 5.5, 97.5, 5.5, 105.5, -2, 15, 92, 110)}, " +
+                $"Gibraltar {Connected(ocean, 36.5, -10.5, 36.5, 0.5, 30, 45, -15, 5)}, " +
+                $"Bering {Connected(ocean, 62.5, -172.5, 68.5, -168.5, 55, 75, -180, -155)}, " +
+                $"Drake {Connected(ocean, -58, -75, -58, -50, -66, -50, -85, -40)}");
+
             if (Environment.GetEnvironmentVariable("PLANETA_TEST_COLD") != "1")
             {
                 // mesmo equilíbrio que o jogo usa (calcula e guarda na primeira vez)
@@ -45,25 +61,22 @@ namespace Planeta
                     if (doy < 0) doy += ClimateModel.DaysPerYear;
                     climate.SunPosition(doy, out double dec, out _);
                     swO.Start(); ocean.Step((float)(dec * 180.0 / Math.PI), climate.DayOfYear); swO.Stop();
-                    for (int r = 0; r < ClimateModel.H; r++)
-                    for (int c = 0; c < ClimateModel.W; c++)
-                    {
-                        int k = (2 * r) * OceanModel.W + 2 * c;
-                        climate.OceanU[r * ClimateModel.W + c] = ocean.U[k];
-                        climate.OceanV[r * ClimateModel.W + c] = ocean.V[k];
-                    }
+                    SimulationRunner.SampleOcean(ocean, climate, map);
                     swC.Start(); climate.Step(); swC.Stop();
                 }
                 climate.UpdateDiagnostics();
                 float hMin = float.MaxValue, hMax = float.MinValue, uMax = 0, gulf = 0;
-                for (int i = 0; i < ocean.Hd.Length; i++)
+                var g = ocean.Grid;
+                for (int i = 0; i < ocean.Cells; i++)
                 {
                     if (!ocean.Ocean[i]) continue;
                     hMin = Mathf.Min(hMin, ocean.Hd[i]); hMax = Mathf.Max(hMax, ocean.Hd[i]);
-                    float sp = Mathf.Sqrt(ocean.U[i] * ocean.U[i] + ocean.V[i] * ocean.V[i]);
+                }
+                for (int v = 0; v < ocean.Verts; v++)
+                {
+                    float sp = Mathf.Sqrt(ocean.VelX[v] * ocean.VelX[v] + ocean.VelY[v] * ocean.VelY[v] + ocean.VelZ[v] * ocean.VelZ[v]);
                     uMax = Mathf.Max(uMax, sp);
-                    int r = i / OceanModel.W, c = i % OceanModel.W;
-                    if (r >= 89 - 45 && r < 89 - 30 && c >= 100 && c < 130) gulf = Mathf.Max(gulf, sp);
+                    if (g.VLat[v] >= 30 && g.VLat[v] < 45 && g.VLon[v] >= -80 && g.VLon[v] < -50) gulf = Mathf.Max(gulf, sp);
                 }
                 bool finite = !float.IsNaN(hMin) && !float.IsInfinity(hMax);
                 Log($"ano {yr + 1}: h {hMin:0.0}..{hMax:0.0} m, vel max {uMax:0.000} m/s, Golfo {gulf:0.000} m/s, " +
@@ -77,11 +90,32 @@ namespace Planeta
             Log("SimTest concluído");
         }
 
-        static float At(ClimateModel m, float lat, float lon)
+        static float At(ClimateModel m, float lat, float lon) => m.At(m.SurfaceT, lat, lon);
+
+        /// <summary>A água vai do ponto A ao ponto B sem sair da caixa? (arestas com algum vértice molhado)</summary>
+        static bool Connected(OceanModel o, double latA, double lonA, double latB, double lonB, double lat0, double lat1, double lon0, double lon1)
         {
-            int r = Mathf.Clamp((int)((89f - lat) / 2f), 0, ClimateModel.H - 1);
-            int c = Mathf.Clamp((int)((lon + 179f) / 2f), 0, ClimateModel.W - 1);
-            return m.SurfaceT[r * ClimateModel.W + c];
+            var g = o.Grid;
+            int a = g.LocateLatLon(latA, lonA, out _, out _), b = g.LocateLatLon(latB, lonB, out _, out _);
+            if (!o.Ocean[a] || !o.Ocean[b]) return false;
+            var seen = new bool[g.CellCount];
+            var q = new System.Collections.Generic.Queue<int>();
+            q.Enqueue(a); seen[a] = true;
+            while (q.Count > 0)
+            {
+                int c = q.Dequeue();
+                if (c == b) return true;
+                for (int e = 0; e < 4; e++)
+                {
+                    int n = g.Nb[4 * c + e];
+                    if (seen[n] || !o.Ocean[n]) continue;
+                    if (g.Lat[n] < lat0 || g.Lat[n] > lat1 || g.Lon[n] < lon0 || g.Lon[n] > lon1) continue;
+                    int va = g.CellVert[4 * c + e], vb = g.CellVert[4 * c + (e + 1) % 4];
+                    if (!o.Wet[va] && !o.Wet[vb]) continue;
+                    seen[n] = true; q.Enqueue(n);
+                }
+            }
+            return false;
         }
 
         static void Log(string s) => UnityEngine.Debug.Log("[SimTest] " + s);

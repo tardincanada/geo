@@ -3,7 +3,7 @@ using System;
 namespace Planeta
 {
     /// <summary>
-    /// Modelo de balanço de energia (EBM) 2D, grade lat-lon de 2 graus.
+    /// Modelo de balanço de energia (EBM) 2D na malha de cubo esférico (N = 48, ~1,9°).
     ///
     ///   C dT/dt = Q (1 - albedo) - (A + B T) + div(D grad T)
     ///
@@ -18,10 +18,8 @@ namespace Planeta
     /// </summary>
     public class ClimateModel
     {
-        public const int W = 180, H = 90;
-        public const float CellDeg = 2f;
         public const double DaysPerYear = 365.2422;
-        public const float StepSeconds = 3600f; // passo de 1 hora (estável com D e capacidades abaixo)
+        public const float StepSeconds = 3600f; // passo de 1 hora
 
         // ---------- Parâmetros editáveis ----------
         public float ObliquityDeg = 23.44f;
@@ -39,88 +37,75 @@ namespace Planeta
         const float COcean = 4.0e6f * 60f; // camada de mistura de 60 m
         const float AlbedoFrozen = 0.62f;
         const float Lapse = 0.0065f;    // K/m
-        const float ZonalCap = 0.12f;
+        const float MaxNeighbourWeight = 0.22f; // estabilidade da difusão explícita nas células menores
+
+        public readonly CubeGrid Grid;
+        public readonly int Count;
+        public double RadiusM = 6.371e6;
 
         // ---------- Estado ----------
-        public float[] T = new float[W * H];           // °C no nível do mar
-        public float[] SurfaceT = new float[W * H];    // °C na superfície (com altitude)
-        public float[] Albedo = new float[W * H];
-        public float[] Frozen = new float[W * H];      // 0..1 neve / gelo marinho / gelo continental
-        public float[] SnowLand = new float[W * H];    // cobertura de neve se o pixel for terra (para o desenho)
-        public float[] IceSea = new float[W * H];      // gelo marinho se o pixel for mar (para o desenho)
-        public float[] AnnualMean = new float[W * H];  // média do último ano completo (superfície)
-        public float[] RowInsolation = new float[H];   // média diária W/m² por latitude
+        public float[] T, SurfaceT, Albedo, Frozen, SnowLand, IceSea, AnnualMean, Insolation;
         public double Day;                             // dias desde 1 de janeiro do ano 0
         public int CompletedYears;
         public bool HasAnnualMean;
 
-        readonly float[] _next = new float[W * H];
-        readonly float[] _annualAcc = new float[W * H];
+        /// <summary>Correntes do oceano no centro de cada célula (vetor 3D tangente, m/s). Transportam calor no mar.</summary>
+        public float[] OceanVX, OceanVY, OceanVZ;
+
+        readonly float[] _next, _annualAcc;
         double _annualSeconds;
         int _accYear;
-
-        readonly bool[] _ocean = new bool[W * H];
-        readonly bool[] _sheet = new bool[W * H];
-        readonly float[] _lapse = new float[W * H];
-        readonly float[] _baseAlbedo = new float[W * H];
-        readonly float[] _sinLat = new float[H], _cosLat = new float[H], _tanLat = new float[H];
-        readonly float[] _cosFace = new float[H + 1];
-        readonly float[] _fluxRow = new float[W];
-        readonly float _dPhi = (float)(CellDeg * Math.PI / 180.0);
+        readonly bool[] _ocean, _sheet;
+        readonly float[] _lapse, _baseAlbedo, _sinLat, _cosLat;
+        readonly float[] _diffW;     // 4 por célula: D * L / (d * A) (W/m²/K por K de diferença)
+        readonly float[] _advW;      // 4 por célula: L / A (1/m), vezes a velocidade normal = taxa
+        // insolação por faixa de latitude (0,25°), interpolada para cada célula
+        const int QBins = 721;
+        readonly float[] _qBand = new float[QBins];
 
         public bool IsOcean(int i) => _ocean[i];
 
-        /// <summary>Correntes do oceano no centro de cada célula de 2° (m/s). Transportam calor no mar.</summary>
-        public float[] OceanU = new float[W * H];
-        public float[] OceanV = new float[W * H];
-        public const double RadiusM = 6.371e6;
-
-        public ClimateModel(PlanetData earth)
+        public ClimateModel(CubeGrid grid, CubeTerrain terrain)
         {
-            for (int r = 0; r < H; r++)
+            Grid = grid; Count = grid.CellCount;
+            T = new float[Count]; SurfaceT = new float[Count]; Albedo = new float[Count]; Frozen = new float[Count];
+            SnowLand = new float[Count]; IceSea = new float[Count]; AnnualMean = new float[Count]; Insolation = new float[Count];
+            OceanVX = new float[Count]; OceanVY = new float[Count]; OceanVZ = new float[Count];
+            _next = new float[Count]; _annualAcc = new float[Count];
+            _ocean = new bool[Count]; _sheet = new bool[Count];
+            _lapse = new float[Count]; _baseAlbedo = new float[Count];
+            _sinLat = new float[Count]; _cosLat = new float[Count];
+            _diffW = new float[4 * Count]; _advW = new float[4 * Count];
+            for (int c = 0; c < Count; c++)
             {
-                double lat = (89.0 - CellDeg * r) * Math.PI / 180.0;
-                _sinLat[r] = (float)Math.Sin(lat);
-                _cosLat[r] = (float)Math.Cos(lat);
-                _tanLat[r] = (float)Math.Tan(lat);
+                _sinLat[c] = (float)grid.CZ[c];
+                _cosLat[c] = (float)Math.Sqrt(Math.Max(0.0, 1.0 - grid.CZ[c] * grid.CZ[c]));
+                for (int e = 0; e < 4; e++)
+                {
+                    int s = 4 * c + e;
+                    _diffW[s] = (float)(D * grid.EdgeLen[s] / (grid.EdgeDist[s] * grid.Area[c]));
+                    _advW[s] = (float)(grid.EdgeLen[s] / (grid.Area[c] * RadiusM));
+                }
             }
-            for (int f = 0; f <= H; f++)
-                _cosFace[f] = (float)Math.Max(0.0, Math.Cos((90.0 - CellDeg * f) * Math.PI / 180.0));
-            LoadSurface(earth);
+            LoadSurface(terrain);
             ResetTemperature();
         }
 
-        /// <summary>Lê relevo e gelo da grade de 1 grau, média 2x2.</summary>
-        public void LoadSurface(PlanetData d)
+        public void LoadSurface(CubeTerrain t)
         {
-            for (int r = 0; r < H; r++)
-            for (int c = 0; c < W; c++)
+            for (int i = 0; i < Count; i++)
             {
-                float bed = 0, ice = 0;
-                for (int dr = 0; dr < 2; dr++)
-                for (int dc = 0; dc < 2; dc++)
-                {
-                    int k = d.Index(2 * r + dr, 2 * c + dc);
-                    bed += d.Bed[k]; ice += d.Ice[k];
-                }
-                bed *= 0.25f; ice *= 0.25f;
-                int i = r * W + c;
-                _sheet[i] = ice > 100f;
-                _ocean[i] = bed < 0f && !_sheet[i];
-                _lapse[i] = Lapse * (Math.Max(bed, 0f) + ice);
-                float p2 = 0.5f * (3f * _sinLat[r] * _sinLat[r] - 1f);
+                _sheet[i] = t.Ice[i] > 100f;
+                _ocean[i] = t.IsOcean(i);
+                _lapse[i] = Lapse * t.Surface(i);
+                float p2 = 0.5f * (3f * _sinLat[i] * _sinLat[i] - 1f);
                 _baseAlbedo[i] = (_ocean[i] ? 0.29f : 0.30f) + 0.07f * p2;
             }
         }
 
         public void ResetTemperature()
         {
-            for (int r = 0; r < H; r++)
-            for (int c = 0; c < W; c++)
-            {
-                int i = r * W + c;
-                T[i] = 28f - 45f * _sinLat[r] * _sinLat[r];
-            }
+            for (int i = 0; i < Count; i++) T[i] = 28f - 45f * _sinLat[i] * _sinLat[i];
             Day = 0; CompletedYears = 0; HasAnnualMean = false;
             Array.Clear(_annualAcc, 0, _annualAcc.Length);
             _annualSeconds = 0; _accYear = 0;
@@ -128,7 +113,6 @@ namespace Planeta
             UpdateDiagnostics();
         }
 
-        /// <summary>Roda anos inteiros para equilibrar o clima (use fora da thread principal).</summary>
         public void Spinup(int years)
         {
             int steps = (int)(years * DaysPerYear * 86400.0 / StepSeconds);
@@ -137,7 +121,7 @@ namespace Planeta
 
         // ---------- Órbita ----------
 
-        /// <summary>Declinação solar (rad) e distância Terra-Sol (UA) para um dia do ano.</summary>
+        /// <summary>Declinação solar (rad) e distância ao Sol (UA) para um dia do ano.</summary>
         public void SunPosition(double dayOfYear, out double declination, out double distance)
         {
             double e = Eccentricity;
@@ -150,18 +134,27 @@ namespace Planeta
 
         public double DayOfYear => Day - Math.Floor(Day / DaysPerYear) * DaysPerYear;
 
+        /// <summary>Insolação média do dia numa latitude (W/m²).</summary>
+        public static double DailyInsolation(double latRad, double dec, double k)
+        {
+            double x = -Math.Tan(latRad) * Math.Tan(dec);
+            if (x > 1) x = 1; else if (x < -1) x = -1;
+            double h0 = Math.Acos(x);
+            return Math.Max(0.0, k * (h0 * Math.Sin(latRad) * Math.Sin(dec) + Math.Cos(latRad) * Math.Cos(dec) * Math.Sin(h0)));
+        }
+
         void ComputeInsolation(double dayOfYear)
         {
             SunPosition(dayOfYear, out double dec, out double r);
-            double sinDec = Math.Sin(dec), cosDec = Math.Cos(dec), tanDec = Math.Tan(dec);
             double k = SolarConstant / Math.PI / (r * r);
-            for (int row = 0; row < H; row++)
+            for (int b = 0; b < QBins; b++)
+                _qBand[b] = (float)DailyInsolation((-90.0 + b * 0.25) * Math.PI / 180.0, dec, k);
+            for (int i = 0; i < Count; i++)
             {
-                double x = -_tanLat[row] * tanDec;
-                if (x > 1) x = 1; else if (x < -1) x = -1;
-                double h0 = Math.Acos(x);
-                double q = k * (h0 * _sinLat[row] * sinDec + _cosLat[row] * cosDec * Math.Sin(h0));
-                RowInsolation[row] = (float)Math.Max(0.0, q);
+                float x = (Grid.Lat[i] + 90f) * 4f;
+                int b = (int)x; if (b >= QBins - 1) b = QBins - 2;
+                float t = x - b;
+                Insolation[i] = _qBand[b] + t * (_qBand[b + 1] - _qBand[b]);
             }
         }
 
@@ -172,85 +165,61 @@ namespace Planeta
             float dt = StepSeconds;
             ComputeInsolation(DayOfYear);
             float A = A0 - 5.35f * (float)Math.Log(Math.Max(Co2Ppm, 1f) / Co2Ref);
-            float dLam = _dPhi;
-            float invDphi = 1f / _dPhi;
-
-            // fluxo meridional na face norte de cada linha: guardamos a face anterior
-            for (int c = 0; c < W; c++) _fluxRow[c] = 0f; // face 0 (polo norte)
-
-            for (int r = 0; r < H; r++)
+            var nb = Grid.Nb;
+            for (int i = 0; i < Count; i++)
             {
-                float q = RowInsolation[r];
-                float cosC = _cosLat[r];
-                float faceS = _cosFace[r + 1];
-                float zonalBase = D * dt / (cosC * dLam * cosC * dLam);
-                int rowStart = r * W;
-                for (int c = 0; c < W; c++)
+                float t = T[i];
+                bool ocean = _ocean[i];
+                float ts = t - _lapse[i];
+
+                float frozen = ocean ? Clamp01((-1.8f - ts) / 4f) : Clamp01((0f - ts) / 10f);
+                if (_sheet[i]) frozen = 1f;
+                float a = _baseAlbedo[i] + frozen * (AlbedoFrozen - _baseAlbedo[i]);
+                if (_sheet[i] && a < AlbedoFrozen) a = AlbedoFrozen;
+
+                float cap = (ocean && t >= -1.8f) ? COcean : CLand; // gelo marinho isola o oceano
+                float k0 = dt / cap;
+
+                // difusão (calor levado pela atmosfera e pelo oceano) e advecção pelas correntes
+                float diff = 0f, adv = 0f;
+                bool advect = ocean && t > -1.8f;
+                float vx = OceanVX[i], vy = OceanVY[i], vz = OceanVZ[i];
+                for (int e = 0; e < 4; e++)
                 {
-                    int i = rowStart + c;
-                    float t = T[i];
-                    bool ocean = _ocean[i];
-                    float ts = t - _lapse[i];
-
-                    // albedo
-                    float frozen = ocean ? Clamp01((-1.8f - ts) / 4f) : Clamp01((0f - ts) / 10f);
-                    if (_sheet[i]) frozen = 1f;
-                    float a = _baseAlbedo[i] + frozen * (AlbedoFrozen - _baseAlbedo[i]);
-                    if (_sheet[i] && a < AlbedoFrozen) a = AlbedoFrozen;
-
-                    float cap = (ocean && t >= -1.8f) ? COcean : CLand; // gelo marinho isola o oceano
-
-                    // difusão meridional (fluxo para o norte positivo na convenção D*cos*(Tnorte-Tsul))
-                    float fluxN = _fluxRow[c];
-                    float fluxS = 0f;
-                    if (r < H - 1) fluxS = D * faceS * (t - T[i + W]) * invDphi;
-                    float merid = -(fluxS - fluxN) * invDphi / cosC;
-                    _fluxRow[c] = fluxS;
-
-                    // difusão zonal (coeficiente limitado perto dos polos)
-                    float tl = T[rowStart + (c == 0 ? W - 1 : c - 1)];
-                    float tr = T[rowStart + (c == W - 1 ? 0 : c + 1)];
-                    float kz = zonalBase / cap; if (kz > ZonalCap) kz = ZonalCap;
-
-                    // advecção de calor pelas correntes (upwind), só no mar sem gelo
-                    float adv = 0f;
-                    if (ocean && t > -1.8f)
+                    int s = 4 * i + e, j = nb[s];
+                    float w = _diffW[s] * k0;
+                    if (w > MaxNeighbourWeight) w = MaxNeighbourWeight;
+                    diff += w * (T[j] - t);
+                    if (advect && _ocean[j])
                     {
-                        float uo = OceanU[i], vo = OceanV[i];
-                        float te = _ocean[rowStart + (c == W - 1 ? 0 : c + 1)] ? tr : t;
-                        float tw = _ocean[rowStart + (c == 0 ? W - 1 : c - 1)] ? tl : t;
-                        float tn = (r > 0 && _ocean[i - W]) ? T[i - W] : t;
-                        float tsn = (r < H - 1 && _ocean[i + W]) ? T[i + W] : t;
-                        float dx = (float)(RadiusM * cosC * dLam), dy = (float)(RadiusM * _dPhi);
-                        adv = -((uo > 0 ? uo * (t - tw) : uo * (te - t)) / dx + (vo > 0 ? vo * (t - tsn) : vo * (tn - t)) / dy);
+                        // água entrando por esta aresta traz a temperatura do vizinho (upwind)
+                        float un = vx * Grid.ENx[s] + vy * Grid.ENy[s] + vz * Grid.ENz[s];
+                        if (un < 0f) adv += -un * _advW[s] * (T[j] - t);
                     }
-
-                    float net = q * (1f - a) - (A + B * t);
-                    _next[i] = t + dt * (net + merid) / cap + (tl + tr - 2f * t) * kz + dt * adv;
-
-                    Albedo[i] = a;
-                    Frozen[i] = frozen;
                 }
+
+                float net = Insolation[i] * (1f - a) - (A + B * t);
+                _next[i] = t + net * k0 + diff + dt * adv;
+                Albedo[i] = a;
+                Frozen[i] = frozen;
             }
+            Array.Copy(_next, T, Count);
 
-            Array.Copy(_next, T, T.Length);
-
-            // médias anuais
-            for (int i = 0; i < T.Length; i++) _annualAcc[i] += (T[i] - _lapse[i]) * dt;
+            for (int i = 0; i < Count; i++) _annualAcc[i] += (T[i] - _lapse[i]) * dt;
             _annualSeconds += dt;
             Day += dt / 86400.0;
             int year = (int)Math.Floor(Day / DaysPerYear);
             if (year != _accYear)
             {
                 float inv = (float)(1.0 / _annualSeconds);
-                for (int i = 0; i < T.Length; i++) { AnnualMean[i] = _annualAcc[i] * inv; _annualAcc[i] = 0f; }
+                for (int i = 0; i < Count; i++) { AnnualMean[i] = _annualAcc[i] * inv; _annualAcc[i] = 0f; }
                 _annualSeconds = 0; _accYear = year; CompletedYears++; HasAnnualMean = true;
             }
         }
 
         public void UpdateDiagnostics()
         {
-            for (int i = 0; i < T.Length; i++)
+            for (int i = 0; i < Count; i++)
             {
                 float ts = T[i] - _lapse[i];
                 SurfaceT[i] = ts;
@@ -259,15 +228,11 @@ namespace Planeta
             }
         }
 
-        /// <summary>Média global ponderada por área (°C, superfície).</summary>
+        /// <summary>Média global ponderada por área.</summary>
         public float GlobalMean(float[] field)
         {
             double s = 0, w = 0;
-            for (int r = 0; r < H; r++)
-            {
-                double cw = _cosLat[r];
-                for (int c = 0; c < W; c++) { s += field[r * W + c] * cw; w += cw; }
-            }
+            for (int i = 0; i < Count; i++) { s += field[i] * Grid.Area[i]; w += Grid.Area[i]; }
             return (float)(s / w);
         }
 
@@ -275,14 +240,16 @@ namespace Planeta
         public float FrozenFraction(bool north)
         {
             double s = 0, w = 0;
-            int r0 = north ? 0 : H / 2, r1 = north ? H / 2 : H;
-            for (int r = r0; r < r1; r++)
+            for (int i = 0; i < Count; i++)
             {
-                double cw = _cosLat[r];
-                for (int c = 0; c < W; c++) { s += Frozen[r * W + c] * cw; w += cw; }
+                if ((Grid.Lat[i] >= 0f) != north) continue;
+                s += Frozen[i] * Grid.Area[i]; w += Grid.Area[i];
             }
             return (float)(s / w);
         }
+
+        /// <summary>Valor de um campo (por célula) num ponto lat/lon, célula mais próxima.</summary>
+        public float At(float[] field, double lat, double lon) => field[Grid.LocateLatLon(lat, lon, out _, out _)];
 
         static float Clamp01(float x) => x < 0f ? 0f : (x > 1f ? 1f : x);
     }
