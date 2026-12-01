@@ -253,7 +253,7 @@ namespace Planeta
 
             string hint = _vr
                 ? "Gatilho direito: aponta e clica (no painel ou no globo)\nGrip: gira o globo · os dois grips: tamanho · Y: centraliza"
-                : "Clique no globo para ver um ponto · arraste para girar · roda: zoom\nH: esconde o painel · O: vista telescópica · espaço: pausa · L: camada · +/-: velocidade";
+                : "Clique no globo para ver um ponto · arraste para girar · roda: zoom\nH: painel · O: telescópio · espaço: pausa · L: camada · +/-: velocidade";
             ui.Box(new Rect(0, H - 12, W, 12), UiPanel.BgLight, -0.05f);
             ui.Text(new Rect(4, H - 11, W - 8, 10), hint, 2.7f, UiPanel.TextDim, TextAnchor.UpperLeft);
             ui.End();
