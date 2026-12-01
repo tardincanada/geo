@@ -119,7 +119,8 @@ namespace Planeta
             bool pressed = held && !_mouseHeldPrev, released = !held && _mouseHeldPrev;
             _mouseHeldPrev = held;
             var ray = _cam.ScreenPointToRay(mp);
-            bool onPanel = _panelVisible && _panel.Raycast(ray, out var pp, out _);
+            Vector2 pp = default;
+            bool onPanel = _panelVisible && _panel.Raycast(ray, out pp, out _);
             if (pressed) { _pressOnPanel = onPanel; _mouseDownPos = mp; }
             _panel.PointerValid = onPanel;
             _panel.Pointer = pp;
@@ -135,7 +136,8 @@ namespace Planeta
             var o = _rig.TransformPoint(R.AimValid ? R.AimPosition : R.Position);
             var dir = (_rig.rotation * (R.AimValid ? R.AimRotation : R.Rotation)) * Vector3.forward;
             var ray = new Ray(o, dir);
-            bool onPanel = _panelVisible && _panel.Raycast(ray, out var pp, out float dist);
+            Vector2 pp = default; float dist = 0f;
+            bool onPanel = _panelVisible && _panel.Raycast(ray, out pp, out dist);
             _panel.PointerValid = onPanel;
             _panel.Pointer = pp;
             _panel.PressedThisFrame = onPanel && R.TriggerDown;
