@@ -380,6 +380,12 @@ namespace Planeta
             }
         }
 
+        /// <summary>
+        /// Diagnóstico (só com atmosfera): calor acumulado na água por célula, J/m², em 4 termos
+        /// [4i] atmosfera, [4i+1] difusão, [4i+2] correntes, [4i+3] água que sobe. Null = desligado.
+        /// </summary>
+        public double[] Budget;
+
         void StepWithAtmosphere(float dt)
         {
             var nb = Grid.Nb;
@@ -412,6 +418,11 @@ namespace Planeta
                     // calor que chega à água (W/m²): atmosfera (sob o gelo, o que o gelo conduz para cima e o
                     // derretimento por cima), vizinhos, correntes e água que sobe
                     float q = AtmHeat[i] + diff + COcean * (adv * OceanHeatFactor + up);
+                    if (Budget != null)
+                    {
+                        Budget[4 * i] += AtmHeat[i] * dt; Budget[4 * i + 1] += diff * dt;
+                        Budget[4 * i + 2] += COcean * adv * OceanHeatFactor * dt; Budget[4 * i + 3] += COcean * up * dt;
+                    }
                     float ice = IceThick[i];
                     float tn;
                     if (ice > 0f)

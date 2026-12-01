@@ -89,6 +89,13 @@ namespace Planeta
             climate.UpdateDiagnostics();
             Log($"partida (sem atmosfera): T global {climate.GlobalMean(climate.SurfaceT):0.0} C, AMOC {AmocNow(ocean):0.0} Sv, {sw.Elapsed.TotalSeconds:0} s");
 
+            // mudanças do clima só para o modo com atmosfera (depois da partida, que fica igual à do jogo)
+            climate.UpwellT = Env("PLANETA_UPWELL_T", climate.UpwellT);
+            climate.UpwellFactor = Env("PLANETA_UPWELL_FACTOR", climate.UpwellFactor);
+            climate.OceanHeatFactor = Env("PLANETA_OCEAN_HEAT_FACTOR", climate.OceanHeatFactor);
+            climate.Budget = new double[4 * climate.Count];
+            Log($"clima com atmosfera: difusão do mar {climate.OceanDiffusion}, água que sobe {climate.UpwellT} °C x{climate.UpwellFactor}, correntes x{climate.OceanHeatFactor}");
+
             // 2) atmosfera sozinha sobre o mar do clima, para sair do repouso
             using var coupler = new AtmosphereCoupler(new AtmosphereModel(grids.ClimateGrid, grids.ClimateTerrain));
             var atm = coupler.Atm;
@@ -222,6 +229,25 @@ namespace Planeta
                 Log($"  balanço: topo {(toaIn - toaRefl - toaOlr) / area:+0.0;-0.0} W/m² (sol {toaIn / area:0}, albedo {toaRefl / Math.Max(toaIn, 1e-9):0.000}, OLR {toaOlr / area:0}); " +
                     $"mar aberto {heat / Math.Max(oceanArea, 1e-12):+0.0;-0.0} W/m² em {oceanArea / Math.Max(oceanArea + iceArea, 1e-12):0.00} do mar, sob gelo {heatIce / Math.Max(iceArea, 1e-12):+0.0;-0.0}; terra T média {landTs / Math.Max(landA, 1e-12):0.0} °C");
                 Compare(cg, atm, modM, modIce, modN, obsLand, obsSst, obsIce);
+                if (climate.Budget != null)
+                {
+                    // de onde vem o calor da água (W/m², média do ano no mar): global e por faixa
+                    double yrSec = hoursPerYear * 3600.0;
+                    var bs = new double[nb, 4]; var ba = new double[nb]; var gs = new double[4]; double ga = 0;
+                    for (int c = 0; c < cg.CellCount; c++)
+                    {
+                        if (!isSea(c)) continue;
+                        double a = cg.Area[c]; int b = Band(cg.Lat[c]);
+                        for (int k = 0; k < 4; k++) { double v = climate.Budget[4 * c + k] / yrSec * a; bs[b, k] += v; gs[k] += v; }
+                        ba[b] += a; ga += a;
+                    }
+                    Log($"  calor da água do mar, média global W/m²: atmosfera {gs[0] / ga:+0.0;-0.0}, difusão {gs[1] / ga:+0.0;-0.0}, correntes {gs[2] / ga:+0.0;-0.0}, água que sobe {gs[3] / ga:+0.0;-0.0}");
+                    var bb = new System.Text.StringBuilder("  por faixa atm/difusão/correntes/sobe:");
+                    for (int b = 0; b < nb; b++)
+                        if (ba[b] > 0) bb.Append($" {(b * 10 - 85):0}:{bs[b, 0] / ba[b]:0}/{bs[b, 1] / ba[b]:0}/{bs[b, 2] / ba[b]:0}/{bs[b, 3] / ba[b]:0}");
+                    Log(bb.ToString());
+                    Array.Clear(climate.Budget, 0, climate.Budget.Length);
+                }
                 Log($"  ano {yr + 1}: T global {climate.GlobalMean(climate.SurfaceT):0.0} C (Terra ~14,5), " +
                     $"chuva {prec / Math.Max(area, 1e-9) * 86400:0.00} evap {evap / Math.Max(area, 1e-9) * 86400:0.00} mm/dia, rios {ocean.RiverTotalSv:0.00} Sv (Ártico {ocean.RiverArcticSv:0.000}), " +
                     $"gelo N {climate.FrozenFraction(true):0.00} S {climate.FrozenFraction(false):0.00}, massa do ar {(atm.TotalMass() / mass0 - 1) * 100:+0.000;-0.000}%");
