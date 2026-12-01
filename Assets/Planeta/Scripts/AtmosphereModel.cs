@@ -90,8 +90,8 @@ namespace Planeta
         float[][] _sstMonths;
 
         readonly ComputeShader _cs;
-        readonly int _kCell, _kVert, _kUpdC, _kUpdV, _kHsC, _kHsV, _kPhC, _kPhV;
-        readonly int _gC, _gV;
+        readonly int _kCell, _kVert, _kUpdC, _kUpdV, _kHsC, _kHsV, _kPhC, _kPhV, _kUpd;
+        readonly int _gC, _gV, _gA;
 
         // estados: 0 = início do passo, A e B = estágios, C = fim (troca com 0)
         ComputeBuffer _ps0, _psA, _psB, _psC, _pt0, _ptA, _ptB, _ptC, _v0, _vA, _vB, _vC, _pq0, _pqA, _pqB, _pqC;
@@ -121,9 +121,9 @@ namespace Planeta
             _kCell = _cs.FindKernel("CellColumn"); _kVert = _cs.FindKernel("VertexMomentum");
             _kUpdC = _cs.FindKernel("UpdateCells"); _kUpdV = _cs.FindKernel("UpdateVerts");
             _kHsC = _cs.FindKernel("HeldSuarezCells"); _kHsV = _cs.FindKernel("HeldSuarezVerts");
-            _kPhC = _cs.FindKernel("PhysicsCells"); _kPhV = _cs.FindKernel("PhysicsVerts");
-            _gC = (NC + 63) / 64; _gV = (NV + 63) / 64;
-            foreach (int k in new[] { _kCell, _kVert, _kUpdC, _kUpdV, _kHsC, _kHsV, _kPhC, _kPhV })
+            _kPhC = _cs.FindKernel("PhysicsCells"); _kPhV = _cs.FindKernel("PhysicsVerts"); _kUpd = _cs.FindKernel("UpdateAll");
+            _gC = (NC + 63) / 64; _gV = (NV + 63) / 64; _gA = (Math.Max(NC, NV) + 63) / 64;
+            foreach (int k in new[] { _kCell, _kVert, _kUpdC, _kUpdV, _kHsC, _kHsV, _kPhC, _kPhV, _kUpd })
                 if (!_cs.IsSupported(k)) throw new Exception("o compute shader AtmosphereDynamics não compilou nesta placa (veja os erros de shader no log)");
 
             SurfaceElevM = new float[NC];
@@ -213,7 +213,7 @@ namespace Planeta
             _sigMid.SetData(sm); _dSig.SetData(ds); _sigInt.SetData(SigmaInt);
             _kind.SetData(SurfaceKind); _sst.SetData(SeaTempK);
 
-            foreach (int k in new[] { _kCell, _kVert, _kUpdC, _kUpdV, _kHsC, _kHsV, _kPhC, _kPhV })
+            foreach (int k in new[] { _kCell, _kVert, _kUpdC, _kUpdV, _kHsC, _kHsV, _kPhC, _kPhV, _kUpd })
             {
                 _cs.SetBuffer(k, "SigmaMid", _sigMid); _cs.SetBuffer(k, "DSigma", _dSig); _cs.SetBuffer(k, "SigmaInt", _sigInt);
             }
@@ -228,6 +228,7 @@ namespace Planeta
                  "CellDiagR", _diag, "SdotR", _sdot, "DVW", _dv);
             Bind(_kUpdC, "DPsR", _dps, "DPTR", _dpt, "DPQR", _dpq);
             Bind(_kUpdV, "DVR", _dv, "VertPos", _vertPos);
+            Bind(_kUpd, "DPsR", _dps, "DPTR", _dpt, "DPQR", _dpq, "DVR", _dv, "VertPos", _vertPos);
             Bind(_kHsC, "CellPos", _cellPos);
         }
 
@@ -476,13 +477,11 @@ namespace Planeta
             cb.DispatchCompute(_cs, _kCell, _gC, 1, 1);
             cb.SetComputeBufferParam(_cs, _kVert, "PsIn", psIn); cb.SetComputeBufferParam(_cs, _kVert, "VIn", vIn);
             cb.DispatchCompute(_cs, _kVert, _gV, 1, 1);
-            cb.SetComputeBufferParam(_cs, _kUpdC, "Ps0", _ps0); cb.SetComputeBufferParam(_cs, _kUpdC, "PT0", _pt0);
-            cb.SetComputeBufferParam(_cs, _kUpdC, "PQ0", _pq0);
-            cb.SetComputeBufferParam(_cs, _kUpdC, "PsOut", psOut); cb.SetComputeBufferParam(_cs, _kUpdC, "PTOut", ptOut);
-            cb.SetComputeBufferParam(_cs, _kUpdC, "PQOut", pqOut);
-            cb.DispatchCompute(_cs, _kUpdC, _gC, 1, 1);
-            cb.SetComputeBufferParam(_cs, _kUpdV, "V0", _v0); cb.SetComputeBufferParam(_cs, _kUpdV, "VOut", vOut);
-            cb.DispatchCompute(_cs, _kUpdV, _gV, 1, 1);
+            cb.SetComputeBufferParam(_cs, _kUpd, "Ps0", _ps0); cb.SetComputeBufferParam(_cs, _kUpd, "PT0", _pt0);
+            cb.SetComputeBufferParam(_cs, _kUpd, "PQ0", _pq0); cb.SetComputeBufferParam(_cs, _kUpd, "V0", _v0);
+            cb.SetComputeBufferParam(_cs, _kUpd, "PsOut", psOut); cb.SetComputeBufferParam(_cs, _kUpd, "PTOut", ptOut);
+            cb.SetComputeBufferParam(_cs, _kUpd, "PQOut", pqOut); cb.SetComputeBufferParam(_cs, _kUpd, "VOut", vOut);
+            cb.DispatchCompute(_cs, _kUpd, _gA, 1, 1);
         }
 
         /// <summary>Copia o estado da placa para Ps, PT e Vel (espera a placa terminar).</summary>

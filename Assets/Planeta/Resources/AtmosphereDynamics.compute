@@ -13,6 +13,7 @@
 #pragma kernel VertexMomentum
 #pragma kernel UpdateCells
 #pragma kernel UpdateVerts
+#pragma kernel UpdateAll
 #pragma kernel HeldSuarezCells
 #pragma kernel HeldSuarezVerts
 #pragma kernel PhysicsCells
@@ -618,5 +619,30 @@ void PhysicsVerts(uint3 id : SV_DispatchThreadID)
         float w = DSigma[k] + DSigma[k + 1];
         VRW[k * NV + v] = u0 + d * DSigma[k + 1] / w;
         VRW[(k + 1) * NV + v] = u1 - d * DSigma[k] / w;
+    }
+}
+
+// UpdateCells e UpdateVerts juntos num só despacho (uma linha por célula e/ou vértice)
+[numthreads(64, 1, 1)]
+void UpdateAll(uint3 id : SV_DispatchThreadID)
+{
+    int i = (int)id.x;
+    if (i < NC)
+    {
+        PsOut[i] = Ps0[i] + StageDt * DPsR[i];
+        [unroll] for (int k = 0; k < K; k++)
+        {
+            PTOut[k * NC + i] = PT0[k * NC + i] + StageDt * DPTR[k * NC + i];
+            PQOut[k * NC + i] = max(PQ0[k * NC + i] + StageDt * DPQR[k * NC + i], 0.0);
+        }
+    }
+    if (i < NV)
+    {
+        float3 r = VertPos[i];
+        [unroll] for (int k2 = 0; k2 < K; k2++)
+        {
+            float3 u = V0[k2 * NV + i] + StageDt * DVR[k2 * NV + i];
+            VOut[k2 * NV + i] = u - dot(u, r) * r;
+        }
     }
 }
