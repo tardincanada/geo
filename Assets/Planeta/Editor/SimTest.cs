@@ -107,10 +107,24 @@ namespace Planeta
             for (int yr = 0; yr < years; yr++)
             {
                 Array.Clear(janSum, 0, janSum.Length); Array.Clear(julSum, 0, julSum.Length); janN = julN = 0;
+                double iceNmax = 0, iceNmin = 1e9, iceSmax = 0, iceSmin = 1e9; float drakeSep = 0;
                 for (int s = 0; s < stepsPerYear; s++)
                 {
                     if (s % 24 == 12)
                     {
+                        // área de gelo marinho por hemisfério (milhões de km²), máximos e mínimos do ano
+                        climate.UpdateDiagnostics();
+                        double iceN = 0, iceS = 0, R2 = 6.371e6 * 6.371e6 / 1e12;
+                        for (int c = 0; c < climate.Count; c++)
+                        {
+                            if (!climate.IsOcean(c)) continue;
+                            double a = climate.IceSea[c] * climate.Grid.Area[c] * R2;
+                            if (climate.Grid.Lat[c] >= 0) iceN += a; else iceS += a;
+                        }
+                        iceNmax = Math.Max(iceNmax, iceN); iceNmin = Math.Min(iceNmin, iceN);
+                        iceSmax = Math.Max(iceSmax, iceS); iceSmin = Math.Min(iceSmin, iceS);
+                        double dd = climate.DayOfYear;
+                        if (dd >= 244 && dd < 274) drakeSep = Math.Max(drakeSep, climate.At(climate.IceSea, -58f, -65f));
                         double d = climate.DayOfYear;
                         bool jan = d < 31, jul = d >= 181 && d < 212;
                         if (jan || jul)
@@ -146,6 +160,7 @@ namespace Planeta
                     if (g.VLat[v] >= 30 && g.VLat[v] < 45 && g.VLon[v] >= -80 && g.VLon[v] < -50) gulf = Mathf.Max(gulf, sp);
                 }
                 ocean.UpdateDiagnostics();
+                Log($"  gelo marinho (milhões de km²): norte {iceNmin:0.0}..{iceNmax:0.0} (Terra ~4,5..15), sul {iceSmin:0.0}..{iceSmax:0.0} (Terra ~3..18); gelo no Drake 58S65W em setembro {drakeSep:0.00} (Terra ~0)");
                 var cs = new System.Text.StringBuilder("  jan/jul modelo (real):");
                 for (int k = 0; k < cities.Length; k++)
                     cs.Append($" {cities[k].name} {janSum[k] / Math.Max(1, janN):0}/{julSum[k] / Math.Max(1, julN):0} ({cities[k].jan:0}/{cities[k].jul:0});");
