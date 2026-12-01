@@ -159,7 +159,7 @@ namespace Planeta
         /// Versão da física do clima: aumentar sempre que uma mudança no código alterar o resultado,
         /// para que partidas salvas em disco sejam recalculadas.
         /// </summary>
-        public const int PhysicsVersion = 4;   // 3 = ventos dominantes com passo estável
+        public const int PhysicsVersion = 5;   // 5 = gelo marinho isola aos poucos   // 3 = ventos dominantes com passo estável
 
         /// <summary>Impressão digital dos parâmetros que mudam o clima equilibrado.</summary>
         public uint ParamKey()
@@ -270,13 +270,15 @@ namespace Planeta
                 float a = _baseAlbedo[i] + frozen * (AlbedoFrozen - _baseAlbedo[i]);
                 if (_sheet[i] && a < AlbedoFrozen) a = AlbedoFrozen;
 
-                float cap = (ocean && t >= -1.8f) ? COcean : CLand; // gelo marinho isola o oceano
+                // o gelo marinho isola o oceano aos poucos, conforme cobre a célula: antes a capacidade caía de
+                // uma vez (24x) ao passar de -1,8 °C, e o inverno congelava mares inteiros (gelo exagerado)
+                float cap = ocean ? COcean + frozen * (CLand - COcean) : CLand;
                 float k0 = dt / cap;
 
                 // difusão (calor levado pela atmosfera e pelo oceano) e advecção pelas correntes
                 float diff = 0f, adv = 0f, air = 0f, wsum = 0f;
                 float airK = dt * Math.Min(1f, CAir / cap);
-                bool advect = ocean && t > -1.8f;
+                bool advect = ocean && frozen < 1f;
                 float vx = OceanVX[i], vy = OceanVY[i], vz = OceanVZ[i];
                 for (int e = 0; e < 4; e++)
                 {
