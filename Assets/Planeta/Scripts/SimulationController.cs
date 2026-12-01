@@ -427,7 +427,9 @@ namespace Planeta
             _camPitch = Mathf.Clamp(_camPitch - drag.y * 0.25f, -85f, 85f);
             _camDist = Mathf.Clamp(_camDist * Mathf.Pow(0.9f, AppInput.MouseScroll()), 0.5f, 5f);
 
-            var rot = Quaternion.Euler(_camPitch, _camYaw, 0f);
+            // a câmera gira em volta do eixo do próprio planeta (inclinado pela obliquidade), com o norte
+            // para cima na tela: arrastar para os lados gira em volta dos polos de verdade
+            var rot = _globeT.rotation * Quaternion.Euler(_camPitch, _camYaw, 0f);
             _cam.transform.position = _globeT.position + rot * (Vector3.back * (_parallelView ? ParallelCamDist : _camDist));
             // desloca a imagem (não a câmera) para o globo ficar no meio da parte da tela livre do painel;
             // mover a câmera de lado deixaria o globo achatado pela perspectiva
