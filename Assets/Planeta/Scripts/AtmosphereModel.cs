@@ -95,7 +95,17 @@ namespace Planeta
 
         // estados: 0 = início do passo, A e B = estágios, C = fim (troca com 0)
         ComputeBuffer _ps0, _psA, _psB, _psC, _pt0, _ptA, _ptB, _ptC, _v0, _vA, _vB, _vC, _pq0, _pqA, _pqB, _pqC;
-        ComputeBuffer _dpq, _land, _sfcDiag3;
+        ComputeBuffer _dpq, _land, _sfcDiag3, _acc, _stressAcc;
+        Vector4[] _accRead;
+        int _accSteps;
+
+        // ---------- Médias desde a última troca com o oceano (TakeCouplingAverages) ----------
+        /// <summary>Calor que entra no mar (W/m²; sob gelo marinho, negativo = o mar perde para o gelo), por célula.</summary>
+        public readonly float[] CoupleHeat;
+        /// <summary>Chuva + neve, evaporação e escoamento do solo (kg/m²/s = mm/s), por célula.</summary>
+        public readonly float[] CouplePrecip, CoupleEvap, CoupleRunoff;
+        /// <summary>Tensão do vento na superfície (N/m², vetor 3D tangente), por vértice da malha da atmosfera.</summary>
+        public readonly Vector3[] CoupleStress;
         ComputeBuffer _dps, _dpt, _diag, _sdot, _dv;
         ComputeBuffer _cellVert, _cellNb, _edgeLen, _diffW, _edgeN, _edgeT, _area, _phiS, _cellPos;
         ComputeBuffer _vertCells, _vertNb, _gw, _lapW, _vertPos, _cor, _sigMid, _dSig, _sigInt;
@@ -145,6 +155,10 @@ namespace Planeta
             _sigMid = F(L); _dSig = F(L); _sigInt = F(L + 1);
             _insol = F(NC); _kind = F(NC); _sst = F(NC); _ts = F(NC);
             _sfcDiag = new ComputeBuffer(NC, 16); _sfcDiag2 = new ComputeBuffer(NC, 16); _stress = F3(NV);
+            _acc = new ComputeBuffer(NC, 16); _stressAcc = F3(NV);
+            CoupleHeat = new float[NC]; CouplePrecip = new float[NC]; CoupleEvap = new float[NC]; CoupleRunoff = new float[NC];
+            CoupleStress = new Vector3[NV]; _accRead = new Vector4[NC];
+            ClearAccumulators();
             Setup();
         }
 
@@ -205,7 +219,8 @@ namespace Planeta
             }
             Bind(_kPhC, "CellVert", _cellVert, "Insol", _insol, "SfcKind", _kind, "SstIn", _sst, "TsRW", _ts,
                  "SfcDiagW", _sfcDiag, "SfcDiag2W", _sfcDiag2, "SfcDiag3W", _sfcDiag3, "LandRW", _land);
-            Bind(_kPhV, "VertCells", _vertCells, "SfcKind", _kind, "SstIn", _sst, "StressW", _stress);
+            Bind(_kPhV, "VertCells", _vertCells, "SfcKind", _kind, "SstIn", _sst, "StressW", _stress, "StressAccW", _stressAcc);
+            _cs.SetBuffer(_kPhC, "AccW", _acc);
             Bind(_kCell, "CellVert", _cellVert, "CellNb", _cellNb, "EdgeLenM", _edgeLen, "DiffW", _diffW,
                  "EdgeN", _edgeN, "EdgeT", _edgeT, "AreaM", _area, "PhiS", _phiS,
                  "DPsW", _dps, "DPTW", _dpt, "DPQW", _dpq, "CellDiagW", _diag, "SdotW", _sdot);
@@ -291,6 +306,7 @@ namespace Planeta
                 _cs.Dispatch(_kPhC, _gC, 1, 1);
                 _cs.SetBuffer(_kPhV, "PsIn", _ps0); _cs.SetBuffer(_kPhV, "VRW", _v0);
                 _cs.Dispatch(_kPhV, _gV, 1, 1);
+                _accSteps++;
             }
             else
             {
@@ -395,6 +411,48 @@ namespace Planeta
             _sfcDiag.GetData(SfcDiag); _sfcDiag2.GetData(SfcDiag2); _stress.GetData(Stress);
         }
 
+        void ClearAccumulators()
+        {
+            _acc.SetData(new Vector4[NC]); _stressAcc.SetData(new Vector3[NV]);
+            _accSteps = 0;
+        }
+
+        /// <summary>
+        /// Lê as médias dos fluxos de superfície desde a última chamada (calor para o mar, chuva,
+        /// evaporação, escoamento, tensão do vento) para CoupleHeat etc., e zera as somas.
+        /// Devolve false se nenhum passo com física rodou.
+        /// </summary>
+        public bool TakeCouplingAverages()
+        {
+            if (_accSteps == 0) return false;
+            _acc.GetData(_accRead); _stressAcc.GetData(CoupleStress);
+            float inv = 1f / _accSteps;
+            for (int c = 0; c < NC; c++)
+            {
+                var a = _accRead[c];
+                CoupleHeat[c] = a.x * inv; CouplePrecip[c] = a.y * inv; CoupleEvap[c] = a.z * inv; CoupleRunoff[c] = a.w * inv;
+            }
+            for (int v = 0; v < NV; v++) CoupleStress[v] *= inv;
+            ClearAccumulators();
+            return true;
+        }
+
+        /// <summary>
+        /// Tensão do vento (leste, norte; N/m²) num ponto qualquer, interpolando os vértices da
+        /// malha da atmosfera (para levar ao oceano, que tem outra malha).
+        /// </summary>
+        public void StressAt(double x, double y, double z, out float east, out float north)
+        {
+            int c = Grid.Locate(x, y, z, out float fi, out float fj);
+            float w0 = (1 - fi) * (1 - fj), w1 = fi * (1 - fj), w2 = fi * fj, w3 = (1 - fi) * fj;
+            var g = Grid;
+            Vector3 s = w0 * CoupleStress[g.CellVert[4 * c]] + w1 * CoupleStress[g.CellVert[4 * c + 1]]
+                      + w2 * CoupleStress[g.CellVert[4 * c + 2]] + w3 * CoupleStress[g.CellVert[4 * c + 3]];
+            CubeGrid.Basis(x, y, z, out double ex, out double ey, out double ez, out double nx, out double ny, out double nz);
+            east = (float)(s.x * ex + s.y * ey + s.z * ez);
+            north = (float)(s.x * nx + s.y * ny + s.z * nz);
+        }
+
         // ---------- Consultas (sobre o último ReadBack) ----------
 
         public float Theta(int k, int c) => PT[k * NC + c] / Ps[c];
@@ -423,7 +481,7 @@ namespace Planeta
                                       _cellVert, _cellNb, _edgeLen, _diffW, _edgeN, _edgeT, _area, _phiS, _cellPos,
                                       _vertCells, _vertNb, _gw, _lapW, _vertPos, _cor, _sigMid, _dSig, _sigInt,
                                       _insol, _kind, _sst, _ts, _sfcDiag, _sfcDiag2, _stress,
-                                      _pq0, _pqA, _pqB, _pqC, _dpq, _land, _sfcDiag3 })
+                                      _pq0, _pqA, _pqB, _pqC, _dpq, _land, _sfcDiag3, _acc, _stressAcc })
                 b?.Release();
         }
     }

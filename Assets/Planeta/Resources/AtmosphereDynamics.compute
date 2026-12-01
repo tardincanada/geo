@@ -59,6 +59,9 @@ RWStructuredBuffer<float4> SfcDiagW;  // (Ts, OLR, albedo da superfície, calor 
 RWStructuredBuffer<float4> SfcDiag2W; // (sol absorvido na superfície, infravermelho líquido, fluxo líquido para a superfície, sol refletido ao espaço)
 RWStructuredBuffer<float4> SfcDiag3W; // (chuva+neve kg/m²/s, evaporação kg/m²/s, cobertura de nuvens, água na coluna kg/m²)
 RWStructuredBuffer<float3> StressW;   // tensão do vento na superfície (N/m²), por vértice
+// somas para o acoplamento (zeradas pelo C# a cada troca com o oceano)
+RWStructuredBuffer<float4> AccW;      // (calor para o mar W/m², chuva+neve, evaporação, escoamento do solo kg/m²/s) somados a cada passo
+RWStructuredBuffer<float3> StressAccW;
 
 // Held-Suarez (teste da dinâmica seca)
 float HsT0, HsDTy, HsDThz, HsKa, HsKs, HsKf, HsSigmaB;
@@ -535,6 +538,8 @@ void PhysicsCells(uint3 id : SV_DispatchThreadID)
     bool snowing = Tas < 273.15;
     float lwNet = D[K] - U[K];
     float net = swSfc + lwNet - H - Lsfc * E;
+    float oceanHeat = sea ? (seaIce ? -2.0 * (SeaIceT - Ts) : net) : 0;   // sob o gelo: calor que o mar perde para o gelo
+    float runoff = 0;
     if (!sea || seaIce)
     {
         float C = (kind > 0.5 && kind < 1.5) ? CLand : CIce;
@@ -555,7 +560,7 @@ void PhysicsCells(uint3 id : SV_DispatchThreadID)
                 land.y -= melt; Ts -= melt * Lf / C; rainIn += melt;
             }
             land.x += rainIn;
-            if (land.x > BucketCap) { land.z += land.x - BucketCap; land.x = BucketCap; }
+            if (land.x > BucketCap) { runoff = land.x - BucketCap; land.z += runoff; land.x = BucketCap; }
             land.x = max(land.x, 0);
         }
     }
@@ -570,6 +575,7 @@ void PhysicsCells(uint3 id : SV_DispatchThreadID)
     SfcDiagW[c] = float4(Ts, U[0], alb, H);
     SfcDiag2W[c] = float4(swSfc, lwNet, net, S * refl + swSfcIn * alb);
     SfcDiag3W[c] = float4(precip, E, cloud, pw);
+    AccW[c] += float4(oceanHeat, precip, E, runoff / Dt);
 }
 
 [numthreads(64, 1, 1)]
@@ -596,6 +602,7 @@ void PhysicsVerts(uint3 id : SV_DispatchThreadID)
     ub /= (1 + a);
     VRW[(K - 1) * NV + v] = ub;
     StressW[v] = rho * cd * spd * ub;
+    StressAccW[v] += rho * cd * spd * ub;
 
     // esponja no topo: segura os jatos da estratosfera (o modelo não tem ondas de gravidade que fazem isso)
     VRW[v] *= exp(-SpongeRate * Dt);
