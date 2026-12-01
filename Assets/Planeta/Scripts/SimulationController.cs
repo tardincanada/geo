@@ -14,6 +14,7 @@ namespace Planeta
         static void Boot()
         {
             if (FindFirstObjectByType<SimulationController>() != null) return;
+            if (Environment.GetEnvironmentVariable("PLANETA_NO_BOOT") == "1") return;   // testes do editor que usam o modo Play sem o jogo
             new GameObject("Planeta").AddComponent<SimulationController>();
         }
 

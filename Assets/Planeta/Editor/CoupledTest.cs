@@ -30,6 +30,7 @@ namespace Planeta
         public static void Run()
         {
             UnityEditor.SessionState.SetBool(Key, true);
+            Environment.SetEnvironmentVariable("PLANETA_NO_BOOT", "1");   // o jogo não sobe junto no modo Play
             UnityEditor.SceneManagement.EditorSceneManager.NewScene(UnityEditor.SceneManagement.NewSceneSetup.DefaultGameObjects);
             UnityEditor.EditorApplication.update += Tick;
             UnityEditor.EditorApplication.EnterPlaymode();
