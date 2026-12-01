@@ -441,9 +441,9 @@ namespace Planeta
                 }
             }
             // por par: a melhor ligação sempre; num par com bolsão pequeno, também outras ligações a mais de
-            // 2 células de distância das já aceitas (do lado da bacia grande)
+            // ~1,4 célula de distância das já aceitas (do lado da bacia grande; o canal de Bering tem ~1,7 entre os lados)
             const int PocketCells = 40;
-            double minDot = Math.Cos(2.5 * (Math.PI / 2) / g.N);
+            double minDot = Math.Cos(1.4 * (Math.PI / 2) / g.N);   // mais de ~1,4 célula de distância
             var byPair = new Dictionary<(int, int), List<(int a, int b, int d, int big)>>();
             foreach (var kv in found)
             {
