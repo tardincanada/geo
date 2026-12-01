@@ -47,7 +47,7 @@ namespace Planeta
         public float TauCo2PerLn = 0.2f;      // acréscimo por ln(CO2/280)
         public float KappaVap = 0.07f;        // m²/kg de vapor
         public float CloudTau = 1.5f;
-        public float RhCloud = 0.8f, RhCloudHigh = 0.9f, RhConv = 0.8f;
+        public float RhCloud = 0.85f, RhCloudHigh = 0.9f, RhConv = 0.8f;
         public float CdSea = 1.3e-3f, CdLand = 3e-3f, Gust = 2f;
         public float CLand = 1e6f, CIce = 2e6f;
         public float AlbSea = 0.07f, AlbSeaIce = 0.55f, AlbLand = 0.22f, AlbSnow = 0.65f, AlbSheet = 0.75f;
