@@ -220,7 +220,8 @@ namespace Planeta
         {
             uint h = 2166136261u;
             void Add(byte x) { h ^= x; h *= 16777619u; }
-            Add((byte)Grid.N); Add(7);   // 7 = versão do oceano (sal com rios, difusão de h, afundamento só em mar fundo)
+            Add((byte)Grid.N); Add(8);   // 8 = versão do oceano (rios, gelo perene sem convecção, difusão de h, afundamento só em mar fundo)
+            foreach (var b in BitConverter.GetBytes(PerennialIceStartC)) Add(b);
             foreach (var b in BitConverter.GetBytes(RunoffFraction)) Add(b);
             foreach (var b in BitConverter.GetBytes(HDiff)) Add(b);
             foreach (var b in BitConverter.GetBytes(SinkDepthRange)) Add(b);

@@ -50,7 +50,7 @@ namespace Planeta
                 $"Suez {Connected(ocean, 33.5, 30.5, 25.5, 35.5, 20, 40, 20, 45)}, " +
                 $"Malásia {Connected(ocean, 6.0, 95.5, 5.5, 105.5, -2, 15, 92, 110)}, " +
                 $"Gibraltar {Connected(ocean, 36.5, -10.5, 37.5, 4.0, 30, 45, -15, 8)}, " +
-                $"Bering {Connected(ocean, 60.0, -178.0, 70.0, -166.0, 55, 75, -180, -155)}, " +
+                $"Bering {Connected(ocean, 60.0, -178.0, 70.0, -166.0, 55, 75, -195, -155)}, " +
                 $"Drake {Connected(ocean, -58, -75, -58, -50, -66, -50, -85, -40)}");
 
             if (Environment.GetEnvironmentVariable("PLANETA_TEST_COLD") != "1")
@@ -180,7 +180,8 @@ namespace Planeta
                 {
                     int n = g.Nb[4 * c + e];
                     if (seen[n] || !o.Ocean[n]) continue;
-                    if (g.Lat[n] < lat0 || g.Lat[n] > lat1 || g.Lon[n] < lon0 || g.Lon[n] > lon1) continue;
+                    float ln = g.Lon[n]; if (ln > lon1) ln -= 360f;   // caixas que passam de -180 (ex.: mar de Bering)
+                    if (g.Lat[n] < lat0 || g.Lat[n] > lat1 || ln < lon0 || ln > lon1) continue;
                     int va = g.CellVert[4 * c + e], vb = g.CellVert[4 * c + (e + 1) % 4];
                     if (!o.Wet[va] && !o.Wet[vb]) continue;
                     seen[n] = true; q.Enqueue(n);

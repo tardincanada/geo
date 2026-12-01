@@ -121,6 +121,8 @@ namespace Planeta
         public static void CoupleOceanToClimate(OceanModel ocean, ClimateModel climate, PlanetGrids p)
         {
             ocean.ClimateT = climate.T;
+            ocean.ClimateAnnualT = climate.AnnualMean;
+            ocean.ClimateAnnualReady = () => climate.HasAnnualMean;
             ocean.ClimateCell = new int[ocean.Cells];
             for (int c = 0; c < ocean.Cells; c++) ocean.ClimateCell[c] = p.ClimateGrid.Parent(p.OceanGrid, c);
         }

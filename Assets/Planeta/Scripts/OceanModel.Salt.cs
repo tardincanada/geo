@@ -36,6 +36,9 @@ namespace Planeta
 
         /// <summary>Temperatura no nível do mar do modelo de clima, por célula da malha do clima.</summary>
         public float[] ClimateT;
+        /// <summary>Temperatura média do último ano no clima (para saber onde o gelo marinho dura o ano todo).</summary>
+        public float[] ClimateAnnualT;
+        public Func<bool> ClimateAnnualReady;
         /// <summary>Para cada célula do oceano, a célula do clima que a contém.</summary>
         public int[] ClimateCell;
 
@@ -96,8 +99,10 @@ namespace Planeta
             ResetSalt();
         }
 
-        /// <summary>Fração da chuva sobre a terra que chega ao mar pelos rios (Terra: ~0,35).</summary>
-        public float RunoffFraction = 0.35f;
+        /// <summary>Fração da chuva sobre a terra que chega ao mar pelos rios (0,6 com a chuva da NOAA dá ~1,2 Sv, como na Terra).</summary>
+        public float RunoffFraction = 0.6f;
+        /// <summary>Média anual (°C) abaixo da qual o gelo marinho começa a durar o ano todo, e a faixa até cobrir tudo.</summary>
+        public float PerennialIceStartC = -6f, PerennialIceRangeC = 6f;
         /// <summary>Último cálculo: vazão total dos rios (Sv) e quanto vai para o mar ao norte de 65° N.</summary>
         public float RiverTotalSv, RiverArcticSv;
 
@@ -244,6 +249,7 @@ namespace Planeta
         {
             float R = (float)RadiusM;
             double north = 0, south = 0, area = 0;
+            bool annualOk = ClimateAnnualT != null && ClimateCell != null && ClimateAnnualReady != null && ClimateAnnualReady();
             for (int c = 0; c < Cells; c++)
             {
                 if (!Ocean[c]) { Sigma[c] = 0f; Sink[c] = 0f; continue; }
@@ -254,6 +260,8 @@ namespace Planeta
                 // a água densa só desce se houver mar fundo embaixo da camada de cima: em plataformas
                 // rasas (mar de Barents raso, golfos, canais) ela fica e se espalha pelo fundo
                 float deep = Bed != null ? Clamp01((-Bed[c] - H0) / SinkDepthRange) : 1f;
+                // gelo marinho o ano todo isola a água do ar frio: sem perda de calor forte, não há convecção funda
+                if (annualOk) deep *= 1f - Clamp01((PerennialIceStartC - ClimateAnnualT[ClimateCell[c]]) / PerennialIceRangeC);
                 float w = SinkMax * Clamp01(x) * Clamp01(thick) * deep;
                 Sink[c] = w;
                 double q = w * Grid.Area[c] * R * R;
