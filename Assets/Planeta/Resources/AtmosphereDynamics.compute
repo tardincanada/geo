@@ -149,9 +149,11 @@ void CellColumn(uint3 id : SV_DispatchThreadID)
     [unroll] for (int e2 = 0; e2 < 4; e2++)
     {
         int n = CompI(nb, e2);
-        lapRed += Comp(dw, e2) * (psNb[e2] * exp(PhiS[n] / (Rd * TrefPs)) - ps * red);
+        float redN = exp(PhiS[n] / (Rd * TrefPs));
+        // fluxo antissimétrico entre as duas células: conserva a massa
+        lapRed += Comp(dw, e2) * (psNb[e2] * redN - ps * red) * 2.0 / (red + redN);
     }
-    DPsW[c] = dps + DiffPs * lapRed / red;
+    DPsW[c] = dps + DiffPs * lapRed;
 
     // temperatura e geopotencial (hidrostático, de baixo para cima)
     float T[K];
