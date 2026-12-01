@@ -16,8 +16,12 @@ namespace Planeta
         public bool IsOcean(int c) => SeaFrac[c] >= 0.5f && Ice[c] < 100f;
         public float Surface(int c) => Math.Max(Bed[c], 0f) + Ice[c];
 
-        /// <summary>bed(i) e ice(i) para o pixel i = linha * w + coluna.</summary>
-        public static CubeTerrain FromLatLon(CubeGrid g, int w, int h, Func<int, float> bed, Func<int, float> ice)
+        /// <summary>
+        /// bed(i) e ice(i) para o pixel i = linha * w + coluna. sea(i), se dado, diz se o pixel é mar
+        /// (superfície abaixo do nível do mar); sem ele, vale rocha abaixo de 0 e sem gelo espesso.
+        /// Lagos com fundo abaixo do nível do mar (superfície acima) não contam como mar.
+        /// </summary>
+        public static CubeTerrain FromLatLon(CubeGrid g, int w, int h, Func<int, float> bed, Func<int, float> ice, Func<int, bool> sea = null)
         {
             int n = g.CellCount;
             var sb = new double[n]; var si = new double[n]; var ss = new double[n]; var sw = new double[n];
@@ -32,7 +36,7 @@ namespace Planeta
                     int i = r * w + c;
                     float b = bed(i), ic = ice(i);
                     sb[cell] += b * wt; si[cell] += ic * wt; sw[cell] += wt;
-                    if (b < 0f && ic < 100f) ss[cell] += wt;
+                    if (sea != null ? sea(i) : (b < 0f && ic < 100f)) ss[cell] += wt;
                 }
             }
             var t = new CubeTerrain { Bed = new float[n], Ice = new float[n], SeaFrac = new float[n] };
@@ -49,7 +53,7 @@ namespace Planeta
                     int col = ((int)Math.Floor((g.Lon[c] + 180.0) / 360.0 * w) % w + w) % w;
                     int i = r * w + col;
                     t.Bed[c] = bed(i); t.Ice[c] = ice(i);
-                    t.SeaFrac[c] = t.Bed[c] < 0f && t.Ice[c] < 100f ? 1f : 0f;
+                    t.SeaFrac[c] = (sea != null ? sea(i) : (t.Bed[c] < 0f && t.Ice[c] < 100f)) ? 1f : 0f;
                 }
             }
             return t;
@@ -85,7 +89,8 @@ namespace Planeta
             if (surfaceHiRes != null && rock != null && rw == hiW && rh == hiH)
             {
                 var s = surfaceHiRes;
-                return FromLatLon(g, hiW, hiH, i => rock[i], i => s[i] > 0 && s[i] > rock[i] ? s[i] - Math.Max(rock[i], (short)0) : 0f);
+                return FromLatLon(g, hiW, hiH, i => rock[i], i => s[i] > 0 && s[i] > rock[i] ? s[i] - Math.Max(rock[i], (short)0) : 0f,
+                    i => s[i] < 0 && rock[i] < 0);
             }
             return FromLatLon(g, fallback.Width, fallback.Height, i => fallback.Bed[i], i => fallback.Ice[i]);
         }

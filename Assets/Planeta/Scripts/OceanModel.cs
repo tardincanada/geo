@@ -39,6 +39,8 @@ namespace Planeta
         /// de uma célula para outra em ~1 semana e mexe pouco nas feições maiores.
         /// </summary>
         public float HDiff = 1500f;
+        /// <summary>Profundidade média do fundo em cada célula (m, negativa no mar).</summary>
+        public float[] Bed { get; private set; }
         readonly float[] _hDiffW;
 
         public readonly CubeGrid Grid;
@@ -99,6 +101,7 @@ namespace Planeta
             }
             for (int s = 0; s < 4 * Cells; s++)
                 _hDiffW[s] = (float)(Grid.EdgeLen[s] / (Grid.EdgeDist[s] * Grid.Area[s / 4] * R * R));
+            Bed = terrain.Bed;
             for (int c = 0; c < Cells; c++) Ocean[c] = terrain.IsOcean(c);
             ComputeWet();
             ResetSalt();
@@ -212,8 +215,10 @@ namespace Planeta
         {
             uint h = 2166136261u;
             void Add(byte x) { h ^= x; h *= 16777619u; }
-            Add((byte)Grid.N); Add(5);   // 5 = versão do oceano (com sal e difusão de h)
+            Add((byte)Grid.N); Add(6);   // 6 = versão do oceano (sal, difusão de h, afundamento só em mar fundo)
             foreach (var b in BitConverter.GetBytes(HDiff)) Add(b);
+            foreach (var b in BitConverter.GetBytes(SinkDepthRange)) Add(b);
+            foreach (var b in BitConverter.GetBytes(SinkMax)) Add(b);
             for (int i = 0; i < Wet.Length; i++) Add(Wet[i] ? (byte)1 : (byte)0);
             Add(OmegaRadS >= 0 ? (byte)1 : (byte)0);
             Add(UsingObservedWind ? (byte)1 : (byte)0);

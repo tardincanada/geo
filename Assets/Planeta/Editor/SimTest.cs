@@ -33,9 +33,10 @@ namespace Planeta
             if (float.TryParse(Environment.GetEnvironmentVariable("PLANETA_DEEP_SIGMA"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float ds)) ocean.DeepSigma = ds;
             if (float.TryParse(Environment.GetEnvironmentVariable("PLANETA_STRAIT_SPEED"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float ss)) ocean.StraitSpeed = ss;
             if (float.TryParse(Environment.GetEnvironmentVariable("PLANETA_H_DIFF"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float hd)) ocean.HDiff = hd;
+            if (float.TryParse(Environment.GetEnvironmentVariable("PLANETA_SINK_MAX"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float sm)) ocean.SinkMax = sm;
             var map = new int[climate.Count];
             for (int c = 0; c < climate.Count; c++) map[c] = grids.ClimateGrid.CenterVertexIn(grids.OceanGrid, c);
-            Log($"HDiff {ocean.HDiff} m²/s, DeepSigma {ocean.DeepSigma}, StraitSpeed {ocean.StraitSpeed}, dados de sal: {ocean.HasSaltData}");
+            Log($"HDiff {ocean.HDiff} m²/s, SinkMax {ocean.SinkMax}, DeepSigma {ocean.DeepSigma}, StraitSpeed {ocean.StraitSpeed}, dados de sal: {ocean.HasSaltData}");
             Log($"estreitos achados: {ocean.StraitCount}");
             foreach (var st in ocean.StraitList())
                 Log($"  estreito {st.latA:0.0},{st.lonA:0.0} <-> {st.latB:0.0},{st.lonB:0.0}");
@@ -153,12 +154,19 @@ namespace Planeta
             return sb.ToString();
         }
 
-        /// <summary>A água vai do ponto A ao ponto B sem sair da caixa? (arestas com algum vértice molhado)</summary>
+        /// <summary>A água vai do ponto A ao ponto B sem sair da caixa? (arestas com algum vértice molhado, ou estreitos)</summary>
         static bool Connected(OceanModel o, double latA, double lonA, double latB, double lonB, double lat0, double lat1, double lon0, double lon1)
         {
             var g = o.Grid;
             int a = g.LocateLatLon(latA, lonA, out _, out _), b = g.LocateLatLon(latB, lonB, out _, out _);
             if (!o.Ocean[a] || !o.Ocean[b]) return false;
+            var extra = new System.Collections.Generic.Dictionary<int, System.Collections.Generic.List<int>>();
+            foreach (var (sa, sb) in o.StraitCells())
+            {
+                if (!extra.TryGetValue(sa, out var la)) extra[sa] = la = new System.Collections.Generic.List<int>();
+                if (!extra.TryGetValue(sb, out var lb)) extra[sb] = lb = new System.Collections.Generic.List<int>();
+                la.Add(sb); lb.Add(sa);
+            }
             var seen = new bool[g.CellCount];
             var q = new System.Collections.Generic.Queue<int>();
             q.Enqueue(a); seen[a] = true;
@@ -175,6 +183,9 @@ namespace Planeta
                     if (!o.Wet[va] && !o.Wet[vb]) continue;
                     seen[n] = true; q.Enqueue(n);
                 }
+                if (extra.TryGetValue(c, out var links))
+                    foreach (int n in links)
+                        if (!seen[n]) { seen[n] = true; q.Enqueue(n); }   // estreito mais fino que a malha
             }
             return false;
         }

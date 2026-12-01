@@ -162,7 +162,10 @@ namespace Planeta
                 Sigma[c] = sig;
                 float x = (sig - DeepSigma) / SinkSigmaScale;
                 float thick = (H0 + Hd[c] - 50f) / 150f;
-                float w = SinkMax * Clamp01(x) * Clamp01(thick);
+                // a água densa só desce se houver mar fundo embaixo da camada de cima: em plataformas
+                // rasas (mar de Barents raso, golfos, canais) ela fica e se espalha pelo fundo
+                float deep = Bed != null ? Clamp01((-Bed[c] - H0) / SinkDepthRange) : 1f;
+                float w = SinkMax * Clamp01(x) * Clamp01(thick) * deep;
                 Sink[c] = w;
                 double q = w * Grid.Area[c] * R * R;
                 if (Grid.Lat[c] >= 0) north += q; else south += q;
@@ -221,6 +224,14 @@ namespace Planeta
         readonly List<Strait> _straits = new List<Strait>();
         readonly List<float> _straitQ = new List<float>();     // m³/s de A para B (último passo)
         public int StraitCount => _straits.Count;
+        /// <summary>Metros abaixo de H0 até o afundamento valer por inteiro.</summary>
+        public float SinkDepthRange = 600f;
+
+        /// <summary>Células ligadas por estreito (pares), para testes de passagem.</summary>
+        public IEnumerable<(int a, int b)> StraitCells()
+        {
+            foreach (var s in _straits) yield return (s.A, s.B);
+        }
 
         /// <summary>Descrição dos estreitos achados (lat/lon das duas pontas), para testes.</summary>
         public IEnumerable<(float latA, float lonA, float latB, float lonB)> StraitList()
