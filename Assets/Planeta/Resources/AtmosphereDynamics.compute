@@ -480,7 +480,7 @@ void PhysicsCells(uint3 id : SV_DispatchThreadID)
         D[k4 + 1] = D[k4] * tr[k4] + (1 - tr[k4]) * fN * b4;
         DW[k4 + 1] = DW[k4] * trW[k4] + (1 - trW[k4]) * fW * b4;
     }
-    [unroll] for (int k9 = 0; k9 <= K; k9++) { U[k9] += UW[k9]; D[k9] += DW[k9]; }
+    [unroll] for (int kw = 0; kw <= K; kw++) { U[kw] += UW[kw]; D[kw] += DW[kw]; }
     [unroll] for (int k5 = 0; k5 < K; k5++)
     {
         float Qh = (U[k5 + 1] - U[k5]) + (D[k5] - D[k5 + 1]) + sw * absFrac * mass[k5] * (q[k5] + 1e-4) / wsum;
