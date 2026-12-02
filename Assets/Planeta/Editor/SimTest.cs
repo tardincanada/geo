@@ -42,6 +42,8 @@ namespace Planeta
             if (float.TryParse(Environment.GetEnvironmentVariable("PLANETA_EKMAN"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float ekf)) climate.UpwellFactor = ekf;
             if (float.TryParse(Environment.GetEnvironmentVariable("PLANETA_EKMAN_T"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float ekt)) climate.UpwellT = ekt;
             if (float.TryParse(Environment.GetEnvironmentVariable("PLANETA_EKMAN_SCALE"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float ekb)) climate.UpwellScaleM = ekb;
+            if (float.TryParse(Environment.GetEnvironmentVariable("PLANETA_INVERSION"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float inv)) climate.InversionDecoupling = inv;
+            Log($"inversão sobre neve {climate.InversionDecoupling}");
             Log($"subida de Ekman no calor x{climate.UpwellFactor}, água de baixo {climate.UpwellT} C, escala da termoclina {climate.UpwellScaleM} m");
             if (Environment.GetEnvironmentVariable("PLANETA_OBS_START") != "0")
                 Log($"partida observada (janeiro NOAA): {SimulationRunner.UseObservedStart(climate)}");
@@ -111,6 +113,7 @@ namespace Planeta
                 ("Reykjavik", 64.1f, -21.9f, -0.5f, 11.5f), ("Islândia centro", 64.9f, -18.6f, -6f, 8f), ("Bergen", 60.4f, 5.3f, 1.5f, 15f),
                 ("Londres", 51.5f, -0.1f, 5.5f, 19f), ("Moscou", 55.8f, 37.6f, -6.5f, 19f), ("Yakutsk", 62.0f, 129.7f, -38f, 19.5f),
                 ("Winnipeg", 49.9f, -97.1f, -16f, 20f), ("Labrador (Goose Bay)", 53.3f, -60.4f, -17f, 16f), ("Vancouver", 49.3f, -123.1f, 4f, 18f),
+                ("Ontário norte (Moosonee)", 51.3f, -80.6f, -20f, 15.5f), ("Thunder Bay", 48.4f, -89.2f, -14.5f, 17.5f), ("Fairbanks", 64.8f, -147.7f, -22f, 17f),
             };
             var janSum = new double[cities.Length]; var julSum = new double[cities.Length]; int janN = 0, julN = 0;
             for (int yr = 0; yr < years; yr++)
