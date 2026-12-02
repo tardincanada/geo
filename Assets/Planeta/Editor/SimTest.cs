@@ -132,9 +132,20 @@ namespace Planeta
             var pc = new int[probes.Length];
             for (int k = 0; k < probes.Length; k++) pc[k] = climate.Grid.LocateLatLon(probes[k].lat, probes[k].lon, out _, out _);
             var pSum = new double[probes.Length, 3, 9]; var pN = new int[3];
+            // médias anuais: transporte do Atlântico inteiro por latitude e afundamento por região
+            var trLat = new float[] { -30f, -10f, 10f, 26.5f, 35f, 45f, 55f, 65f };
+            var trSum = new double[trLat.Length + 3]; int trN = 0;
+            var sinkBoxes = new (string name, float la0, float la1, float lo0, float lo1)[]
+            {
+                ("Labrador", 50f, 66f, -66f, -45f), ("Irminger/Islândia", 55f, 68f, -45f, -13f), ("Nórdicos", 62f, 80f, -13f, 25f),
+                ("Ártico", 80f, 90f, -180f, 180f), ("Mediterrâneo", 30f, 46f, -6f, 37f), ("Mar Vermelho", 12f, 30f, 32f, 44f),
+                ("Atlântico N 35-50N", 35f, 50f, -80f, -6f), ("Costa leste EUA", 30f, 45f, -80f, -60f),
+            };
+            var sinkSum = new double[sinkBoxes.Length + 1];
             for (int yr = 0; yr < years; yr++)
             {
                 Array.Clear(pSum, 0, pSum.Length); Array.Clear(pN, 0, 3);
+                Array.Clear(trSum, 0, trSum.Length); Array.Clear(sinkSum, 0, sinkSum.Length); trN = 0;
                 Array.Clear(janSum, 0, janSum.Length); Array.Clear(julSum, 0, julSum.Length); janN = julN = 0;
                 double iceNmax = 0, iceNmin = 1e9, iceSmax = 0, iceSmin = 1e9; float drakeSep = 0;
                 for (int s = 0; s < stepsPerYear; s++)
@@ -152,6 +163,25 @@ namespace Planeta
                         }
                         iceNmax = Math.Max(iceNmax, iceN); iceNmin = Math.Min(iceNmin, iceN);
                         iceSmax = Math.Max(iceSmax, iceS); iceSmin = Math.Min(iceSmin, iceS);
+                        {
+                            // Atlântico de costa a costa (o cálculo só conta água; terra fora)
+                            for (int q = 0; q < trLat.Length; q++) trSum[q] += ocean.NorthwardTransportSv(trLat[q], -100f, 20f);
+                            trSum[trLat.Length] += ocean.NorthwardTransportSv(27f, -81f, -78f);
+                            trSum[trLat.Length + 1] += ocean.NorthwardTransportSv(27f, -81f, -70f);
+                            trSum[trLat.Length + 2] += ocean.NorthwardTransportSv(45f, -40f, -5f);
+                            double R2s = ocean.RadiusM * ocean.RadiusM / 1e6;
+                            for (int c = 0; c < ocean.Cells; c++)
+                            {
+                                if (!ocean.Ocean[c] || ocean.Sink[c] <= 0f) continue;
+                                double sv = ocean.Sink[c] * ocean.Grid.Area[c] * R2s;
+                                float la = ocean.Grid.Lat[c], lo = ocean.Grid.Lon[c];
+                                int box = sinkBoxes.Length;
+                                for (int q = 0; q < sinkBoxes.Length; q++)
+                                    if (la >= sinkBoxes[q].la0 && la < sinkBoxes[q].la1 && lo >= sinkBoxes[q].lo0 && lo < sinkBoxes[q].lo1) { box = q; break; }
+                                if (la > 0f) sinkSum[box] += sv;
+                            }
+                            trN++;
+                        }
                         {
                             double dq = climate.DayOfYear;
                             int season = (dq < 59 || dq >= 334) ? 0 : (dq >= 152 && dq < 244) ? 1 : -1;
@@ -217,8 +247,19 @@ namespace Planeta
                 Log($"  gelo perene (0..1) e T média anual: Ártico 84N45E {IceAt(ocean, climate, 84, 45)}, 82N16E {IceAt(ocean, climate, 82, 16)}, Groenlândia 75N5W {IceAt(ocean, climate, 75, -5)}, Noruega 69N14E {IceAt(ocean, climate, 69, 14)}, Labrador 58N52W {IceAt(ocean, climate, 58, -52)}");
                 Log($"  subida de Ekman (m/dia) e T anual: Pacífico equatorial 0N110W {EkAt(ocean, climate, 0, -110)}, Peru 15S77W {EkAt(ocean, climate, -15, -77)}, Benguela 25S14E {EkAt(ocean, climate, -25, 14)}, Califórnia 35N122W {EkAt(ocean, climate, 35, -122)}, Austral 62S0E {EkAt(ocean, climate, -62, 0)}, Ross 70S180W {EkAt(ocean, climate, -70, -180)}, giro subtropical 30S120W {EkAt(ocean, climate, -30, -120)}");
                 Log($"  transporte para o norte (Sv) a 27N: 81-78W {ocean.NorthwardTransportSv(27f, -81f, -78f):0.0}, 78-74W {ocean.NorthwardTransportSv(27f, -78f, -74f):0.0}, 74-70W {ocean.NorthwardTransportSv(27f, -74f, -70f):0.0}, 70-60W {ocean.NorthwardTransportSv(27f, -70f, -60f):0.0}, interior 60-15W {ocean.NorthwardTransportSv(27f, -60f, -15f):0.0}; " +
-                    $"a 35N: 80-70W {ocean.NorthwardTransportSv(35f, -80f, -70f):0.0}, 70-15W {ocean.NorthwardTransportSv(35f, -70f, -10f):0.0}; a 45N: 65-40W {ocean.NorthwardTransportSv(45f, -65f, -40f):0.0}, 40-5W {ocean.NorthwardTransportSv(45f, -40f, -5f):0.0}; " +
+                    $"a 35N: 80-70W {ocean.NorthwardTransportSv(35f, -80f, -70f):0.0}, 70-10W {ocean.NorthwardTransportSv(35f, -70f, -10f):0.0}; a 45N: 65-40W {ocean.NorthwardTransportSv(45f, -65f, -40f):0.0}, 40-5W {ocean.NorthwardTransportSv(45f, -40f, -5f):0.0}; " +
                     $"Kuroshio 27N 120-135E {ocean.NorthwardTransportSv(27f, 120f, 135f):0.0}, Pacífico interior 27N 135E-115W {ocean.NorthwardTransportSv(27f, 135f, 180f) + ocean.NorthwardTransportSv(27f, -180f, -115f):0.0}");
+                {
+                    double n = Math.Max(1, trN);
+                    var st = new System.Text.StringBuilder("  média do ano, transporte do Atlântico para o norte (Sv, camada de cima):");
+                    for (int q = 0; q < trLat.Length; q++) st.Append($" {trLat[q]:0.#}N {trSum[q] / n:0.0}");
+                    st.Append($"; Flórida 81-78W {trSum[trLat.Length] / n:0.0}, contorno oeste 81-70W {trSum[trLat.Length + 1] / n:0.0}, Deriva 45N 40-5W {trSum[trLat.Length + 2] / n:0.0}");
+                    Log(st.ToString());
+                    var sk = new System.Text.StringBuilder("  média do ano, afundamento no hemisfério norte (Sv):");
+                    for (int q = 0; q < sinkBoxes.Length; q++) sk.Append($" {sinkBoxes[q].name} {sinkSum[q] / n:0.0};");
+                    sk.Append($" resto {sinkSum[sinkBoxes.Length] / n:0.0}");
+                    Log(sk.ToString());
+                }
                 Log("  balanço de calor (W/m²: radiação, difusão, vento, correntes, água que sobe; T °C; gelo 0..1; corrente leste/norte cm/s) em DJF | JJA | ano:");
                 for (int k = 0; k < probes.Length; k++)
                 {
