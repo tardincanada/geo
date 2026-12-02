@@ -95,6 +95,8 @@ namespace Planeta
             climate.OceanHeatFactor = Env("PLANETA_OCEAN_HEAT_FACTOR", climate.OceanHeatFactor);
             climate.ChannelBlock = Env("PLANETA_CHANNEL_BLOCK", climate.ChannelBlock);
             climate.IceDiffBlock = Env("PLANETA_ICE_DIFF_BLOCK", climate.IceDiffBlock);
+            climate.ChannelWidenDeg = Env("PLANETA_CHANNEL_WIDEN", climate.ChannelWidenDeg);
+            climate.UpdateChannels();
             Log($"canal circumpolar (latitudes): {climate.ChannelBands()}, bloqueio {climate.ChannelBlock}; difusão sob o gelo bloqueada {climate.IceDiffBlock}");
             climate.Budget = new double[4 * climate.Count];
             Log($"clima com atmosfera: difusão do mar {climate.OceanDiffusion}, água que sobe {climate.UpwellT} °C x{climate.UpwellFactor}, correntes x{climate.OceanHeatFactor}");

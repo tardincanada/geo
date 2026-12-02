@@ -67,6 +67,8 @@ namespace Planeta
         /// fração da difusão bloqueada numa aresta em que uma das células tem gelo.
         /// </summary>
         public float IceDiffBlock = 0.7f;
+        /// <summary>Largura extra do canal (graus de cada lado): a corrente circumpolar é mais larga que a faixa sem terra.</summary>
+        public float ChannelWidenDeg = 0f;
         bool[] _iceSnap;
         float[] _channel;    // por aresta: 1 se toca o canal (em todas as direções: na malha de cubo as arestas
                              // cortam a latitude na diagonal, e um bloqueio só norte-sul deixava o calor passar em zigue-zague)
@@ -171,6 +173,9 @@ namespace Planeta
             ResetTemperature();
         }
 
+        /// <summary>Recalcula o canal circumpolar (depois de mudar ChannelWidenDeg).</summary>
+        public void UpdateChannels() => ComputeChannels();
+
         public void LoadSurface(CubeTerrain t)
         {
             for (int i = 0; i < Count; i++)
@@ -202,6 +207,15 @@ namespace Planeta
                 for (int k = south ? b - 1 : b + 1; k >= 0 && k < nBins; k += south ? -1 : 1)
                     if (land[k] > 0) { poleLand = true; break; }
                 if (poleLand) open[b] = 1f;
+            }
+            int widen = (int)Math.Round(ChannelWidenDeg / 2f);
+            if (widen > 0)
+            {
+                var o2 = (float[])open.Clone();
+                for (int b = 0; b < nBins; b++)
+                    if (open[b] > 0f)
+                        for (int k = Math.Max(0, b - widen); k <= Math.Min(nBins - 1, b + widen); k++) o2[k] = 1f;
+                open = o2;
             }
             _channel = new float[4 * Count];
             for (int i = 0; i < Count; i++)
@@ -271,7 +285,7 @@ namespace Planeta
             void Add(float x) { foreach (var b in BitConverter.GetBytes(x)) { h ^= b; h *= 16777619u; } }
             Add(PhysicsVersion); Add(Grid.N); Add(ObliquityDeg); Add(Eccentricity); Add(PerihelionLonDeg);
             Add(SolarConstant); Add(Co2Ppm); Add((float)RadiusM); Add(WindSpeed); Add(RotationSign); Add(OceanHeatFactor); Add(DeepOceanHeat); Add(UpwellT); Add(UpwellScaleM); Add(StartT != null ? 1f : 0f); Add(UpwellFactor);
-            if (AtmosphereFluxes) { Add(1f); Add(OceanDiffusion); Add(ChannelBlock); Add(IceDiffBlock); }   // só entra na chave quando ligado: não invalida as partidas salvas sem atmosfera
+            if (AtmosphereFluxes) { Add(1f); Add(OceanDiffusion); Add(ChannelBlock); Add(IceDiffBlock); Add(ChannelWidenDeg); }   // só entra na chave quando ligado: não invalida as partidas salvas sem atmosfera
             for (int i = 0; i < Count; i++) { Add(_lapse[i]); h ^= (byte)((_ocean[i] ? 1 : 0) | (_sheet[i] ? 2 : 0)); h *= 16777619u; }
             return h;
         }
