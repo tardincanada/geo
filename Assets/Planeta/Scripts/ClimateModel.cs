@@ -199,7 +199,7 @@ namespace Planeta
         /// pouco calor com a água. Sem isso o verão da terra aquecia o Mar do Labrador e a Baía de Hudson
         /// (~200 a 400 W/m²) e o mar aquecia o inverno do Canadá. Simétrico na aresta, conserva energia.
         /// </summary>
-        public float CoastDiffFactor = 0.3f;
+        public float CoastDiffFactor = 1f;
         /// <summary>
         /// Inversão de superfície (diagnóstico): T é a temperatura da coluna de ar que irradia para o espaço; sobre
         /// neve, sem sol, o ar junto ao chão fica até este tanto (K) mais frio que a coluna (Canadá, Sibéria, Alasca no inverno).
