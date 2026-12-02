@@ -121,7 +121,7 @@ namespace Planeta
             var cities = new (string name, float lat, float lon, float jan, float jul)[]
             {
                 ("Reykjavik", 64.1f, -21.9f, -0.5f, 11.5f), ("Bergen", 60.4f, 5.3f, 1.5f, 15f), ("Londres", 51.5f, -0.1f, 5.5f, 19f),
-                ("Moscou", 55.8f, 37.6f, -6.5f, 19f), ("Yakutsk", 62.0f, 129.7f, -38f, 19.5f), ("Winnipeg", 49.9f, -97.1f, -16f, 20f),
+                ("Moscou", 55.8f, 37.6f, -6.5f, 19f), ("Yakutsk", 62.0f, 129.7f, -38f, 19.5f), ("Winnipeg", 49.9f, -97.1f, -16f, 20f), ("Moosonee", 51.3f, -80.6f, -20f, 15.5f), ("Thunder Bay", 48.4f, -89.2f, -14.5f, 17.5f), ("Fairbanks", 64.8f, -147.7f, -22f, 17f),
                 ("Goose Bay", 53.3f, -60.4f, -17f, 16f), ("Vancouver", 49.3f, -123.1f, 4f, 18f), ("Cairo", 30.0f, 31.2f, 14f, 28f),
                 ("Manaus", -3.1f, -60.0f, 26.5f, 27f), ("Sydney", -33.9f, 151.2f, 23f, 13f), ("Cid. do Cabo", -33.9f, 18.4f, 21.5f, 12.5f),
             };

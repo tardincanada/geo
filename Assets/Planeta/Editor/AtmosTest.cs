@@ -224,7 +224,7 @@ namespace Planeta
                 var cities = new (string name, float lat, float lon)[]
                 {
                     ("Reykjavik", 64.1f, -21.9f), ("Londres", 51.5f, -0.1f), ("Moscou", 55.8f, 37.6f), ("Yakutsk", 62.0f, 129.7f),
-                    ("Winnipeg", 49.9f, -97.1f), ("Vancouver", 49.3f, -123.1f), ("Cairo", 30.0f, 31.2f), ("Manaus", -3.1f, -60.0f),
+                    ("Winnipeg", 49.9f, -97.1f), ("Moosonee", 51.3f, -80.6f), ("Thunder Bay", 48.4f, -89.2f), ("Fairbanks", 64.8f, -147.7f), ("Vancouver", 49.3f, -123.1f), ("Cairo", 30.0f, 31.2f), ("Manaus", -3.1f, -60.0f),
                 };
                 var cs = new StringBuilder("jan/jul ao nível do mar, modelo (NOAA na célula):");
                 foreach (var (name, la, lo) in cities)
