@@ -130,6 +130,13 @@ namespace Planeta
             Log($"atmosfera: viscosidade {atm.Visc} m²/s, hiperviscosidade {atm.Visc4} m⁴/s, esponja {atm.SpongePerDay}/dia, arrasto do vento x{atm.DragScale}");
             Log($"atmosfera: convecção Betts-Miller {atm.BmTau} s, nuvens de convecção x{atm.ConvCloud}");
             atm.Setup();
+            if (Environment.GetEnvironmentVariable("PLANETA_ATMOS_VEG") == "1")
+            {
+                bool okVeg = Vegetation.StartObserved(atm);
+                atm.VegetationDynamic = Environment.GetEnvironmentVariable("PLANETA_ATMOS_VEGDYN") == "1";
+                atm.VegYears = Env("PLANETA_ATMOS_VEGYEARS", atm.VegYears);
+                Log($"vegetação: {(okVeg ? "real (NOAA)" : "SEM ARQUIVO")}, {(atm.VegetationDynamic ? $"segue o clima (floresta {atm.VegYears} anos, campo {atm.VegGrassYears}, perda {atm.VegLossYears})" : "parada")}");
+            }
             var sstK = new float[atm.NC];
             AtmosphereCoupler.SeaTemperatureFromClimate(climate, sstK);
             atm.SetSeaTemperature(sstK); atm.SetSeaIce(climate.IceThick);

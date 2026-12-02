@@ -82,6 +82,13 @@ namespace Planeta
             atm.KappaVap = Env("PLANETA_ATMOS_KVAP", atm.KappaVap);
             atm.TauDry = Env("PLANETA_ATMOS_TAUDRY", atm.TauDry);
             atm.Setup();
+            if (Environment.GetEnvironmentVariable("PLANETA_ATMOS_VEG") == "1")
+            {
+                bool okVeg = Vegetation.StartObserved(atm);
+                atm.VegetationDynamic = Environment.GetEnvironmentVariable("PLANETA_ATMOS_VEGDYN") == "1";
+                atm.VegYears = Env("PLANETA_ATMOS_VEGYEARS", atm.VegYears);
+                Log($"vegetação: {(okVeg ? "real (NOAA)" : "SEM ARQUIVO")}, {(atm.VegetationDynamic ? $"segue o clima (floresta {atm.VegYears} anos, campo {atm.VegGrassYears}, perda {atm.VegLossYears})" : "parada")}");
+            }
             if (sst != null) atm.SetObservedSst(sst);
             atm.ResetRest();
             // velocidade pura: 10 dias sem ler nada da placa, depois uma leitura (espera a placa terminar)
@@ -252,6 +259,38 @@ namespace Planeta
                     sp.Append($" {slpPts[k].n} {slpPt[1, k] / Math.Max(1, slpPtN[1]):0}/{slpPt[2, k] / Math.Max(1, slpPtN[2]):0} ({slpPts[k].djf:0}/{slpPts[k].jja:0});");
                 Log(sp.ToString());
                 Log("(real por faixa, aproximado: 1013 no equador, ~1018 a 30°, ~985 a 60S, ~1010 a 60N)");
+                if (atm.VegetationOn)
+                {
+                    // vegetação: a que o clima do modelo pediria (mesma regra do shader) contra a real, por região
+                    atm.ReadVegetation();
+                    var vObs = ObsGrid.Load("noaa_veg");
+                    Func<int, bool> landV = c => atm.SurfaceKind[c] > 0.5f && atm.SurfaceKind[c] < 1.5f;
+                    var fObs = vObs != null ? ObsClimatology.Bin(g, vObs, 0, landV) : null;
+                    var gObs = vObs != null ? ObsClimatology.Bin(g, vObs, 1, landV) : null;
+                    var regs = new (string n, float lat, float lon)[] { ("Amazônia", -4, -62), ("Cerrado", -14, -48), ("Congo", 0, 22), ("Sahel", 14, 5), ("Saara", 24, 10),
+                        ("Índia", 22, 78), ("Sudeste Asiático", 15, 102), ("Sibéria", 60, 100), ("Canadá boreal", 55, -100), ("Planícies EUA", 40, -100), ("Leste EUA", 37, -82),
+                        ("Europa", 50, 15), ("Austrália", -25, 135), ("Tundra", 68, 140) };
+                    var vb = new StringBuilder("vegetação, modelo agora / a que o clima do modelo pede / real (floresta, campo); chuva do ano mm/dia, T do ano, mês mais quente:");
+                    foreach (var rg in regs)
+                    {
+                        double a = 0, f0 = 0, g0 = 0, ft = 0, fg = 0, fo = 0, go = 0, pr = 0, ty = 0, tw = 0;
+                        for (int c = 0; c < atm.NC; c++)
+                        {
+                            if (!landV(c)) continue;
+                            double dlat = g.Lat[c] - rg.lat, dlon = Mathf.DeltaAngle(rg.lon, g.Lon[c]) * Math.Cos(rg.lat * Math.PI / 180);
+                            if (dlat * dlat + dlon * dlon > 25) continue;
+                            var v = atm.Veg[c]; var vc = atm.VegClim[c];
+                            float pet = Mathf.Max(0.15f * (vc.y + 5f), 0.1f), ai = vc.x / pet;
+                            float ftT = Mathf.Clamp01((ai - 0.5f) / 0.6f) * Mathf.Clamp01((vc.w - 8f) / 6f);
+                            float fgT = (1 - ftT) * Mathf.Clamp01((ai - 0.08f) / 0.25f) * Mathf.Clamp01(vc.w / 6f);
+                            double w = g.Area[c];
+                            a += w; f0 += v.x * w; g0 += v.y * w; ft += ftT * w; fg += fgT * w; pr += vc.x * w; ty += vc.y * w; tw += vc.w * w;
+                            if (fObs != null && !float.IsNaN(fObs[c])) { fo += fObs[c] * w; go += gObs[c] * w; }
+                        }
+                        if (a > 0) vb.Append($" {rg.n} {f0 / a:0.00}/{g0 / a:0.00} | {ft / a:0.00}/{fg / a:0.00} | {fo / a:0.00}/{go / a:0.00}, chuva {pr / a:0.0}, T {ty / a:0} / {tw / a:0};");
+                    }
+                    Log(vb.ToString());
+                }
                 var sn = new StringBuilder("neve média na terra em jun-ago (kg/m², sem os mantos de gelo), 85S..85N:");
                 for (int b = 0; b < nb; b++) sn.Append($" {-85 + 10 * b}:{snowJJA[b] / Math.Max(1, snowN[b]):0}");
                 Log(sn.ToString());

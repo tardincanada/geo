@@ -55,6 +55,14 @@ float KIce;
 float BmTau, BmRh;
 float WinFrac, WinKappa, WinTauDry;   // janela do infravermelho: fração do espectro, contínuo do vapor (m²/kg a q=0,01), gases
 float VapPresN;       // expoente do alargamento pela pressão na absorção do vapor (0 desliga)
+float VegOn;          // 1: vegetação por célula (floresta, campo, chão nu) muda raízes, albedo e rugosidade
+float VegYears;       // 0 = vegetação parada (só as médias andam); senão, anos para surgir floresta
+float VegGrassYears;  // anos para surgir vegetação rala (campo)
+float VegLossYears;   // anos para perder vegetação na seca (e incêndios): bem mais rápido
+float AlbBare, AlbGrass, AlbForest, AlbSnowOpen, AlbSnowForest;
+RWStructuredBuffer<float4> VegRW;    // (fração de floresta, fração de campo, -, -)
+RWStructuredBuffer<float4> VegClimRW; // médias para a vegetação: (chuva mm/dia no ano, T °C no ano, T °C no mês, T do mês mais quente °C)
+StructuredBuffer<float4> VegR;
 float ReEvap;         // evaporação da chuva ao cair: fração por 0,1 de sigma de ar seco (0 desliga)
 float DragScale;      // multiplica o arrasto só no vento (o calor e a evaporação usam o coeficiente cheio)
 float ConvCloud;       // nuvens de convecção (cúmulos-nimbos) pela chuva do passo anterior, escala 0..1     // convecção profunda Betts-Miller simplificada: tempo de relaxação (s; 0 = Manabe) e umidade relativa de referência           // condutividade do gelo marinho (W/m/K): calor do mar atravessa o gelo como KIce/espessura
@@ -424,6 +432,18 @@ void PhysicsCells(uint3 id : SV_DispatchThreadID)
     if (sea) alb = seaIce ? lerp(AlbSea, AlbSeaIce, saturate(hI / 0.5)) : AlbSea;
     else if (kind > 1.5) alb = AlbSheet;
     else alb = lerp(AlbLand, AlbSnow, snow / (snow + 10.0));
+    // vegetação: raízes (água que o solo guarda para a planta), albedo, rugosidade
+    float4 veg = VegOn > 0.5 && kind > 0.5 && kind < 1.5 ? VegRW[c] : float4(0, 0, 0, 0);
+    float cap = BucketCap, cdL = CdLand;
+    if (VegOn > 0.5 && kind > 0.5 && kind < 1.5)
+    {
+        float ft = veg.x, fg = veg.y, fb = max(1 - ft - fg, 0.0);
+        cap = BucketCap * (0.5 * fb + 1.0 * fg + 3.0 * ft);          // nu ~75, campo 150, floresta 450 kg/m²
+        cdL = CdLand * (0.5 * fb + 0.9 * fg + 1.5 * ft);
+        float albV = AlbBare * fb + AlbGrass * fg + AlbForest * ft;
+        float albS = lerp(AlbSnowOpen, AlbSnowForest, ft);         // a floresta esconde a neve
+        alb = lerp(albV, albS, snow / (snow + 10.0));
+    }
 
     // nuvens pela umidade relativa
     // baixas/médias e altas, cada grupo com sobreposição máxima; os dois grupos ao acaso
@@ -493,7 +513,7 @@ void PhysicsCells(uint3 id : SV_DispatchThreadID)
     // superfície: calor sensível e evaporação para a camada de baixo
     float Tas = T[K - 1] / pow(max(SigmaMid[K - 1], 1e-4), Kappa);
     float rho = ps / (Rd * Tas);
-    float cd = (sea && !seaIce) ? CdSea : CdLand;
+    float cd = (sea && !seaIce) ? CdSea : cdL;
     // ar estável (chão mais frio que o ar, noites e invernos polares): a turbulência quase some
     {
         float zA = Rd * Tas / Grav * log(1.0 / SigmaMid[K - 1]);
@@ -504,7 +524,7 @@ void PhysicsCells(uint3 id : SV_DispatchThreadID)
     float hMax = abs(Ts - Tas) * Cpd * mass[K - 1] / Dt * 0.5;
     H = clamp(H, -hMax, hMax);
     float beta = 1;
-    if (kind > 0.5 && kind < 1.5 && snow <= 0) beta = saturate(land.x / (0.75 * BucketCap));
+    if (kind > 0.5 && kind < 1.5 && snow <= 0) beta = saturate(land.x / (0.75 * cap));
     float qs = Qsat(Ts, ps);
     float E = rho * cd * spd * beta * (qs - q[K - 1]);
     float eMax = abs(qs - q[K - 1]) * mass[K - 1] / Dt * 0.5;
@@ -696,7 +716,7 @@ void PhysicsCells(uint3 id : SV_DispatchThreadID)
                 land.y -= melt; Ts -= melt * Lf / C; rainIn += melt;
             }
             land.x += rainIn;
-            if (land.x > BucketCap) { runoff = land.x - BucketCap; land.z += runoff; land.x = BucketCap; }
+            if (land.x > cap) { runoff = land.x - cap; land.z += runoff; land.x = cap; }
             land.x = max(land.x, 0);
         }
     }
@@ -716,6 +736,28 @@ void PhysicsCells(uint3 id : SV_DispatchThreadID)
         t2m = Ts + (Tas - Ts) * log(2.0 / z0) / log(zA / z0);
     }
     SfcDiagW[c] = float4(Ts, U[0], alb, t2m);
+    // vegetação segue o clima: médias da chuva e da temperatura, alvo pela aridez e pelo verão
+    if (VegOn > 0.5 && kind > 0.5 && kind < 1.5)
+    {
+        const float yr = 365.25 * 86400.0;
+        float4 vc = VegClimRW[c];
+        float tC = t2m - 273.15;
+        vc.x += Dt / yr * (precip * 86400.0 - vc.x);
+        vc.y += Dt / yr * (tC - vc.y);
+        vc.z += Dt / (30.0 * 86400.0) * (tC - vc.z);
+        vc.w = max(vc.z, vc.w - Dt * 10.0 / yr);
+        VegClimRW[c] = vc;
+        float pet = max(0.15 * (vc.y + 5.0), 0.1);                 // mm/dia que o ar pediria
+        float ai = vc.x / pet;                                    // índice de umidade
+        float ftT = saturate((ai - 0.5) / 0.6) * saturate((vc.w - 8.0) / 6.0);
+        float fgT = (1 - ftT) * saturate((ai - 0.08) / 0.25) * saturate(vc.w / 6.0);
+        float rt = VegYears > 0 ? Dt / (yr * (ftT > veg.x ? VegYears : VegLossYears)) : 0.0;
+        float rg = VegYears > 0 ? Dt / (yr * (fgT > veg.y ? VegGrassYears : VegLossYears)) : 0.0;
+        veg.x += min(rt, 1.0) * (ftT - veg.x);
+        veg.y += min(rg, 1.0) * (fgT - veg.y);
+        veg.y = min(veg.y, 1 - veg.x);
+        VegRW[c] = veg;
+    }
     SfcDiag2W[c] = float4(swSfc, lwNet, net, S * refl + swSfcIn * alb);
     SfcDiag3W[c] = float4(precip, E, cloud, pw);
     AccW[c] += float4(oceanHeat, precip, E, runoff / Dt);
@@ -733,7 +775,13 @@ void PhysicsVerts(uint3 id : SV_DispatchThreadID)
         int c = CompI(vc, j);
         if (c < 0) continue;
         ps += PsIn[c];
-        cd += SfcKind[c] < 0.5 && SstIn[c] > SeaIceT + 0.05 ? CdSea : CdLand;
+        float cdl = CdLand;
+        if (VegOn > 0.5 && SfcKind[c] > 0.5 && SfcKind[c] < 1.5)
+        {
+            float4 vg = VegR[c];
+            cdl *= 0.5 * max(1 - vg.x - vg.y, 0.0) + 0.9 * vg.y + 1.5 * vg.x;
+        }
+        cd += SfcKind[c] < 0.5 && SstIn[c] > SeaIceT + 0.05 ? CdSea : cdl;
         m += 1;
     }
     ps /= m; cd /= m;

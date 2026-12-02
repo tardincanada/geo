@@ -14,12 +14,15 @@ namespace Planeta
         public bool UseAtmosphere;
         /// <summary>Horas de atmosfera por quadro (cada hora custa alguns milissegundos de placa).</summary>
         public int AtmosphereHoursPerFrame = 2;
+        /// <summary>Vegetação na atmosfera: real na Terra, palpite em planetas inventados; passa a seguir o clima depois de um ano.</summary>
+        public bool AtmosphereVegetation = true;
         const int AtmSpinDays = 60;   // a atmosfera sai do repouso sobre o mar atual antes de entrar no jogo
 
         AtmosphereCoupler _coupler;
         int _atmSpinLeft;
         float _atmDisplayTimer;
         float[] _atmAirT, _atmRh, _atmPw;
+        double _atmVegDay;   // dia em que a vegetação passa a seguir o clima (as médias já têm um ano)
 
         bool AtmosphereOn => _coupler != null;
         bool AtmosphereWarming => _coupler != null && _atmSpinLeft > 0;
@@ -38,7 +41,13 @@ namespace Planeta
             atm.SetSeaTemperature(sst);
             atm.SetSeaIce((float[])climate.IceThick.Clone());
             atm.ResetRest();
+            if (AtmosphereVegetation)
+            {
+                var tAnn = (float[])climate.AnnualMean.Clone();
+                if (!(_runner.IsEarth && Vegetation.StartObserved(atm, tAnn))) Vegetation.StartGuess(atm, tAnn);
+            }
             atm.Day = climate.Day - AtmSpinDays;
+            _atmVegDay = climate.Day + 365.0;
             _coupler = new AtmosphereCoupler(atm);
             _atmSpinLeft = AtmSpinDays;
         }
@@ -79,6 +88,7 @@ namespace Planeta
                 }
                 return;
             }
+            if (atm.VegetationOn && !atm.VegetationDynamic && atm.Day >= _atmVegDay) atm.VegetationDynamic = true;
             _coupler.Update(AtmosphereHoursPerFrame);
             _atmDisplayTimer -= Time.deltaTime;
             if (_atmDisplayTimer <= 0f)
