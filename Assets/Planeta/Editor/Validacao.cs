@@ -144,7 +144,7 @@ namespace Planeta
                     climate.UpdateDiagnostics();
                     int m = MonthOf(climate.DayOfYear);
                     var st = sumT[m]; var si = sumIce[m];
-                    for (int c = 0; c < C; c++) { st[c] += climate.T[c]; si[c] += climate.IceSea[c]; }
+                    for (int c = 0; c < C; c++) { st[c] += climate.AirT[c]; si[c] += climate.IceSea[c]; }
                     nM[m]++;
                 }
                 if (s % 24 == 12)
@@ -167,7 +167,7 @@ namespace Planeta
                 if (s % 2000 == 0) Log($"  medindo {100 * s / total}%");
             }
             climate.UpdateDiagnostics();
-            for (int c = 0; c < C; c++) lapse[c] = climate.T[c] - climate.SurfaceT[c];
+            for (int c = 0; c < C; c++) lapse[c] = climate.AirT[c] - climate.SurfaceT[c];
             double runSec = swRun.Elapsed.TotalSeconds;
             Log($"{years} ano(s) medidos em {runSec:0} s");
 

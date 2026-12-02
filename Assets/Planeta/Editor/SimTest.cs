@@ -43,7 +43,8 @@ namespace Planeta
             if (float.TryParse(Environment.GetEnvironmentVariable("PLANETA_EKMAN_T"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float ekt)) climate.UpwellT = ekt;
             if (float.TryParse(Environment.GetEnvironmentVariable("PLANETA_EKMAN_SCALE"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float ekb)) climate.UpwellScaleM = ekb;
             if (float.TryParse(Environment.GetEnvironmentVariable("PLANETA_INVERSION"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float inv)) climate.InversionDecoupling = inv;
-            Log($"inversão sobre neve {climate.InversionDecoupling}");
+            if (float.TryParse(Environment.GetEnvironmentVariable("PLANETA_SURF_INV"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float sinv)) climate.SurfaceInversionK = sinv;
+            Log($"inversão: isolamento nas arestas {climate.InversionDecoupling}, ar junto ao chão até {climate.SurfaceInversionK} K mais frio");
             Log($"subida de Ekman no calor x{climate.UpwellFactor}, água de baixo {climate.UpwellT} C, escala da termoclina {climate.UpwellScaleM} m");
             if (Environment.GetEnvironmentVariable("PLANETA_OBS_START") != "0")
                 Log($"partida observada (janeiro NOAA): {SimulationRunner.UseObservedStart(climate)}");

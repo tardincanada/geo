@@ -66,7 +66,15 @@ namespace Planeta
         /// passa por cima. A troca de calor (difusão e vento) numa aresta com terra coberta de neve cai por este
         /// fator (0 = sem efeito). Simétrico nas duas células, então conserva energia.
         /// </summary>
-        public float InversionDecoupling = 0.7f;
+        public float InversionDecoupling = 0f;
+        /// <summary>
+        /// Inversão de superfície (diagnóstico): T é a temperatura da coluna de ar que irradia para o espaço; sobre
+        /// neve, sem sol, o ar junto ao chão fica até este tanto (K) mais frio que a coluna (Canadá, Sibéria, Alasca no inverno).
+        /// Não muda a energia do planeta, só a temperatura do ar a 2 m que o jogador vê e o validador compara.
+        /// </summary>
+        public float SurfaceInversionK = 12f;
+        /// <summary>Sol absorvido (W/m²) a partir do qual a inversão some (a superfície se aquece de dia).</summary>
+        public float InversionSunWm2 = 150f;
 
         /// <summary>Temperatura da água que sobe de baixo da termoclina (°C).</summary>
         public float UpwellT = 4f;
@@ -86,6 +94,8 @@ namespace Planeta
         public double RadiusM = 6.371e6;
 
         // ---------- Estado ----------
+        /// <summary>Ar a 2 m reduzido ao nível do mar (°C): T menos a inversão de superfície.</summary>
+        public float[] AirT;
         public float[] T, SurfaceT, Albedo, Frozen, SnowLand, IceSea, AnnualMean, Insolation;
         /// <summary>Espessura do gelo marinho (m). Com gelo, T é a temperatura da superfície do gelo; a água embaixo fica em -1,8 °C.</summary>
         public float[] IceThick;
@@ -117,7 +127,7 @@ namespace Planeta
         public ClimateModel(CubeGrid grid, CubeTerrain terrain)
         {
             Grid = grid; Count = grid.CellCount;
-            T = new float[Count]; SurfaceT = new float[Count]; Albedo = new float[Count]; Frozen = new float[Count];
+            T = new float[Count]; SurfaceT = new float[Count]; AirT = new float[Count]; Albedo = new float[Count]; Frozen = new float[Count];
             SnowLand = new float[Count]; IceSea = new float[Count]; IceThick = new float[Count]; AnnualMean = new float[Count]; Insolation = new float[Count];
             OceanVX = new float[Count]; OceanVY = new float[Count]; OceanVZ = new float[Count]; Upwelling = new float[Count]; ThermoclineDepth = new float[Count];
             for (int c = 0; c < Count; c++) ThermoclineDepth[c] = 400f;
@@ -207,7 +217,7 @@ namespace Planeta
             uint h = 2166136261u;
             void Add(float x) { foreach (var b in BitConverter.GetBytes(x)) { h ^= b; h *= 16777619u; } }
             Add(PhysicsVersion); Add(Grid.N); Add(ObliquityDeg); Add(Eccentricity); Add(PerihelionLonDeg);
-            Add(SolarConstant); Add(Co2Ppm); Add((float)RadiusM); Add(WindSpeed); Add(RotationSign); Add(OceanHeatFactor); Add(DeepOceanHeat); Add(UpwellT); Add(UpwellScaleM); Add(StartT != null ? 1f : 0f); Add(InversionDecoupling); Add(UpwellFactor);
+            Add(SolarConstant); Add(Co2Ppm); Add((float)RadiusM); Add(WindSpeed); Add(RotationSign); Add(OceanHeatFactor); Add(DeepOceanHeat); Add(UpwellT); Add(UpwellScaleM); Add(StartT != null ? 1f : 0f); Add(InversionDecoupling); Add(SurfaceInversionK); Add(InversionSunWm2); Add(UpwellFactor);
             for (int i = 0; i < Count; i++) { Add(_lapse[i]); h ^= (byte)((_ocean[i] ? 1 : 0) | (_sheet[i] ? 2 : 0)); h *= 16777619u; }
             return h;
         }
@@ -405,8 +415,12 @@ namespace Planeta
             for (int i = 0; i < Count; i++)
             {
                 float ts = T[i] - _lapse[i];
-                SurfaceT[i] = ts;
                 SnowLand[i] = _sheet[i] ? 1f : Clamp01(-ts / 10f);
+                float inv = 0f;
+                if (!_ocean[i] && SurfaceInversionK > 0f)
+                    inv = SurfaceInversionK * SnowLand[i] * Clamp01(1f - Insolation[i] * (1f - Albedo[i]) / InversionSunWm2);
+                AirT[i] = T[i] - inv;
+                SurfaceT[i] = ts - inv;
                 IceSea[i] = _ocean[i] ? Clamp01(IceThick[i] / IceFullM) : 0f;
             }
         }
