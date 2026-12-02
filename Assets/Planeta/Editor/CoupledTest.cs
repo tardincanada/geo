@@ -170,6 +170,11 @@ namespace Planeta
                 var wMeanN = new double[wpt.Length]; var wStrN = new double[wpt.Length]; var wTN = new double[wpt.Length]; var wTS = new double[wpt.Length];
                 var wUpT = new double[wpt.Length];   // ar nas planícies do Canadá (50N 97W) nos dias de vento norte
                 var wQS = new double[wpt.Length];    // vapor na coluna nos dias de vento sul
+                var wFlx = new double[wpt.Length];   // fluxo líquido para a superfície nos dias de vento norte (negativo: o chão aquece o ar)
+                // pressão ao nível do mar média de dez-fev (hPa): alta das Bermudas, Golfo, planícies, alta do Canadá
+                var slpP = new (string n, float lat, float lon, float real)[] { ("Bermudas 32N 65W", 32f, -65f, 1020f), ("Golfo 25N 90W", 25f, -90f, 1018f),
+                    ("Planícies 35N 95W", 35f, -95f, 1019f), ("Canadá 55N 105W", 55f, -105f, 1023f), ("Aleutas 52N 175W", 52f, -175f, 1000f), ("Islândia 64N 22W", 64f, -22f, 1000f) };
+                var slpSum = new double[slpP.Length]; int slpN = 0;
                 var gulfSnow = new int[gulf.Length]; var gulfMin = new float[gulf.Length]; for (int k = 0; k < gulf.Length; k++) gulfMin[k] = 99f;
                 double heat = 0, heatIce = 0, prec = 0, evap = 0, area = 0, oceanArea = 0, iceArea = 0, n = 0;
                 double toaIn = 0, toaRefl = 0, toaOlr = 0, landTs = 0, landA = 0;
@@ -223,7 +228,14 @@ namespace Planeta
                         }
                         if (dd < 59 || dd >= 334)
                         {
-                            atm.ReadVel(); atm.ReadSurface();
+                            atm.ReadBack();
+                            for (int k = 0; k < slpP.Length; k++)
+                            {
+                                int sc = cg.LocateLatLon(slpP[k].lat, slpP[k].lon, out _, out _);
+                                float z = atm.SurfaceElevM[sc], tv = atm.SfcDiag[sc].w + 0.00325f * z;
+                                slpSum[k] += atm.Ps[sc] * Math.Exp(9.81 * z / (287.0 * tv)) / 100.0;
+                            }
+                            slpN++;
                             int kb = AtmosphereModel.Layers - 1;
                             int up = cg.LocateLatLon(50f, -97f, out _, out _);
                             for (int k = 0; k < wpt.Length; k++)
@@ -232,7 +244,7 @@ namespace Planeta
                                 float ve = 0, vn = 0;
                                 for (int q = 0; q < 4; q++) { atm.WindEN(kb, cg.CellVert[4 * wc + q], out float e1, out float n1); ve += e1 / 4; vn += n1 / 4; }
                                 wDays[k]++; wMeanN[k] += vn;
-                                if (vn < -3f) { wNorth[k]++; wStrN[k] += vn; wTN[k] += climate.SurfaceT[wc]; wUpT[k] += climate.SurfaceT[up]; }
+                                if (vn < -3f) { wNorth[k]++; wStrN[k] += vn; wTN[k] += climate.SurfaceT[wc]; wUpT[k] += climate.SurfaceT[up]; wFlx[k] += atm.SfcDiag2[wc].z; }
                                 else if (vn > 3f) { wSouth[k]++; wTS[k] += climate.SurfaceT[wc]; wQS[k] += atm.SfcDiag3[wc].w; }
                             }
                         }
@@ -322,10 +334,13 @@ namespace Planeta
                     {
                         int dn = Math.Max(1, wNorth[k]), ds = Math.Max(1, wSouth[k]);
                         wb.Append($" {wpt[k].n}: {wDays[k]} dias, vento norte médio {wMeanN[k] / Math.Max(1, wDays[k]):+0.0;-0.0} m/s; " +
-                                  $"dias de vento norte {wNorth[k]} (força {wStrN[k] / dn:0.0} m/s, ar {wTN[k] / dn:0.0} °C, no Canadá 50N {wUpT[k] / dn:0.0} °C); " +
+                                  $"dias de vento norte {wNorth[k]} (força {wStrN[k] / dn:0.0} m/s, ar {wTN[k] / dn:0.0} °C, no Canadá 50N {wUpT[k] / dn:0.0} °C, fluxo para o chão {wFlx[k] / dn:+0;-0} W/m²); " +
                                   $"dias de vento sul {wSouth[k]} (ar {wTS[k] / ds:0.0} °C, vapor {wQS[k] / ds:0} kg/m²);");
                     }
                     Log(wb.ToString());
+                    var sb2 = new System.Text.StringBuilder("  pressão ao nível do mar dez-fev, hPa, modelo (real aproximado):");
+                    for (int k = 0; k < slpP.Length; k++) sb2.Append($" {slpP[k].n} {slpSum[k] / Math.Max(1, slpN):0} ({slpP[k].real:0});");
+                    Log(sb2.ToString());
                 }
                 if (climate.Budget != null)
                 {
