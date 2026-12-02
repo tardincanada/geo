@@ -81,9 +81,10 @@ namespace Planeta
             BuildParticles();
 
             _runner.Start();
+            if (Environment.GetEnvironmentVariable("PLANETA_ATMOSPHERE") == "1") UseAtmosphere = true;
         }
 
-        void OnDestroy() { _runner?.Dispose(); }
+        void OnDestroy() { _runner?.Dispose(); _coupler?.Dispose(); }
 
         void BuildParticles()
         {
@@ -216,7 +217,8 @@ namespace Planeta
             if (_vr) HandleVR(); else HandleDesktop();
 
             var s = _runner.TakeSnapshot();
-            if (s != null) { _snap = s; _particles.SetSnapshot(s); if (_runner.Ready) _history.Add(s); }
+            if (s != null) { InjectAtmosphere(s); _snap = s; _particles.SetSnapshot(s); if (_runner.Ready) _history.Add(s); }
+            UpdateAtmosphere();
 
             if (_runner.Ready && !_paused) _runner.AddTime(Speeds[_speedIndex] * Time.deltaTime * 86400.0);
             _runner.UpdateRate();

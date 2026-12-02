@@ -32,6 +32,8 @@ namespace Planeta
         bool _sstFresh;
         long _atmHour;            // próxima hora que a atmosfera vai calcular
         int _inFlight;
+        int _epoch;               // muda a cada recomeço: leituras atrasadas de antes são descartadas
+        long _resetHour = -1; double _resetDay;
 
         public AtmosphereCoupler(AtmosphereModel atm)
         {
@@ -46,6 +48,15 @@ namespace Planeta
         }
 
         // ---------- Thread da simulação ----------
+
+        /// <summary>
+        /// Recomeço pedido pela thread da simulação (partida nova ou atmosfera recém-ligada na hora h, dia day):
+        /// a thread do Unity aplica no próximo Update.
+        /// </summary>
+        public void RequestReset(long hour, double day)
+        {
+            lock (_lock) { _ready.Clear(); _sstHour = -1; _sstFresh = false; _resetHour = hour; _resetDay = day; _epoch++; }
+        }
 
         /// <summary>Temperatura do mar e espessura do gelo (do clima do jogo) que valem a partir da hora h.</summary>
         public void PostSeaState(long hour, ClimateModel climate)
@@ -76,6 +87,12 @@ namespace Planeta
         public int Update(int maxHours)
         {
             int done = 0;
+            int epoch;
+            lock (_lock)
+            {
+                if (_resetHour >= 0) { _atmHour = _resetHour; Atm.Day = _resetDay; _resetHour = -1; }
+                epoch = _epoch;
+            }
             while (done < maxHours)
             {
                 long sstHour; bool fresh;
@@ -88,7 +105,7 @@ namespace Planeta
                 if (!Atm.RequestCouplingAverages(d =>
                     {
                         _inFlight--;
-                        lock (_lock) _ready[h] = d;
+                        lock (_lock) if (_epoch == epoch) _ready[h] = d;
                     }))
                     _inFlight--;
                 done++;

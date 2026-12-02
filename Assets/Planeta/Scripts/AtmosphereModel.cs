@@ -511,6 +511,37 @@ namespace Planeta
             _sfcDiag.GetData(SfcDiag); _sfcDiag2.GetData(SfcDiag2); _stress.GetData(Stress);
         }
 
+        /// <summary>
+        /// Para os mapas do jogo, sem travar: pede à placa o ar a 2 m (°C), a umidade relativa da camada de baixo
+        /// (0..1) e o vapor na coluna (kg/m²) e chama done na thread do Unity, alguns quadros depois.
+        /// </summary>
+        public void RequestDisplay(Action<float[], float[], float[]> done)
+        {
+            var t2m = new float[NC]; var rh = new float[NC]; var pw = new float[NC];
+            var ps = new float[NC]; var pt = new float[NC]; var pq = new float[NC];
+            int pending = 5; bool failed = false;
+            int k = Layers - 1;
+            float sig = SigmaMid(k), kap = Rd / Cp;
+            void Finish()
+            {
+                if (--pending > 0 || failed) return;
+                for (int c = 0; c < NC; c++)
+                {
+                    float p = sig * ps[c];
+                    float T = pt[c] / ps[c] * Mathf.Pow(p / P0, kap);
+                    float es = 610.94f * Mathf.Exp(17.625f * (T - 273.15f) / (T - 30.11f));
+                    float qs = 0.622f * es / Mathf.Max(p - 0.378f * es, 1f);
+                    rh[c] = Mathf.Clamp01(pq[c] / ps[c] / qs);
+                }
+                done(t2m, rh, pw);
+            }
+            UnityEngine.Rendering.AsyncGPUReadback.Request(_sfcDiag, r => { if (r.hasError) failed = true; else { var a = r.GetData<Vector4>(); for (int c = 0; c < NC; c++) t2m[c] = a[c].w - 273.15f; } Finish(); });
+            UnityEngine.Rendering.AsyncGPUReadback.Request(_sfcDiag3, r => { if (r.hasError) failed = true; else { var a = r.GetData<Vector4>(); for (int c = 0; c < NC; c++) pw[c] = a[c].w; } Finish(); });
+            UnityEngine.Rendering.AsyncGPUReadback.Request(_ps0, r => { if (r.hasError) failed = true; else r.GetData<float>().CopyTo(ps); Finish(); });
+            UnityEngine.Rendering.AsyncGPUReadback.Request(_pt0, NC * 4, k * NC * 4, r => { if (r.hasError) failed = true; else r.GetData<float>().CopyTo(pt); Finish(); });
+            UnityEngine.Rendering.AsyncGPUReadback.Request(_pq0, NC * 4, k * NC * 4, r => { if (r.hasError) failed = true; else r.GetData<float>().CopyTo(pq); Finish(); });
+        }
+
         /// <summary>Ar a 2 m (K) por célula, lido da placa agora (espera a placa terminar).</summary>
         public void ReadSurfaceT(float[] kelvin)
         {

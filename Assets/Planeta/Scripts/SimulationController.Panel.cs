@@ -373,7 +373,8 @@ namespace Planeta
             }
             y += 22f;
             string eff = _paused ? "Pausado." : $"Rodando a {F(_effectiveSpeed, _effectiveSpeed < 1f ? "0.00" : "0.0")} dias por segundo.";
-            if (!_paused && _effectiveSpeed < Speeds[_speedIndex] * 0.7f && Ready) eff += "\nLimitado pelo processador.";
+            if (AtmosphereWarming) eff += "\nAquecendo a atmosfera...";
+            else if (!_paused && _effectiveSpeed < Speeds[_speedIndex] * 0.7f && Ready) eff += AtmosphereOn ? "\nLimitado pela atmosfera (placa de vídeo)." : "\nLimitado pelo processador.";
             ui.Text(new Rect(a.x, y, a.width, 10f), eff, 3.2f, UiPanel.TextCol, TextAnchor.UpperLeft);
             y += 14f;
             if (Ready)
@@ -397,7 +398,10 @@ namespace Planeta
                 if (ui.Button(new Rect(a.x + hw + 1f, y, hw, 9f), "Vista telescópica (O)", _parallelView, 3.0f)) _parallelView = !_parallelView;
             }
             y += 11f;
-            if (ui.Button(new Rect(a.x, y, a.width, 9f), "Recomeçar a Terra do zero", false, 3.4f)) { ResetEarth(); _history.Clear(); }
+            float hw2 = (a.width - 1f) * 0.5f;
+            if (ui.Button(new Rect(a.x, y, hw2, 9f), "Recomeçar a Terra do zero", false, 3.0f)) { ResetEarth(); _history.Clear(); }
+            if (ui.Button(new Rect(a.x + hw2 + 1f, y, hw2, 9f), UseAtmosphere ? "Atmosfera (experimental): ligada" : "Atmosfera (experimental): desligada", UseAtmosphere, 2.6f))
+                UseAtmosphere = !UseAtmosphere;
         }
 
         // ----- Parâmetros -----
