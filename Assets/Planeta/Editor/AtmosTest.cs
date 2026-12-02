@@ -72,6 +72,8 @@ namespace Planeta
             atm.DiffT = Env("PLANETA_ATMOS_DIFFT", atm.DiffT);
             atm.StartSlp = Env("PLANETA_ATMOS_SLP0", atm.StartSlp);
             atm.CdLand = Env("PLANETA_ATMOS_CDLAND", atm.CdLand);
+            atm.CdSea = Env("PLANETA_ATMOS_CDSEA", atm.CdSea);
+            atm.Gust = Env("PLANETA_ATMOS_GUST", atm.Gust);
             atm.Setup();
             if (sst != null) atm.SetObservedSst(sst);
             atm.ResetRest();
