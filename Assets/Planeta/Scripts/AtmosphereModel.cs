@@ -319,7 +319,7 @@ namespace Planeta
             for (int c = 0; c < NC; c++)
             {
                 float ts = SurfaceKind[c] < 0.5f ? SeaTempK[c] : 273.15f + 25f - 50f * (float)(Grid.CZ[c] * Grid.CZ[c]) - 0.0065f * SurfaceElevM[c];
-                Land[c] = new Vector4(0.5f * BucketCap, 0f, 0f, ts);   // w: temperatura da superfície (K)
+                Land[c] = new Vector4(0.5f * SoilCap(c), 0f, 0f, ts);   // w: temperatura da superfície (K)
             }
             _land.SetData(Land);
             Day = 0; _insolDay = -1;
@@ -544,6 +544,10 @@ namespace Planeta
                 VegClim[c] = v;
             }
             UploadVeg();
+            // o solo começa meio cheio pelas raízes de cada célula (senão as florestas levam anos para encher e o clima deriva)
+            _land.GetData(Land);
+            for (int c = 0; c < NC; c++) if (SurfaceKind[c] > 0.5f && SurfaceKind[c] < 1.5f) Land[c].x = 0.5f * SoilCap(c);
+            _land.SetData(Land);
             _vegStart = (Vector4[])Veg.Clone();
         }
 
@@ -576,6 +580,15 @@ namespace Planeta
         }
 
         /// <summary>Lê a vegetação e as médias do clima dela da placa (espera a placa).</summary>
+        /// <summary>Água que o solo da célula guarda (kg/m²): com vegetação, pelas raízes (mesma conta do shader).</summary>
+        public float SoilCap(int c)
+        {
+            if (!VegetationOn || Veg == null) return BucketCap;
+            var v = Veg[c];
+            float fg = v.y + v.z, fb = Mathf.Max(1f - v.x - fg, 0f);
+            return BucketCap * (0.5f * fb + 1.0f * fg + 3.0f * v.x);
+        }
+
         public void ReadVegetation()
         {
             var a = new Vector4[3 * NC];

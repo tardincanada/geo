@@ -99,6 +99,7 @@ namespace Planeta
                 atm.ReadBack();
                 Log($"velocidade pura: {b.Elapsed.TotalMilliseconds / st:0.000} ms por passo, {b.Elapsed.TotalSeconds / 10.0 * 365.0:0.0} s por ano simulado (inclui gravar os comandos)");
                 atm.ResetRest();
+                if (atm.VegetationOn) { bool dyn = atm.VegetationDynamic; Vegetation.StartObserved(atm); atm.VegetationDynamic = dyn; }   // a medição de velocidade mexeu na vegetação
             }
             atm.ReadBack();
             double mass0 = atm.TotalMass();

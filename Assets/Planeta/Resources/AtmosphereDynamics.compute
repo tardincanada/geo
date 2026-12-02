@@ -771,12 +771,12 @@ void PhysicsCells(uint3 id : SV_DispatchThreadID)
         ftT *= nat; fgT *= nat;
         if (VegAnchor > 0.5)
         {
-            // presa ao mapa de partida: só a mudança do clima desde a âncora conta, com uma faixa morta de 0,05
+            // presa ao mapa de partida: só a mudança do clima desde a âncora conta, com uma faixa morta de 0,10
             // para a variação natural de um ano para outro não funcionar como catraca (perde rápido, volta devagar)
             float4 vb = VegBaseR[c];
             float df = ftT - vb.z, dg = fgT - vb.w;
-            df = sign(df) * max(abs(df) - 0.05, 0.0);
-            dg = sign(dg) * max(abs(dg) - 0.05, 0.0);
+            df = sign(df) * max(abs(df) - 0.10, 0.0);
+            dg = sign(dg) * max(abs(dg) - 0.10, 0.0);
             ftT = clamp(vb.x + df, 0.0, nat);
             fgT = clamp(vb.y + dg, 0.0, nat - ftT);
         }
