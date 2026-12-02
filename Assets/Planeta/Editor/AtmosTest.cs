@@ -133,6 +133,12 @@ namespace Planeta
             var slpCell = new int[slpPts.Length];
             for (int k = 0; k < slpPts.Length; k++) slpCell[k] = g.LocateLatLon(slpPts[k].lat, slpPts[k].lon, out _, out _);
             var snowJJA = new double[nb]; var snowN = new double[nb];
+            // cidades: janeiro médio (2 m) e dias com neve no chão, para separar o erro da atmosfera do erro do mar acoplado
+            var cities = new (string n, float lat, float lon, float jan)[] {
+                ("Nova Orleans", 30.0f, -90.1f, 11.5f), ("Houston", 29.8f, -95.4f, 12f), ("Dallas", 32.8f, -96.8f, 8f), ("Kansas City", 39.1f, -94.6f, -1.5f),
+                ("Winnipeg", 49.9f, -97.1f, -16f), ("Pequim", 39.9f, 116.4f, -3f), ("Xangai", 31.2f, 121.5f, 4.5f), ("Almaty", 43.2f, 76.9f, -5f), ("Novosibirsk", 55.0f, 82.9f, -17f) };
+            var cityCell = new int[cities.Length]; var cityJan = new double[cities.Length]; var citySnow = new int[cities.Length]; int cityJanN = 0;
+            for (int k = 0; k < cities.Length; k++) cityCell[k] = g.LocateLatLon(cities[k].lat, cities[k].lon, out _, out _);
             var sw = Stopwatch.StartNew();
             float maxWind = 0f;
             bool vegAnchor = Environment.GetEnvironmentVariable("PLANETA_ATMOS_VEGANCHOR") == "1" && atm.VegetationOn;
@@ -179,6 +185,13 @@ namespace Planeta
                         if (season == 2 && atm.SurfaceKind[c] > 0.5f && atm.SurfaceKind[c] < 1.5f) { int b = Band(g.Lat[c]); snowJJA[b] += atm.Land[c].y; snowN[b]++; }
                     }
                     modN[mo]++;
+                    for (int k = 0; k < cities.Length; k++)
+                    {
+                        int cc = cityCell[k];
+                        if (mo == 0) cityJan[k] += atm.SfcDiag[cc].w - 273.15f + 0.0065f * Mathf.Max(atm.SurfaceElevM[cc], 0f);
+                        if (atm.Land[cc].y > 1f) citySnow[k]++;
+                    }
+                    if (mo == 0) cityJanN++;
                 }
                 for (int v = 0; v < atm.NV; v++)
                 {
@@ -303,6 +316,9 @@ namespace Planeta
                 var sn = new StringBuilder("neve média na terra em jun-ago (kg/m², sem os mantos de gelo), 85S..85N:");
                 for (int b = 0; b < nb; b++) sn.Append($" {-85 + 10 * b}:{snowJJA[b] / Math.Max(1, snowN[b]):0}");
                 Log(sn.ToString());
+                var cs = new StringBuilder($"cidades, janeiro médio °C (real) e dias com neve no chão em {(days - days / 2):0} dias:");
+                for (int k = 0; k < cities.Length; k++) cs.Append($" {cities[k].n} {cityJan[k] / Math.Max(1, cityJanN):0.0} ({cities[k].jan:0.0}) neve {citySnow[k]};");
+                Log(cs.ToString());
                 var oLand = ObsGrid.Load("obs_t2m_terra");
                 float[][] obsLand = null;
                 if (oLand != null)
