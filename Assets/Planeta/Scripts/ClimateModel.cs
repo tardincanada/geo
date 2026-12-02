@@ -417,11 +417,13 @@ namespace Planeta
                 float ts = T[i] - _lapse[i];
                 SnowLand[i] = _sheet[i] ? 1f : Clamp01(-ts / 10f);
                 float inv = 0f;
-                if (!_ocean[i] && SurfaceInversionK > 0f)
-                    inv = SurfaceInversionK * SnowLand[i] * Clamp01(1f - Insolation[i] * (1f - Albedo[i]) / InversionSunWm2);
+                IceSea[i] = _ocean[i] ? Clamp01(IceThick[i] / IceFullM) : 0f;
+                // sobre neve na terra ou gelo marinho (o mar aberto aquece o ar por baixo e não deixa inversão)
+                float cover = _ocean[i] ? IceSea[i] : SnowLand[i];
+                if (SurfaceInversionK > 0f)
+                    inv = SurfaceInversionK * cover * Clamp01(1f - Insolation[i] * (1f - Albedo[i]) / InversionSunWm2);
                 AirT[i] = T[i] - inv;
                 SurfaceT[i] = ts - inv;
-                IceSea[i] = _ocean[i] ? Clamp01(IceThick[i] / IceFullM) : 0f;
             }
         }
 
