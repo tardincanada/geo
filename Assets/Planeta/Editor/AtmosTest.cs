@@ -66,6 +66,8 @@ namespace Planeta
             atm.BmTau = Env("PLANETA_ATMOS_BMTAU", atm.BmTau);
             atm.Visc = Env("PLANETA_ATMOS_VISC", atm.Visc);
             atm.Visc4 = Env("PLANETA_ATMOS_VISC4", atm.Visc4);
+            atm.SpongePerDay = Env("PLANETA_ATMOS_SPONGE", atm.SpongePerDay);
+            atm.PblRatePerDay = Env("PLANETA_ATMOS_PBLRATE", atm.PblRatePerDay);
             atm.DiffPs = Env("PLANETA_ATMOS_DIFFPS", atm.DiffPs);
             atm.DiffT = Env("PLANETA_ATMOS_DIFFT", atm.DiffT);
             atm.StartSlp = Env("PLANETA_ATMOS_SLP0", atm.StartSlp);
