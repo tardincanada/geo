@@ -50,7 +50,8 @@ float CLand, CIce;    // capacidade térmica da superfície (J/m²/K)
 float CSnow;          // superfície com neve funda (a neve isola o solo)
 float StableK, StableMin; // ar estável: turbulência / (1 + StableK * Ri), no mínimo StableMin
 float KIce;
-float BmTau, BmRh;     // convecção profunda Betts-Miller simplificada: tempo de relaxação (s; 0 = Manabe) e umidade relativa de referência           // condutividade do gelo marinho (W/m/K): calor do mar atravessa o gelo como KIce/espessura
+float BmTau, BmRh;
+float ConvCloud;       // nuvens de convecção (cúmulos-nimbos) pela chuva do passo anterior, escala 0..1     // convecção profunda Betts-Miller simplificada: tempo de relaxação (s; 0 = Manabe) e umidade relativa de referência           // condutividade do gelo marinho (W/m/K): calor do mar atravessa o gelo como KIce/espessura
 float AlbSea, AlbSeaIce, AlbLand, AlbSnow, AlbSheet;
 float SeaIceT;        // mar abaixo disto (K) está congelado
 float BucketCap;      // água que o solo guarda (kg/m²)
@@ -419,6 +420,10 @@ void PhysicsCells(uint3 id : SV_DispatchThreadID)
         if (high) cHigh = max(cHigh, cf[k0]); else cLow = max(cLow, cf[k0]);
         pw += q[k0] * mass[k0];
     }
+    // cúmulos-nimbos: a convecção seca a coluna abaixo do limiar das nuvens por umidade, mas as torres
+    // de chuva refletem muito sol (Slingo 1987: 0,245 + 0,125 ln(chuva em mm/dia))
+    float prevP = SfcDiag3W[c].x * 86400.0;
+    if (ConvCloud > 0 && prevP > 0.2) cLow = max(cLow, ConvCloud * saturate(0.245 + 0.125 * log(prevP)));
     float cloud = 1 - (1 - cLow) * (1 - cHigh);
 
     // sol
@@ -507,7 +512,7 @@ void PhysicsCells(uint3 id : SV_DispatchThreadID)
         bool sat = false, started = false, ended = false;
         [unroll] for (int kp = K - 2; kp >= 1; kp--)
         {
-            tp *= pow(p[kp] / p[kp + 1], Kappa);
+            tp *= pow(max(p[kp] / p[kp + 1], 1e-6), Kappa);
             [unroll] for (int itp = 0; itp < 3; itp++)
             {
                 float qsp = Qsat(tp, p[kp]);

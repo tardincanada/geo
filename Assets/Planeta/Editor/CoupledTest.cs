@@ -101,6 +101,12 @@ namespace Planeta
             climate.UpdateChannels();
             climate.ResetBasins();
             Log($"bacias fundas: {climate.BasinReport()}");
+            foreach (var gp in new (string n, float lat, float lon)[] { ("Houston", 29.8f, -95.4f), ("Nova Orleans", 30.0f, -90.1f), ("Tampa", 28.0f, -82.5f) })
+            {
+                int gc = grids.ClimateGrid.LocateLatLon(gp.lat, gp.lon, out _, out _);
+                Log($"célula de {gp.n}: {gc} centro ({grids.ClimateGrid.Lat[gc]:0.0},{grids.ClimateGrid.Lon[gc]:0.0}), mar {grids.ClimateTerrain.IsOcean(gc)} (fração {grids.ClimateTerrain.SeaFrac[gc]:0.00}), " +
+                    $"altitude {grids.ClimateTerrain.Surface(gc):0} m, gelo {grids.ClimateTerrain.Ice[gc]:0}, fundo {grids.ClimateTerrain.Bed[gc]:0} m");
+            }
             Log($"canal circumpolar (latitudes): {climate.ChannelBands()}, bloqueio {climate.ChannelBlock}; difusão sob o gelo bloqueada {climate.IceDiffBlock}");
             climate.Budget = new double[4 * climate.Count];
             Log($"clima com atmosfera: difusão do mar {climate.OceanDiffusion}, água que sobe {climate.UpwellTAtm} °C x{climate.UpwellFactor}, correntes x{climate.OceanHeatFactor}");
