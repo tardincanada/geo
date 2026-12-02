@@ -75,6 +75,7 @@ namespace Planeta
             atm.CdSea = Env("PLANETA_ATMOS_CDSEA", atm.CdSea);
             atm.Gust = Env("PLANETA_ATMOS_GUST", atm.Gust);
             atm.DragScale = Env("PLANETA_ATMOS_DRAG", atm.DragScale);
+            atm.ReEvap = Env("PLANETA_ATMOS_REEVAP", atm.ReEvap);
             atm.Setup();
             if (sst != null) atm.SetObservedSst(sst);
             atm.ResetRest();

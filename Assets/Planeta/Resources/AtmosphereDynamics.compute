@@ -53,6 +53,7 @@ float CSnow;          // superfície com neve funda (a neve isola o solo)
 float StableK, StableMin; // ar estável: turbulência / (1 + StableK * Ri), no mínimo StableMin
 float KIce;
 float BmTau, BmRh;
+float ReEvap;         // evaporação da chuva ao cair: fração por 0,1 de sigma de ar seco (0 desliga)
 float DragScale;      // multiplica o arrasto só no vento (o calor e a evaporação usam o coeficiente cheio)
 float ConvCloud;       // nuvens de convecção (cúmulos-nimbos) pela chuva do passo anterior, escala 0..1     // convecção profunda Betts-Miller simplificada: tempo de relaxação (s; 0 = Manabe) e umidade relativa de referência           // condutividade do gelo marinho (W/m/K): calor do mar atravessa o gelo como KIce/espessura
 float AlbSea, AlbSeaIce, AlbLand, AlbSnow, AlbSheet;
@@ -623,6 +624,25 @@ void PhysicsCells(uint3 id : SV_DispatchThreadID)
                 float qm = (ma * q[k8] + mb * q[k8 + 1]) / (ma + mb);
                 q[k8] = qm; q[k8 + 1] = qm;
             }
+        }
+    }
+
+    // a chuva evapora ao cair pelo ar não saturado da metade de baixo (esfria o ar sob as tempestades,
+    // seca a chuva fraca sobre ar seco); energia e água conservadas
+    if (ReEvap > 0 && rain > 0)
+    {
+        [unroll] for (int ke = 0; ke < K; ke++)
+        {
+            if (SigmaMid[ke] < 0.5 || rain <= 0) continue;
+            float qse = Qsat(T[ke], p[ke]);
+            float def = qse - q[ke];
+            if (def <= 0) continue;
+            float frac = 1 - exp(-ReEvap * (def / qse) * DSigma[ke] / 0.1);
+            float cap = mass[ke] * def / (1 + Lv * Lv * qse / (Cpd * Rv * T[ke] * T[ke]));
+            float ev = min(rain * frac, cap);
+            q[ke] += ev / mass[ke];
+            T[ke] -= Lv * ev / (Cpd * mass[ke]);
+            rain -= ev;
         }
     }
 
