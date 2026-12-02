@@ -92,6 +92,21 @@ namespace Planeta
         const float IceFullM = 0.5f;     // a partir dessa espessura o gelo cobre a célula toda
         /// <summary>Calor que sobe do oceano fundo para a camada de cima sob o gelo (W/m²).</summary>
         public float DeepOceanHeat = 2f; // estabilidade da difusão explícita nas células menores
+        /// <summary>
+        /// Inversão sobre neve no inverno: ar frio e parado junto ao chão isola a superfície do ar mais quente que
+        /// passa por cima. A troca de calor (difusão e vento) numa aresta com terra coberta de neve cai por este
+        /// fator (0 = sem efeito). Simétrico nas duas células, então conserva energia.
+        /// </summary>
+        public float InversionDecoupling = 0f;
+        /// <summary>
+        /// Inversão de superfície (diagnóstico): T é a temperatura da coluna de ar que irradia para o espaço; sobre
+        /// neve, sem sol, o ar junto ao chão fica até este tanto (K) mais frio que a coluna (Canadá, Sibéria, Alasca no inverno).
+        /// Não muda a energia do planeta, só a temperatura do ar a 2 m que o jogador vê e o validador compara.
+        /// </summary>
+        public float SurfaceInversionK = 10f;
+        /// <summary>Sol absorvido (W/m²) a partir do qual a inversão some (a superfície se aquece de dia).</summary>
+        public float InversionSunWm2 = 80f;
+
         /// <summary>Temperatura da água que sobe de baixo da termoclina (°C).</summary>
         public float UpwellT = 4f;
         /// <summary>
@@ -102,12 +117,16 @@ namespace Planeta
         /// <summary>Multiplica a subida de Ekman no calor (0 desliga).</summary>
         public float UpwellFactor = 1f;
         const float MixDepth = 60f;     // camada de mistura (m), a mesma de COcean
+        const float MinSeaDepth = 15f;
+        readonly float[] _mixFrac, _carryFrac, _deepFrac;   // por célula: fração da camada de mistura, da camada das correntes e água funda abaixo
 
         public readonly CubeGrid Grid;
         public readonly int Count;
         public double RadiusM = 6.371e6;
 
         // ---------- Estado ----------
+        /// <summary>Ar a 2 m reduzido ao nível do mar (°C): T menos a inversão de superfície.</summary>
+        public float[] AirT;
         public float[] T, SurfaceT, Albedo, Frozen, SnowLand, IceSea, AnnualMean, Insolation;
         /// <summary>Espessura do gelo marinho (m). Com gelo, T é a temperatura da superfície do gelo; a água embaixo fica em -1,8 °C.</summary>
         public float[] IceThick;
@@ -122,7 +141,7 @@ namespace Planeta
         /// <summary>Profundidade da termoclina do oceano (m).</summary>
         public float[] ThermoclineDepth;
 
-        readonly float[] _next, _annualAcc;
+        readonly float[] _next, _annualAcc, _snowCov;
         double _annualSeconds;
         int _accYear;
         readonly bool[] _ocean, _sheet;
@@ -139,11 +158,12 @@ namespace Planeta
         public ClimateModel(CubeGrid grid, CubeTerrain terrain)
         {
             Grid = grid; Count = grid.CellCount;
-            T = new float[Count]; SurfaceT = new float[Count]; Albedo = new float[Count]; Frozen = new float[Count];
+            T = new float[Count]; SurfaceT = new float[Count]; AirT = new float[Count]; Albedo = new float[Count]; Frozen = new float[Count];
             SnowLand = new float[Count]; IceSea = new float[Count]; IceThick = new float[Count]; AnnualMean = new float[Count]; Insolation = new float[Count];
             OceanVX = new float[Count]; OceanVY = new float[Count]; OceanVZ = new float[Count]; Upwelling = new float[Count]; ThermoclineDepth = new float[Count];
             for (int c = 0; c < Count; c++) ThermoclineDepth[c] = 400f;
-            _next = new float[Count]; _annualAcc = new float[Count];
+            _next = new float[Count]; _annualAcc = new float[Count]; _snowCov = new float[Count];
+            _mixFrac = new float[Count]; _carryFrac = new float[Count]; _deepFrac = new float[Count];
             _ocean = new bool[Count]; _sheet = new bool[Count];
             _lapse = new float[Count]; _baseAlbedo = new float[Count];
             _sinLat = new float[Count]; _cosLat = new float[Count];
@@ -182,6 +202,12 @@ namespace Planeta
             {
                 _sheet[i] = t.Ice[i] > 100f;
                 _ocean[i] = t.IsOcean(i);
+                // profundidade do mar: em mares rasos (Baía de Hudson, Mar do Norte) a camada de mistura e a camada
+                // que as correntes carregam não podem ser mais fundas que o fundo
+                float depth = _ocean[i] ? Math.Max(MinSeaDepth, -t.Bed[i]) : 0f;
+                _mixFrac[i] = _ocean[i] ? Math.Min(1f, depth / MixDepth) : 1f;
+                _carryFrac[i] = _ocean[i] ? Math.Min(1f, depth / (MixDepth * Math.Max(1f, OceanHeatFactor))) : 1f;
+                _deepFrac[i] = _ocean[i] ? Clamp01((depth - MixDepth) / 100f) : 0f;
                 _lapse[i] = Lapse * t.Surface(i);
                 float p2 = 0.5f * (3f * _sinLat[i] * _sinLat[i] - 1f);
                 _baseAlbedo[i] = (_ocean[i] ? 0.29f : 0.30f) + 0.07f * p2;
@@ -276,7 +302,7 @@ namespace Planeta
         /// Versão da física do clima: aumentar sempre que uma mudança no código alterar o resultado,
         /// para que partidas salvas em disco sejam recalculadas.
         /// </summary>
-        public const int PhysicsVersion = 7;   // 7 = subida de Ekman traz água de baixo; 6 = gelo marinho com espessura e calor latente   // 3 = ventos dominantes com passo estável
+        public const int PhysicsVersion = 9;   // 9 = mares rasos (fundo limita camada de mistura e correntes); 8 = inversão sobre neve; 7 = subida de Ekman traz água de baixo; 6 = gelo marinho com espessura e calor latente   // 3 = ventos dominantes com passo estável
 
         /// <summary>Impressão digital dos parâmetros que mudam o clima equilibrado.</summary>
         public uint ParamKey()
@@ -284,7 +310,7 @@ namespace Planeta
             uint h = 2166136261u;
             void Add(float x) { foreach (var b in BitConverter.GetBytes(x)) { h ^= b; h *= 16777619u; } }
             Add(PhysicsVersion); Add(Grid.N); Add(ObliquityDeg); Add(Eccentricity); Add(PerihelionLonDeg);
-            Add(SolarConstant); Add(Co2Ppm); Add((float)RadiusM); Add(WindSpeed); Add(RotationSign); Add(OceanHeatFactor); Add(DeepOceanHeat); Add(UpwellT); Add(UpwellScaleM); Add(StartT != null ? 1f : 0f); Add(UpwellFactor);
+            Add(SolarConstant); Add(Co2Ppm); Add((float)RadiusM); Add(WindSpeed); Add(RotationSign); Add(OceanHeatFactor); Add(DeepOceanHeat); Add(UpwellT); Add(UpwellScaleM); Add(StartT != null ? 1f : 0f); Add(InversionDecoupling); Add(SurfaceInversionK); Add(InversionSunWm2); Add(UpwellFactor);
             if (AtmosphereFluxes) { Add(1f); Add(OceanDiffusion); Add(ChannelBlock); Add(IceDiffBlock); Add(ChannelWidenDeg); }   // só entra na chave quando ligado: não invalida as partidas salvas sem atmosfera
             for (int i = 0; i < Count; i++) { Add(_lapse[i]); h ^= (byte)((_ocean[i] ? 1 : 0) | (_sheet[i] ? 2 : 0)); h *= 16777619u; }
             return h;
@@ -377,6 +403,9 @@ namespace Planeta
             var nb = Grid.Nb;
             float windU = WindSpeed * (RotationSign < 0f ? -1f : 1f);
             if (AtmosphereFluxes && AtmHeat != null && AtmSurfaceTK != null) { StepWithAtmosphere(dt); return; }
+            // neve na terra (do estado atual, antes do passo), para a inversão nas arestas
+            for (int i = 0; i < Count; i++)
+                _snowCov[i] = _ocean[i] ? 0f : Clamp01((0f - (T[i] - _lapse[i])) / 10f);
             for (int i = 0; i < Count; i++)
             {
                 float t = T[i];
@@ -391,7 +420,9 @@ namespace Planeta
                 if (_sheet[i] && a < AlbedoFrozen) a = AlbedoFrozen;
 
                 // mar aberto guarda calor na camada de mistura; o gelo isola conforme cobre a célula
-                float cap = ocean ? COcean + frozen * (CLand - COcean) : CLand;
+                float cOc = COcean * _mixFrac[i];
+                float cap = ocean ? cOc + frozen * (CLand - cOc) : CLand;
+                float oht = OceanHeatFactor * _carryFrac[i];   // calor levado pelas correntes, limitado pelo fundo
                 float k0 = dt / cap;
 
                 // difusão (calor levado pela atmosfera e pelo oceano) e advecção pelas correntes
@@ -403,12 +434,14 @@ namespace Planeta
                 for (int e = 0; e < 4; e++)
                 {
                     int s = 4 * i + e, j = nb[s];
+                    float inv = 1f - InversionDecoupling * Math.Max(_snowCov[i], _snowCov[j]);
                     float w = _diffW[s] * k0;
                     if (w > MaxNeighbourWeight) w = MaxNeighbourWeight;
+                    w *= inv;
                     diff += w * (T[j] - t); wsum += w;
                     // ar chegando com o vento dominante traz a temperatura de onde veio (upwind)
                     float wn = windU * _windN[s];
-                    if (wn < 0f) { float wa = -wn * _advW[s] * airK; air += wa * (T[j] - t); wsum += wa; }
+                    if (wn < 0f) { float wa = -wn * _advW[s] * airK * inv; air += wa * (T[j] - t); wsum += wa; }
                     if (ocean && _ocean[j])
                     {
                         // água entrando por esta aresta traz a temperatura da água do vizinho (upwind)
@@ -424,10 +457,10 @@ namespace Planeta
                 if (ocean && UpwellFactor > 0f)
                 {
                     float wu = Upwelling[i] * UpwellFactor;
-                    if (wu > 0f)
+                    if (wu > 0f && _deepFrac[i] > 0f)
                     {
                         float dep = Math.Max(50f, ThermoclineDepth[i]);
-                        up = wu / MixDepth * (float)Math.Exp(-dep / UpwellScaleM) * (UpwellT - tw);   // K/s na camada de mistura
+                        up = _deepFrac[i] * wu / MixDepth * (float)Math.Exp(-dep / UpwellScaleM) * (UpwellT - tw);   // K/s numa camada de 60 m
                     }
                 }
                 // passo explícito: a soma dos pesos dos vizinhos precisa ficar abaixo de 1 (senão vira xadrez
@@ -439,19 +472,19 @@ namespace Planeta
                 else if (ice <= 0f)
                 {
                     // mar aberto; abaixo de Tf, o frio extra vira gelo (calor latente), e a água fica em Tf
-                    tn = t + net * k0 + diff + dt * adv * OceanHeatFactor + air + dt * up;
-                    if (tn < Tf) { IceThick[i] = (Tf - tn) * COcean / RhoLIce; tn = Tf; }
+                    tn = t + net * k0 + diff + dt * (adv * oht + up) * COcean / cap + air;
+                    if (tn < Tf) { IceThick[i] = (Tf - tn) * cap / RhoLIce; tn = Tf; }
                 }
                 else
                 {
                     // gelo: a superfície recebe o calor conduzido pelo gelo desde a água (Tf);
                     // embaixo, o gelo cresce com o que é conduzido e derrete com o calor do oceano
                     float fc = KIce * (Tf - t) / Math.Max(ice, 0.1f);
-                    float fo = DeepOceanHeat + Math.Max(0f, adv) * OceanHeatFactor * COcean + Math.Max(0f, up) * COcean;
+                    float fo = DeepOceanHeat + Math.Max(0f, adv) * oht * COcean + Math.Max(0f, up) * COcean;
                     tn = t + (net + fc * frozen) * k0 + diff + air;
                     ice += dt * (fc - fo) / RhoLIce;
                     if (tn > 0f) { ice -= (tn - 0f) * cap / RhoLIce; tn = 0f; }   // derrete por cima
-                    if (ice <= 0f) { tn = Tf + (-ice) * RhoLIce / COcean; ice = 0f; }   // sobra aquece a água
+                    if (ice <= 0f) { tn = Tf + (-ice) * RhoLIce / cOc; ice = 0f; }   // sobra aquece a água
                     IceThick[i] = ice;
                 }
                 _next[i] = tn;
@@ -509,14 +542,17 @@ namespace Planeta
                     // água fria subindo (Ekman), como no modo sem atmosfera
                     float up = 0f;
                     if (UpwellFactor > 0f && Upwelling[i] > 0f)
-                        up = Upwelling[i] * UpwellFactor / MixDepth * (float)Math.Exp(-Math.Max(50f, ThermoclineDepth[i]) / UpwellScaleM) * (UpwellT - t);
+                        up = _deepFrac[i] * Upwelling[i] * UpwellFactor / MixDepth * (float)Math.Exp(-Math.Max(50f, ThermoclineDepth[i]) / UpwellScaleM) * (UpwellT - t);
                     // calor que chega à água (W/m²): atmosfera (sob o gelo, o que o gelo conduz para cima e o
                     // derretimento por cima), vizinhos, correntes e água que sobe
-                    float q = AtmHeat[i] + diff + COcean * (adv * OceanHeatFactor + up);
+                    // mar raso: camada de mistura e correntes limitadas pelo fundo (como no modo sem atmosfera)
+                    float cOc = COcean * Math.Max(0.25f, _mixFrac[i]);
+                    float oht = OceanHeatFactor * _carryFrac[i];
+                    float q = AtmHeat[i] + diff + COcean * (adv * oht + up);
                     if (Budget != null)
                     {
                         Budget[4 * i] += AtmHeat[i] * dt; Budget[4 * i + 1] += diff * dt;
-                        Budget[4 * i + 2] += COcean * adv * OceanHeatFactor * dt; Budget[4 * i + 3] += COcean * up * dt;
+                        Budget[4 * i + 2] += COcean * adv * oht * dt; Budget[4 * i + 3] += COcean * up * dt;
                     }
                     float ice = IceThick[i];
                     float tn;
@@ -524,12 +560,12 @@ namespace Planeta
                     {
                         // com gelo a água fica no ponto de congelamento: o calor derrete ou engrossa o gelo
                         ice -= q * dt / RhoLIce;
-                        if (ice <= 0f) { tn = Tf + (-ice) * RhoLIce / COcean; ice = 0f; } else tn = Tf;
+                        if (ice <= 0f) { tn = Tf + (-ice) * RhoLIce / cOc; ice = 0f; } else tn = Tf;
                     }
                     else
                     {
-                        tn = t + q * dt / COcean;
-                        if (tn < Tf) { ice = (Tf - tn) * COcean / RhoLIce; tn = Tf; }   // o frio extra vira gelo
+                        tn = t + q * dt / cOc;
+                        if (tn < Tf) { ice = (Tf - tn) * cOc / RhoLIce; tn = Tf; }   // o frio extra vira gelo
                     }
                     IceThick[i] = ice;
                     _next[i] = tn;
@@ -560,9 +596,16 @@ namespace Planeta
             for (int i = 0; i < Count; i++)
             {
                 float ts = T[i] - _lapse[i];
-                SurfaceT[i] = ts;
                 SnowLand[i] = _sheet[i] ? 1f : Clamp01(-ts / 10f);
+                float inv = 0f;
                 IceSea[i] = _ocean[i] ? Clamp01(IceThick[i] / IceFullM) : 0f;
+                // sobre neve na terra ou gelo marinho (o mar aberto aquece o ar por baixo e não deixa inversão)
+                float cover = _ocean[i] ? IceSea[i] : SnowLand[i];
+                // com a atmosfera, T na terra já é o ar a 2 m calculado por ela (com a camada estável)
+                if (SurfaceInversionK > 0f && !AtmosphereFluxes)
+                    inv = SurfaceInversionK * cover * Clamp01(1f - Insolation[i] * (1f - Albedo[i]) / InversionSunWm2);
+                AirT[i] = T[i] - inv;
+                SurfaceT[i] = ts - inv;
             }
         }
 
