@@ -319,7 +319,7 @@ namespace Planeta
             for (int c = 0; c < NC; c++)
             {
                 float ts = SurfaceKind[c] < 0.5f ? SeaTempK[c] : 273.15f + 25f - 50f * (float)(Grid.CZ[c] * Grid.CZ[c]) - 0.0065f * SurfaceElevM[c];
-                Land[c] = new Vector4(0.5f * SoilCap(c), 0f, 0f, ts);   // w: temperatura da superfície (K)
+                Land[c] = new Vector4((VegetationOn ? 0.7f : 0.5f) * SoilCap(c), 0f, 0f, ts);   // w: temperatura da superfície (K)
             }
             _land.SetData(Land);
             Day = 0; _insolDay = -1;
