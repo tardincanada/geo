@@ -73,6 +73,9 @@ namespace Planeta
         readonly float[] _ex, _ey, _ez, _nx, _ny, _nz;   // base leste/norte por vértice
         float[][] _obsE, _obsN;               // vento observado (12 meses) por vértice, leste/norte; null = aproximado
         public bool UsingObservedWind => _obsE != null;
+        /// <summary>Vento e água doce vindos da atmosfera (AtmosphereModel) em vez dos dados fixos.</summary>
+        public bool AtmosphereCoupled;
+        bool _atmStressSet;
 
         // relevo de alta resolução (opcional): true = abaixo do nível do mar
         bool[] _hiSea;
@@ -245,6 +248,7 @@ namespace Planeta
             for (int i = 0; i < Wet.Length; i++) Add(Wet[i] ? (byte)1 : (byte)0);
             Add(OmegaRadS >= 0 ? (byte)1 : (byte)0);
             Add(UsingObservedWind ? (byte)1 : (byte)0);
+            if (AtmosphereCoupled) Add((byte)7);   // só entra na chave quando ligado
             Add(HasSaltData ? (byte)1 : (byte)0);
             foreach (var b in BitConverter.GetBytes(DeepSigma)) Add(b);
             foreach (var b in BitConverter.GetBytes(SaltRestoreYears)) Add(b);
@@ -353,11 +357,25 @@ namespace Planeta
             }
         }
 
+        /// <summary>Tensão do vento na superfície (leste, norte; N/m²) por vértice, vinda da atmosfera.</summary>
+        public void SetWindStress(float[] east, float[] north)
+        {
+            for (int v = 0; v < Verts; v++)
+            {
+                float te = east[v], tn = north[v];
+                _tx[v] = te * _ex[v] + tn * _nx[v];
+                _ty[v] = te * _ey[v] + tn * _ny[v];
+                _tz[v] = te * _ez[v] + tn * _nz[v];
+            }
+            _atmStressSet = true;
+        }
+
         // ---------- Passo de tempo ----------
 
         public void Step(float lagDeclinationDeg, double dayOfYear)
         {
-            if (_obsE != null) InterpolateObservedWind(dayOfYear); else ComputeWind(lagDeclinationDeg);
+            if (AtmosphereCoupled && _atmStressSet) { /* _tx.._tz já vieram de SetWindStress */ }
+            else if (_obsE != null) InterpolateObservedWind(dayOfYear); else ComputeWind(lagDeclinationDeg);
             ComputeEkman();
             UpdateDensityAndSinking();
             float dt = StepSeconds;

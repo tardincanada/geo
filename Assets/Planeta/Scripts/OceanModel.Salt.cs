@@ -45,6 +45,7 @@ namespace Planeta
         public int[] ClimateCell;
 
         float[][] _ep;          // E - P (m/s) por mês e célula, já sem a média global
+        float[] _epAtm;         // E - P - rios (m/s) vindo da atmosfera, já sem a média global (usado se AtmosphereCoupled)
         float[] _sObs;          // salinidade medida (média anual), NaN = sem dado
         public bool HasSaltData => _sObs != null;
 
@@ -121,6 +122,89 @@ namespace Planeta
             var river = new float[Cells];
             RiverTotalSv = RiverArcticSv = 0f;
             if (precip == null || SurfaceElev == null || RunoffFraction <= 0f) return river;
+            var landMs = new float[Cells];
+            for (int c = 0; c < Cells; c++)
+            {
+                if (Ocean[c]) continue;
+                double p = 0; for (int m = 0; m < 12; m++) p += Sample(precip, m, g.Lat[c], g.Lon[c]);
+                landMs[c] = RunoffFraction * (float)Math.Max(0.0, p / 12.0);
+            }
+            _routeDown = null;   // relevo ou costa podem ter mudado
+            return RouteLandWater(landMs);
+        }
+
+        int[] _routeDown; List<int> _routeOrder;
+
+        /// <summary>
+        /// Leva a água que sobra na terra (m/s por célula de terra) pelo relevo até o mar e devolve a
+        /// vazão dos rios em m/s em cada célula de mar (espalhada a até 2 células da foz).
+        /// </summary>
+        public float[] RouteLandWater(float[] landMs)
+        {
+            var g = Grid; float R = (float)RadiusM;
+            var river = new float[Cells];
+            RiverTotalSv = RiverArcticSv = 0f;
+            if (SurfaceElev == null) return river;
+            if (_routeDown == null) BuildRouting();
+            var down = _routeDown; var order = _routeOrder;
+            // acumula do alto para o mar (ordem inversa da visita)
+            var flow = new double[Cells];   // m³/s
+            for (int c = 0; c < Cells; c++) if (!Ocean[c]) flow[c] = Math.Max(0f, landMs[c]) * g.Area[c] * R * R;
+            for (int k = order.Count - 1; k >= 0; k--)
+            {
+                int c = order[k], d = down[c];
+                if (d >= 0) flow[d] += flow[c];
+            }
+            // espalha cada foz pelo mar perto dela
+            var near = new List<int>(); var seen = new HashSet<int>();
+            for (int mouth = 0; mouth < Cells; mouth++)
+            {
+                if (!Ocean[mouth] || flow[mouth] <= 0) continue;
+                near.Clear(); seen.Clear(); near.Add(mouth); seen.Add(mouth);
+                for (int ring = 0, start = 0; ring < 2; ring++)
+                {
+                    int end = near.Count;
+                    for (int i = start; i < end; i++)
+                        for (int e = 0; e < 4; e++)
+                        {
+                            int n = g.Nb[4 * near[i] + e];
+                            if (Ocean[n] && seen.Add(n)) near.Add(n);
+                        }
+                    start = end;
+                }
+                double area = 0; foreach (int n in near) area += g.Area[n] * R * R;
+                foreach (int n in near) river[n] += (float)(flow[mouth] / area);
+                RiverTotalSv += (float)(flow[mouth] / 1e6);
+                if (g.Lat[mouth] >= 65f) RiverArcticSv += (float)(flow[mouth] / 1e6);
+            }
+            return river;
+        }
+
+        /// <summary>
+        /// E - P vindo da atmosfera: evaporação e chuva (kg/m²/s) por célula do oceano, e a água que
+        /// sobra no solo da terra (kg/m²/s por célula de terra), que desce pelos rios. A média global
+        /// sai, para o sal se conservar.
+        /// </summary>
+        public void SetAtmosphereFreshwater(float[] evapKg, float[] precipKg, float[] landRunoffKg)
+        {
+            var land = new float[Cells];
+            for (int c = 0; c < Cells; c++) land[c] = Ocean[c] ? 0f : landRunoffKg[c] * 1e-3f;
+            var river = RouteLandWater(land);
+            _epAtm ??= new float[Cells];
+            double sum = 0, area = 0;
+            for (int c = 0; c < Cells; c++)
+            {
+                if (!Ocean[c]) { _epAtm[c] = 0f; continue; }
+                _epAtm[c] = (evapKg[c] - precipKg[c]) * 1e-3f - river[c];
+                sum += _epAtm[c] * Grid.Area[c]; area += Grid.Area[c];
+            }
+            float mean = (float)(sum / Math.Max(area, 1e-9));
+            for (int c = 0; c < Cells; c++) if (Ocean[c]) _epAtm[c] -= mean;
+        }
+
+        void BuildRouting()
+        {
+            var g = Grid;
             var down = new int[Cells];
             var done = new bool[Cells];
             var heap = new SortedSet<(float h, int c)>();
@@ -149,43 +233,7 @@ namespace Planeta
                     heap.Add((Math.Max(SurfaceElev[n], top.h), n));
                 }
             }
-            // acumula do alto para o mar (ordem inversa da visita)
-            var flow = new double[Cells];   // m³/s
-            for (int c = 0; c < Cells; c++)
-            {
-                if (Ocean[c]) continue;
-                double p = 0; for (int m = 0; m < 12; m++) p += Sample(precip, m, g.Lat[c], g.Lon[c]);
-                flow[c] = RunoffFraction * Math.Max(0.0, p / 12.0) * g.Area[c] * R * R;
-            }
-            for (int k = order.Count - 1; k >= 0; k--)
-            {
-                int c = order[k], d = down[c];
-                if (d >= 0) flow[d] += flow[c];
-            }
-            // espalha cada foz pelo mar perto dela
-            var near = new List<int>(); var seen = new HashSet<int>();
-            for (int mouth = 0; mouth < Cells; mouth++)
-            {
-                if (!Ocean[mouth] || flow[mouth] <= 0) continue;
-                // flow[mouth] só tem o que veio da terra (chuva no mar não entra aqui)
-                near.Clear(); seen.Clear(); near.Add(mouth); seen.Add(mouth);
-                for (int ring = 0, start = 0; ring < 2; ring++)
-                {
-                    int end = near.Count;
-                    for (int i = start; i < end; i++)
-                        for (int e = 0; e < 4; e++)
-                        {
-                            int n = g.Nb[4 * near[i] + e];
-                            if (Ocean[n] && seen.Add(n)) near.Add(n);
-                        }
-                    start = end;
-                }
-                double area = 0; foreach (int n in near) area += g.Area[n] * R * R;
-                foreach (int n in near) river[n] += (float)(flow[mouth] / area);
-                RiverTotalSv += (float)(flow[mouth] / 1e6);
-                if (g.Lat[mouth] >= 65f) RiverArcticSv += (float)(flow[mouth] / 1e6);
-            }
-            return river;
+            _routeDown = down; _routeOrder = order;
         }
 
         static float Sample(NoaaField f, int layer, float lat, float lon)
@@ -314,9 +362,10 @@ namespace Planeta
                     if (vn < 0f) adv += -vn * (float)(g.EdgeLen[s] / (g.Area[c] * R)) * (S[j] - sc);
                 }
                 float src = 0f;
-                if (ep0 != null)
+                bool atm = AtmosphereCoupled && _epAtm != null;
+                if (atm || ep0 != null)
                 {
-                    float ep = ep0[c] + tm * (ep1[c] - ep0[c]);
+                    float ep = atm ? _epAtm[c] : ep0[c] + tm * (ep1[c] - ep0[c]);
                     float thick = H0 + Hd[c];
                     if (thick < MinThickForSalt) thick = MinThickForSalt; else if (thick > MaxThickForSalt) thick = MaxThickForSalt;
                     src = sc * ep / thick;

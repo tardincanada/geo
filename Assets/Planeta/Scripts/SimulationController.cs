@@ -14,6 +14,7 @@ namespace Planeta
         static void Boot()
         {
             if (FindFirstObjectByType<SimulationController>() != null) return;
+            if (Environment.GetEnvironmentVariable("PLANETA_NO_BOOT") == "1") return;   // testes do editor que usam o modo Play sem o jogo
             new GameObject("Planeta").AddComponent<SimulationController>();
         }
 
@@ -24,8 +25,9 @@ namespace Planeta
 
         static readonly float[] Speeds = { 1f / 24f, 0.25f, 1f, 5f, 15f, 30f, 60f, 120f }; // dias simulados por segundo
         static readonly string[] SpeedNames = { "1 hora/s", "6 horas/s", "1 dia/s", "5 dias/s", "15 dias/s", "1 mês/s", "2 meses/s", "4 meses/s" };
-        static readonly string[] LayerNames = { "Natural", "Temperatura agora", "Temperatura média do ano", "Insolação (média do dia)", "Albedo", "Correntes do oceano", "Profundidade da termoclina", "Salinidade do mar", "Densidade e afundamento" };
-        const int LayerCount = 9;
+        static readonly string[] LayerNames = { "Natural", "Temperatura agora", "Temperatura média do ano", "Insolação (média do dia)", "Albedo", "Correntes do oceano", "Profundidade da termoclina", "Salinidade do mar", "Densidade e afundamento",
+                                                       "Temperatura do mar", "Temperatura do ar", "Umidade relativa", "Água no ar" };
+        const int LayerCount = 13;
         static readonly string[] MonthNames = { "jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez" };
         static readonly int[] MonthStart = { 0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334 };
         static readonly string[] ShadeNames = { "dia e noite", "média do dia", "luz total" };
@@ -79,9 +81,10 @@ namespace Planeta
             BuildParticles();
 
             _runner.Start();
+            if (Environment.GetEnvironmentVariable("PLANETA_ATMOSPHERE") == "1") UseAtmosphere = true;
         }
 
-        void OnDestroy() { _runner?.Dispose(); }
+        void OnDestroy() { _runner?.Dispose(); _coupler?.Dispose(); }
 
         void BuildParticles()
         {
@@ -214,7 +217,8 @@ namespace Planeta
             if (_vr) HandleVR(); else HandleDesktop();
 
             var s = _runner.TakeSnapshot();
-            if (s != null) { _snap = s; _particles.SetSnapshot(s); if (_runner.Ready) _history.Add(s); }
+            if (s != null) { InjectAtmosphere(s); _snap = s; _particles.SetSnapshot(s); if (_runner.Ready) _history.Add(s); }
+            UpdateAtmosphere();
 
             if (_runner.Ready && !_paused) _runner.AddTime(Speeds[_speedIndex] * Time.deltaTime * 86400.0);
             _runner.UpdateRate();

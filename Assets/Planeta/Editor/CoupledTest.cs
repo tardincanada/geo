@@ -1,0 +1,374 @@
+using System;
+using System.Diagnostics;
+using System.Collections.Generic;
+using System.Globalization;
+using UnityEngine;
+
+namespace Planeta
+{
+    /// <summary>
+    /// Teste do acoplamento atmosfera + clima de superfície + oceano, tudo na thread do editor,
+    /// hora a hora (sem o atraso da versão do jogo). Precisa da GPU: batchmode SEM -nographics.
+    ///   Unity.exe -batchmode -projectPath ... -executeMethod Planeta.CoupledTest.Run -logFile log.txt   (SEM -quit: sai sozinho)
+    /// Roda dentro do modo Play numa cena vazia, um dia simulado por quadro: a placa só recicla a memória
+    /// temporária dos despachos no fim de cada quadro (num laço sem quadros ela acabava em ~2 anos).
+    /// PLANETA_COUPLED_YEARS: anos acoplados (padrão 2). PLANETA_COUPLED_SPINUP_DAYS: dias da atmosfera
+    /// sozinha sobre o mar do clima antes de acoplar (padrão 60).
+    /// Parte do mesmo equilíbrio do oceano que o jogo usa (cache) e do clima antigo ajustado 4 anos.
+    /// </summary>
+    [UnityEditor.InitializeOnLoad]
+    public static class CoupledTest
+    {
+        const string Key = "Planeta.CoupledTest";
+        static IEnumerator<int> _co;
+
+        static CoupledTest()
+        {
+            if (UnityEditor.SessionState.GetBool(Key, false)) UnityEditor.EditorApplication.update += Tick;
+        }
+
+        public static void Run()
+        {
+            UnityEditor.SessionState.SetBool(Key, true);
+            Environment.SetEnvironmentVariable("PLANETA_NO_BOOT", "1");   // o jogo não sobe junto no modo Play
+            UnityEditor.SceneManagement.EditorSceneManager.NewScene(UnityEditor.SceneManagement.NewSceneSetup.DefaultGameObjects);
+            UnityEditor.EditorApplication.update += Tick;
+            UnityEditor.EditorApplication.EnterPlaymode();
+        }
+
+        static void Tick()
+        {
+            if (!UnityEditor.EditorApplication.isPlaying) return;
+            try
+            {
+                _co ??= RunInner();
+                if (!_co.MoveNext()) Finish(0);
+            }
+            catch (Exception e) { Log("ERRO: " + e); Finish(1); }
+        }
+
+        static void Finish(int code)
+        {
+            UnityEditor.SessionState.SetBool(Key, false);
+            UnityEditor.EditorApplication.update -= Tick;
+            try { _co?.Dispose(); } catch (Exception) { }
+            _co = null;
+            UnityEditor.EditorApplication.ExitPlaymode();
+            UnityEditor.EditorApplication.Exit(code);
+        }
+
+        static float Env(string name, float def) =>
+            float.TryParse(Environment.GetEnvironmentVariable(name), NumberStyles.Float, CultureInfo.InvariantCulture, out float v) ? v : def;
+
+        static IEnumerator<int> RunInner()
+        {
+            Log($"GPU: {SystemInfo.graphicsDeviceName}, compute: {SystemInfo.supportsComputeShaders}");
+            if (!AtmosphereModel.Supported) { Log("sem compute shaders (rodou com -nographics?)"); yield break; }
+            int years = Mathf.Max(1, Mathf.RoundToInt(Env("PLANETA_COUPLED_YEARS", 2f)));
+            float spinDays = Env("PLANETA_COUPLED_SPINUP_DAYS", 60f);
+
+            var earth = PlanetData.LoadEarth();
+            var grids = PlanetGrids.Earth(earth);
+            var climate = new ClimateModel(grids.ClimateGrid, grids.ClimateTerrain);
+            var ocean = new OceanModel(grids.OceanGrid, grids.OceanTerrain);
+            ocean.SetObservedWind(NoaaField.Load("noaa_taux"), NoaaField.Load("noaa_tauy"));
+            ocean.SetHighResElevation(grids.HiResSurface, grids.HiW, grids.HiH);
+            ocean.SetSaltData(NoaaField.Load("noaa_evap"), NoaaField.Load("noaa_precip"), NoaaField.Load("noaa_woa_salt"));
+            SimulationRunner.CoupleOceanToClimate(ocean, climate, grids);
+            climate.OceanDiffusion = Env("PLANETA_OCEAN_DIFF", climate.OceanDiffusion);
+            var map = SimulationRunner.ClimateToOceanVertex(grids);
+
+            // 1) ponto de partida igual ao do jogo sem atmosfera
+            var sw = Stopwatch.StartNew();
+            string cache = System.IO.Path.Combine(Application.persistentDataPath, "equilibrio");
+            SimulationRunner.EquilibrateOcean(ocean, climate, map, cache, 10, p => Log($"  equilibrando o oceano {p}%"));
+            climate.ResetTemperature();
+            SimulationRunner.SampleOcean(ocean, climate, map);
+            int warm = (int)(SimulationController.DefaultSpinupYears * ClimateModel.DaysPerYear * 86400.0 / ClimateModel.StepSeconds);
+            for (int s = 0; s < warm; s++) climate.Step();
+            climate.UpdateDiagnostics();
+            Log($"partida (sem atmosfera): T global {climate.GlobalMean(climate.SurfaceT):0.0} C, AMOC {AmocNow(ocean):0.0} Sv, {sw.Elapsed.TotalSeconds:0} s");
+
+            // mudanças do clima só para o modo com atmosfera (depois da partida, que fica igual à do jogo)
+            climate.UpwellTAtm = Env("PLANETA_UPWELL_T", climate.UpwellTAtm);
+            climate.UpwellFactor = Env("PLANETA_UPWELL_FACTOR", climate.UpwellFactor);
+            climate.OceanHeatFactor = Env("PLANETA_OCEAN_HEAT_FACTOR", climate.OceanHeatFactor);
+            climate.ChannelBlock = Env("PLANETA_CHANNEL_BLOCK", climate.ChannelBlock);
+            climate.IceDiffBlock = Env("PLANETA_ICE_DIFF_BLOCK", climate.IceDiffBlock);
+            climate.ChannelWidenDeg = Env("PLANETA_CHANNEL_WIDEN", climate.ChannelWidenDeg);
+            climate.ChannelTaperDeg = Env("PLANETA_CHANNEL_TAPER", climate.ChannelTaperDeg);
+            climate.BasinSillM = Env("PLANETA_BASIN_SILL", climate.BasinSillM);
+            climate.UpdateChannels();
+            climate.ResetBasins();
+            Log($"bacias fundas: {climate.BasinReport()}");
+            Log($"canal circumpolar (latitudes): {climate.ChannelBands()}, bloqueio {climate.ChannelBlock}; difusão sob o gelo bloqueada {climate.IceDiffBlock}");
+            climate.Budget = new double[4 * climate.Count];
+            Log($"clima com atmosfera: difusão do mar {climate.OceanDiffusion}, água que sobe {climate.UpwellTAtm} °C x{climate.UpwellFactor}, correntes x{climate.OceanHeatFactor}");
+
+            // 2) atmosfera sozinha sobre o mar do clima, para sair do repouso
+            using var coupler = new AtmosphereCoupler(new AtmosphereModel(grids.ClimateGrid, grids.ClimateTerrain));
+            var atm = coupler.Atm;
+            atm.OmegaRadS = ocean.OmegaRadS; atm.RadiusM = ocean.RadiusM;
+            atm.Setup();
+            var sstK = new float[atm.NC];
+            AtmosphereCoupler.SeaTemperatureFromClimate(climate, sstK);
+            atm.SetSeaTemperature(sstK); atm.SetSeaIce(climate.IceThick);
+            atm.ResetRest();
+            atm.Day = climate.Day - spinDays;
+            sw.Restart();
+            atm.Advance(Mathf.RoundToInt(spinDays * 86400f / atm.StepSeconds));
+            atm.TakeCouplingAverages();   // descarta as médias do aquecimento
+            atm.ReadBack();
+            double mass0 = atm.TotalMass();
+            Log($"difusão de calor no oceano {climate.OceanDiffusion} W/m²/K (esfera unitária), calor das correntes x{climate.OceanHeatFactor}");
+            yield return 0;
+            Log($"atmosfera aquecida {spinDays} dias sobre o mar do clima em {sw.Elapsed.TotalSeconds:0.0} s; dia {atm.Day:0.0} (clima {climate.Day:0.0})");
+
+            // 3) acoplado, hora a hora
+            var cities = new (string name, float lat, float lon, float jan, float jul)[]
+            {
+                ("Reykjavik", 64.1f, -21.9f, -0.5f, 11.5f), ("Bergen", 60.4f, 5.3f, 1.5f, 15f), ("Londres", 51.5f, -0.1f, 5.5f, 19f),
+                ("Moscou", 55.8f, 37.6f, -6.5f, 19f), ("Yakutsk", 62.0f, 129.7f, -38f, 19.5f), ("Winnipeg", 49.9f, -97.1f, -16f, 20f), ("Moosonee", 51.3f, -80.6f, -20f, 15.5f), ("Thunder Bay", 48.4f, -89.2f, -14.5f, 17.5f), ("Fairbanks", 64.8f, -147.7f, -22f, 17f),
+                ("Goose Bay", 53.3f, -60.4f, -17f, 16f), ("Vancouver", 49.3f, -123.1f, 4f, 18f), ("Cairo", 30.0f, 31.2f, 14f, 28f),
+                ("Manaus", -3.1f, -60.0f, 26.5f, 27f), ("Sydney", -33.9f, 151.2f, 23f, 13f), ("Cid. do Cabo", -33.9f, 18.4f, 21.5f, 12.5f),
+            };
+            int spH = coupler.StepsPerHour;
+            int hoursPerYear = (int)(ClimateModel.DaysPerYear * 24.0);
+            var swA = new Stopwatch(); var swO = new Stopwatch(); var swC = new Stopwatch();
+            const int nb = 18;
+            // observações (NOAA) nas células do clima, por mês: ar sobre a terra reduzido ao nível do mar, mar, gelo
+            var cg = grids.ClimateGrid;
+            Func<int, bool> isLand = c => atm.SurfaceKind[c] > 0.5f, isSea = c => atm.SurfaceKind[c] < 0.5f;
+            var oLand = ObsGrid.Load("obs_t2m_terra"); var oSst = ObsGrid.Load("noaa_sst"); var oIce = ObsGrid.Load("obs_gelo");
+            float[][] obsLand = null, obsSst = null, obsIce = null;
+            if (oLand != null) { obsLand = new float[12][]; for (int m = 0; m < 12; m++) obsLand[m] = ObsClimatology.Bin(cg, oLand, m, isLand); }
+            if (oSst != null) { obsSst = new float[12][]; for (int m = 0; m < 12; m++) obsSst[m] = ObsClimatology.Bin(cg, oSst, m, isSea); }
+            if (oIce != null) { obsIce = new float[12][]; for (int m = 0; m < 12; m++) obsIce[m] = ObsClimatology.Bin(cg, oIce, m, isSea); }
+            Log($"observações: ar sobre a terra {(obsLand != null ? "sim" : "NÃO")}, mar {(obsSst != null ? "sim" : "NÃO")}, gelo {(obsIce != null ? "sim" : "NÃO")}");
+            var modM = new double[12][]; var modIce = new double[12][]; var modN = new int[12];
+            for (int m = 0; m < 12; m++) { modM[m] = new double[atm.NC]; modIce[m] = new double[atm.NC]; }
+            for (int yr = 0; yr < years; yr++)
+            {
+                for (int m = 0; m < 12; m++) { Array.Clear(modM[m], 0, atm.NC); Array.Clear(modIce[m], 0, atm.NC); modN[m] = 0; }
+                var janSum = new double[cities.Length]; var julSum = new double[cities.Length]; int janN = 0, julN = 0;
+                var tauE = new double[nb]; var tauA = new double[nb];
+                double heat = 0, heatIce = 0, prec = 0, evap = 0, area = 0, oceanArea = 0, iceArea = 0, n = 0;
+                double toaIn = 0, toaRefl = 0, toaOlr = 0, landTs = 0, landA = 0;
+                var bandTs = new double[nb]; var bandIce = new double[nb]; var bandA = new double[nb]; var bandOA = new double[nb]; var bandHeat = new double[nb];
+                for (int h = 0; h < hoursPerYear; h++)
+                {
+                    swA.Start();
+                    AtmosphereCoupler.SeaTemperatureFromClimate(climate, sstK);
+                    atm.SetSeaTemperature(sstK); atm.SetSeaIce(climate.IceThick);
+                    atm.Advance(spH);
+                    var d = coupler.TakeNow();
+                    swA.Stop();
+                    if (d == null) throw new Exception("a atmosfera não devolveu fluxos");
+                    coupler.Apply(d, climate, ocean);
+
+                    double doy = climate.DayOfYear - 25.0; if (doy < 0) doy += ClimateModel.DaysPerYear;
+                    climate.SunPosition(doy, out double dec, out _);
+                    swO.Start(); ocean.Step((float)(dec * 180.0 / Math.PI), climate.DayOfYear); swO.Stop();
+                    SimulationRunner.SampleOcean(ocean, climate, map);
+                    swC.Start(); climate.Step(); swC.Stop();
+
+                    if (h % 24 == 12)
+                    {
+                        double dd = climate.DayOfYear;
+                        bool jan = dd < 31, jul = dd >= 181 && dd < 212;
+                        if (jan || jul)
+                        {
+                            climate.UpdateDiagnostics();
+                            for (int k = 0; k < cities.Length; k++)
+                            {
+                                float v = climate.At(climate.SurfaceT, cities[k].lat, cities[k].lon);
+                                if (jan) janSum[k] += v; else julSum[k] += v;
+                            }
+                            if (jan) janN++; else julN++;
+                        }
+                        // médias diárias de fluxos e tensão do vento no mar
+                        var g = grids.ClimateGrid;
+                        atm.ReadSurface();
+                        climate.UpdateDiagnostics();
+                        {
+                            int mo = Month(climate.DayOfYear);
+                            for (int c = 0; c < atm.NC; c++) { modM[mo][c] += climate.T[c]; modIce[mo][c] += climate.T[c] <= -1.8f ? 1 : 0; }
+                            modN[mo]++;
+                        }
+                        for (int c = 0; c < atm.NC; c++)
+                        {
+                            float a = (float)g.Area[c];
+                            prec += d.Precip[c] * a; evap += d.Evap[c] * a; area += a;
+                            toaIn += atm.InsolationTop[c] * a; toaRefl += atm.SfcDiag2[c].w * a; toaOlr += atm.SfcDiag[c].y * a;
+                            int b = Band(g.Lat[c]);
+                            bandTs[b] += climate.SurfaceT[c] * a; bandA[b] += a;
+                            if (atm.SurfaceKind[c] < 0.5f)
+                            {
+                                bool ice = climate.T[c] <= -1.8f;
+                                if (ice) { heatIce += d.Heat[c] * a; iceArea += a; bandIce[b] += a; }
+                                else { heat += d.Heat[c] * a; oceanArea += a; bandHeat[b] += d.Heat[c] * a; }
+                                bandOA[b] += a;
+                            }
+                            else { landTs += climate.SurfaceT[c] * a; landA += a; }
+                        }
+                        for (int v = 0; v < atm.NV; v++)
+                        {
+                            atm.StressAt(d.Stress, g.VX[v], g.VY[v], g.VZ[v], out float e, out _);
+                            int b = Band(g.VLat[v]);
+                            tauE[b] += e; tauA[b] += 1;
+                        }
+                        n++;
+                    }
+                    if (h % (24 * 30) == 0 && h > 0)
+                        Log($"  ano {yr + 1} dia {h / 24}: T global {climate.GlobalMean(climate.T):0.0} C, {sw.Elapsed.TotalSeconds:0} s");
+                    if (h % 24 == 23) yield return 0;   // um dia por quadro
+                }
+                climate.UpdateDiagnostics(); ocean.UpdateDiagnostics(); atm.ReadBack();
+                var cs = new System.Text.StringBuilder("  jan/jul modelo (real):");
+                for (int k = 0; k < cities.Length; k++)
+                    cs.Append($" {cities[k].name} {janSum[k] / Math.Max(1, janN):0}/{julSum[k] / Math.Max(1, julN):0} ({cities[k].jan:0}/{cities[k].jul:0});");
+                Log(cs.ToString());
+                var ts = new System.Text.StringBuilder("  tensão do vento leste média por faixa (N/m², 85S..85N):");
+                for (int b = 0; b < nb; b++) ts.Append($" {(b * 10 - 85):0}:{tauE[b] / Math.Max(1, tauA[b]):0.000}");
+                Log(ts.ToString());
+                var zb = new System.Text.StringBuilder("  por faixa (85S..85N) T sup média anual °C / fração de gelo no mar / calor para o mar aberto W/m²:");
+                for (int b = 0; b < nb; b++)
+                    zb.Append($" {(b * 10 - 85):0}:{bandTs[b] / Math.Max(bandA[b], 1e-12):0.0}/{bandIce[b] / Math.Max(bandOA[b], 1e-12):0.00}/{bandHeat[b] / Math.Max(bandOA[b] - bandIce[b], 1e-12):0}");
+                Log(zb.ToString());
+                Log($"  balanço: topo {(toaIn - toaRefl - toaOlr) / area:+0.0;-0.0} W/m² (sol {toaIn / area:0}, albedo {toaRefl / Math.Max(toaIn, 1e-9):0.000}, OLR {toaOlr / area:0}); " +
+                    $"mar aberto {heat / Math.Max(oceanArea, 1e-12):+0.0;-0.0} W/m² em {oceanArea / Math.Max(oceanArea + iceArea, 1e-12):0.00} do mar, sob gelo {heatIce / Math.Max(iceArea, 1e-12):+0.0;-0.0}; terra T média {landTs / Math.Max(landA, 1e-12):0.0} °C");
+                Compare(cg, atm, modM, modIce, modN, obsLand, obsSst, obsIce);
+                if (climate.Budget != null)
+                {
+                    // de onde vem o calor da água (W/m², média do ano no mar): global e por faixa
+                    double yrSec = hoursPerYear * 3600.0;
+                    var bs = new double[nb, 4]; var ba = new double[nb]; var gs = new double[4]; double ga = 0;
+                    for (int c = 0; c < cg.CellCount; c++)
+                    {
+                        if (!isSea(c)) continue;
+                        double a = cg.Area[c]; int b = Band(cg.Lat[c]);
+                        for (int k = 0; k < 4; k++) { double v = climate.Budget[4 * c + k] / yrSec * a; bs[b, k] += v; gs[k] += v; }
+                        ba[b] += a; ga += a;
+                    }
+                    Log($"  calor da água do mar, média global W/m²: atmosfera {gs[0] / ga:+0.0;-0.0}, difusão {gs[1] / ga:+0.0;-0.0}, correntes {gs[2] / ga:+0.0;-0.0}, água que sobe {gs[3] / ga:+0.0;-0.0}");
+                    var bb = new System.Text.StringBuilder("  por faixa atm/difusão/correntes/sobe:");
+                    for (int b = 0; b < nb; b++)
+                        if (ba[b] > 0) bb.Append($" {(b * 10 - 85):0}:{bs[b, 0] / ba[b]:0}/{bs[b, 1] / ba[b]:0}/{bs[b, 2] / ba[b]:0}/{bs[b, 3] / ba[b]:0}");
+                    Log(bb.ToString());
+                    // regiões: média das células de mar num raio de 4°
+                    var regs = new (string n, float lat, float lon)[] { ("Mediterrâneo", 36, 18), ("Cáspio", 41, 51), ("Mar Negro", 43, 34), ("Irminger/Islândia", 63, -25),
+                        ("Mar da Noruega", 68, 5), ("Atlântico N 45N30W", 45, -30), ("Barents", 75, 40), ("Labrador", 58, -55), ("Golfo Stream 38N65W", 38, -65) };
+                    var rb = new System.Text.StringBuilder("  calor da água por região atm/difusão/correntes/sobe W/m², T do mar agora:");
+                    foreach (var rg in regs)
+                    {
+                        double[] t4 = new double[4]; double ra = 0, rt = 0;
+                        double cy = Math.Sin(rg.lat * Math.PI / 180), cx = Math.Cos(rg.lat * Math.PI / 180) * Math.Cos(rg.lon * Math.PI / 180), cz2 = Math.Cos(rg.lat * Math.PI / 180) * Math.Sin(rg.lon * Math.PI / 180);
+                        for (int c = 0; c < cg.CellCount; c++)
+                        {
+                            if (!isSea(c)) continue;
+                            double dlat = cg.Lat[c] - rg.lat, dlon = Mathf.DeltaAngle(rg.lon, cg.Lon[c]) * Math.Cos(rg.lat * Math.PI / 180);
+                            if (dlat * dlat + dlon * dlon > 16) continue;
+                            double a2 = cg.Area[c];
+                            for (int k = 0; k < 4; k++) t4[k] += climate.Budget[4 * c + k] / yrSec * a2;
+                            rt += climate.T[c] * a2; ra += a2;
+                        }
+                        if (ra > 0) rb.Append($" {rg.n} {t4[0] / ra:0}/{t4[1] / ra:0}/{t4[2] / ra:0}/{t4[3] / ra:0} T {rt / ra:0.0};");
+                        else rb.Append($" {rg.n} sem mar;");
+                    }
+                    Log(rb.ToString());
+                    Array.Clear(climate.Budget, 0, climate.Budget.Length);
+                }
+                Log($"  ano {yr + 1}: T global {climate.GlobalMean(climate.SurfaceT):0.0} C (Terra ~14,5), " +
+                    $"chuva {prec / Math.Max(area, 1e-9) * 86400:0.00} evap {evap / Math.Max(area, 1e-9) * 86400:0.00} mm/dia, rios {ocean.RiverTotalSv:0.00} Sv (Ártico {ocean.RiverArcticSv:0.000}), " +
+                    $"gelo N {climate.FrozenFraction(true):0.00} S {climate.FrozenFraction(false):0.00}, massa do ar {(atm.TotalMass() / mass0 - 1) * 100:+0.000;-0.000}%");
+                Log($"  mar no fim do ano °C (real média anual): Mediterrâneo 36N18E {climate.At(climate.T, 36f, 18f):0.0} (19.5), Cáspio 40N51E {climate.At(climate.T, 40f, 51f):0.0} (15), Mar Negro 43N34E {climate.At(climate.T, 43f, 34f):0.0} (16), Islândia 64N20W {climate.At(climate.T, 64f, -20f):0.0} (7)");
+                Log($"  AMOC 26,5N {ocean.Amoc26Sv:0.0} Sv; afundamento N {ocean.SinkNorthSv:0.0} S {ocean.SinkSouthSv:0.0} Sv; " +
+                    $"sal Atl N 60N30W {SaltAt(ocean, 60, -30)}, subtrop 26N50W {SaltAt(ocean, 26.5f, -50)}, Ártico 84N45E {SaltAt(ocean, 84, 45)}");
+            }
+            double hours = years * (double)hoursPerYear;
+            Log($"tempo por hora simulada: atmosfera {swA.Elapsed.TotalMilliseconds / hours:0.00} ms, oceano {swO.Elapsed.TotalMilliseconds / hours:0.00} ms, clima {swC.Elapsed.TotalMilliseconds / hours:0.00} ms " +
+                $"(~{1000.0 / ((swA.Elapsed.TotalMilliseconds + swO.Elapsed.TotalMilliseconds + swC.Elapsed.TotalMilliseconds) / hours * 24.0):0.0} dias por segundo em série)");
+            Log("CoupledTest concluído");
+        }
+
+        static readonly double[] MonthStart = { 0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334, 366 };
+        internal static int Month(double doy) { int m = 0; while (m < 11 && doy >= MonthStart[m + 1]) m++; return m; }
+
+        /// <summary>Modelo contra observações: erro médio e RMS (área) por estação, e os piores lugares.</summary>
+        internal static void Compare(CubeGrid g, AtmosphereModel atm, double[][] modM, double[][] modIce, int[] modN,
+                            float[][] obsLand, float[][] obsSst, float[][] obsIce, string tag = "[CoupledTest]")
+        {
+            string Stat(float[][] obs, Func<int, bool> use, int[] months, string name, int worstN)
+            {
+                if (obs == null) return name + ": sem observação";
+                double se = 0, sb = 0, sa = 0;
+                var err = new List<(float e, int c)>();
+                for (int c = 0; c < atm.NC; c++)
+                {
+                    if (!use(c)) continue;
+                    double mod = 0, ob = 0; int k = 0;
+                    foreach (int m in months)
+                    {
+                        if (modN[m] == 0 || float.IsNaN(obs[m][c])) { k = -1; break; }
+                        mod += modM[m][c] / modN[m]; ob += obs[m][c]; k++;
+                    }
+                    if (k <= 0) continue;
+                    double e = (mod - ob) / k, a = g.Area[c];
+                    se += e * e * a; sb += e * a; sa += a;
+                    err.Add(((float)e, c));
+                }
+                if (sa <= 0) return name + ": sem dado";
+                err.Sort((x, y) => Math.Abs(y.e).CompareTo(Math.Abs(x.e)));
+                var sb2 = new System.Text.StringBuilder($"{name}: viés {sb / sa:+0.0;-0.0} °C, RMS {Math.Sqrt(se / sa):0.0} °C; piores:");
+                var used = new List<int>();
+                foreach (var (e, c) in err)
+                {
+                    bool near = false;
+                    foreach (int u in used) if (Math.Abs(g.Lat[u] - g.Lat[c]) < 8 && Math.Abs(Mathf.DeltaAngle(g.Lon[u], g.Lon[c])) < 12) { near = true; break; }
+                    if (near) continue;
+                    used.Add(c);
+                    sb2.Append($" ({g.Lat[c]:0},{g.Lon[c]:0}) {e:+0;-0}");
+                    if (used.Count >= worstN) break;
+                }
+                return sb2.ToString();
+            }
+            Func<int, bool> land = c => atm.SurfaceKind[c] > 0.5f && atm.SurfaceKind[c] < 1.5f, sea = c => atm.SurfaceKind[c] < 0.5f;
+            int[] djf = { 11, 0, 1 }, jja = { 5, 6, 7 }, year = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11 };
+            UnityEngine.Debug.Log(tag + "  contra NOAA, ar sobre a terra (nível do mar) " + Stat(obsLand, land, year, "ano", 5));
+            UnityEngine.Debug.Log(tag + "  contra NOAA, ar sobre a terra " + Stat(obsLand, land, djf, "dez-fev", 5));
+            UnityEngine.Debug.Log(tag + "  contra NOAA, ar sobre a terra " + Stat(obsLand, land, jja, "jun-ago", 5));
+            UnityEngine.Debug.Log(tag + "  contra NOAA, temperatura do mar " + Stat(obsSst, sea, year, "ano", 5));
+            if (obsIce != null)
+            {
+                // área de gelo marinho (milhões de km²): março e setembro, norte e sul
+                var sbI = new System.Text.StringBuilder("  gelo marinho, milhões de km² modelo (NOAA):");
+                double R2 = 6371.0 * 6371.0 / 1e6;
+                foreach (int m in new[] { 2, 8 })
+                foreach (bool north in new[] { true, false })
+                {
+                    double mod = 0, ob = 0;
+                    for (int c = 0; c < atm.NC; c++)
+                    {
+                        if (!sea(c) || (g.Lat[c] > 0) != north) continue;
+                        if (modN[m] > 0) mod += modIce[m][c] / modN[m] * g.Area[c] * R2;
+                        if (!float.IsNaN(obsIce[m][c])) ob += obsIce[m][c] * g.Area[c] * R2;
+                    }
+                    sbI.Append($" {(m == 2 ? "mar" : "set")} {(north ? "N" : "S")} {mod:0.0} ({ob:0.0});");
+                }
+                UnityEngine.Debug.Log(tag + sbI.ToString());
+            }
+        }
+
+        static float AmocNow(OceanModel o) { o.UpdateDiagnostics(); return o.Amoc26Sv; }
+
+        static string SaltAt(OceanModel o, float lat, float lon)
+        {
+            int c = o.Grid.LocateLatLon(lat, lon, out _, out _);
+            return o.Ocean[c] ? $"{o.S[c]:0.00}/{o.ObservedSalt(c):0.00}" : "terra";
+        }
+
+        static int Band(float lat) => Mathf.Clamp((int)((lat + 90f) / 10f), 0, 17);
+
+        static void Log(string s) => UnityEngine.Debug.Log("[CoupledTest] " + s);
+    }
+}

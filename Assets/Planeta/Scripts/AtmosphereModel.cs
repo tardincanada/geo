@@ -1,0 +1,700 @@
+using System;
+using UnityEngine;
+
+namespace Planeta
+{
+    /// <summary>
+    /// Atmosfera na placa de vídeo: equações primitivas hidrostáticas em coordenada sigma,
+    /// 8 camadas, na malha de cubo esférico (grade B: pressão e temperatura nas células,
+    /// vento nos vértices). O cálculo fica no compute shader Resources/AtmosphereDynamics.
+    ///
+    /// Tudo vem dos parâmetros do planeta: raio, rotação (com sinal: negativo = gira ao contrário),
+    /// gravidade, gás (R, cp) e relevo. Nada é específico da Terra.
+    ///
+    /// Física: sol diário pela órbita, radiação cinza no infravermelho (gases, CO2, vapor e nuvens),
+    /// nuvens pela umidade relativa, calor sensível e evaporação, solo com balde de água, neve,
+    /// condensação e convecção úmida (Manabe) e seca, atrito e camada limite. HeldSuarez = true troca isso pelo teste padrão de núcleos dinâmicos.
+    /// Próxima etapa: acoplamento com o oceano.
+    /// </summary>
+    public class AtmosphereModel : IDisposable
+    {
+        // ---------- Planeta ----------
+        public double RadiusM = 6.371e6;
+        public double OmegaRadS = 7.292e-5;   // positivo = gira de oeste para leste como a Terra
+        public float Gravity = 9.81f;
+        public float Rd = 287.04f;            // constante do gás (J/kg/K)
+        public float Cp = 1004.6f;
+        public float P0 = 1e5f;               // pressão de referência da temperatura potencial (Pa)
+
+        // ---------- Numérica ----------
+        public float StepSeconds = 240f;
+        public float Visc = 1e5f;             // viscosidade do vento (m²/s)
+        public float DiffT = 5e4f;            // difusão de theta (m²/s)
+        public float DiffPs = 5e4f;           // difusão da pressão reduzida (m²/s)
+        public float TrefPs = 260f;
+
+        // ---------- Sol e órbita (como no ClimateModel) ----------
+        public float SolarConstant = 1361f;
+        public float ObliquityDeg = 23.44f, Eccentricity = 0.0167f, PerihelionLonDeg = 282.9f;
+        public float Co2Ppm = 420f;
+
+        // ---------- Radiação, superfície, água, convecção ----------
+        public float Lv = 2.501e6f, Ls = 2.834e6f, Lf = 3.34e5f, Rv = 461.5f;
+        public float RefClear = 0.08f;        // sol refletido pelo ar limpo
+        public float CloudAlb = 0.40f;        // refletividade de uma cobertura total de nuvens
+        public float AbsSwDry = 0.06f, AbsSwVap = 0.16f;
+        public float TauDry = 0.5f;           // infravermelho dos gases bem misturados com CO2 de 280 ppm
+        public float TauCo2PerLn = 0.2f;      // acréscimo por ln(CO2/280)
+        public float KappaVap = 0.045f;       // m²/kg de vapor
+        public float CloudTau = 1.5f;
+        public float RhCloud = 0.85f, RhCloudHigh = 0.9f, RhConv = 0.8f;
+        public float CdSea = 1.3e-3f, CdLand = 3e-3f, Gust = 2f;
+        public float CLand = 1e6f, CIce = 2e6f;
+        /// <summary>Capacidade térmica da superfície coberta de neve funda (a neve isola o solo).</summary>
+        public float CSnow = 2e5f;
+        /// <summary>Ar estável (chão mais frio que o ar): turbulência cai como 1/(1 + StableK·Ri), até StableMin.</summary>
+        public float StableK = 5f, StableMin = 0.1f;
+        /// <summary>Condutividade do gelo marinho (W/m/K). O mar perde calor através do gelo como KIce/espessura.</summary>
+        public float KIce = 2f;
+        public float AlbSea = 0.07f, AlbSeaIce = 0.55f, AlbLand = 0.22f, AlbSnow = 0.45f, AlbSheet = 0.75f;   // neve 0,45: média de neve aberta e floresta com neve (testado contra a NOAA: viés da terra -0,1 °C)
+        public float SeaIceT = 271.35f;
+        public float BucketCap = 150f;        // kg/m² de água que o solo guarda
+        public float PblSigma = 0.8f, PblRatePerDay = 4f;
+        public float SpongePerDay = 1f / 3f;  // freio na camada do topo
+
+        /// <summary>true = forçamento de teste de Held-Suarez; false = radiação e superfície.</summary>
+        public bool HeldSuarez = false;
+
+        // ---------- Held-Suarez ----------
+        public float HsT0 = 315f, HsDTy = 60f, HsDThz = 10f, HsSigmaB = 0.7f;
+        public float HsKaPerDay = 1f / 40f, HsKsPerDay = 1f / 4f, HsKfPerDay = 1f;
+
+        /// <summary>Interfaces sigma, do topo (0) ao chão (1); 8 camadas, como no SPEEDY.</summary>
+        public static readonly float[] SigmaInt = { 0f, 0.05f, 0.14f, 0.26f, 0.42f, 0.60f, 0.77f, 0.90f, 1f };
+        public const int Layers = 8;
+        public static float SigmaMid(int k) => 0.5f * (SigmaInt[k] + SigmaInt[k + 1]);
+
+        public readonly CubeGrid Grid;
+        public readonly int NC, NV;
+        public readonly float[] SurfaceElevM;
+        public double Day;
+
+        // estado lido da placa (ReadBack)
+        public readonly float[] Ps;           // Pa, por célula
+        public readonly float[] PT;           // ps * theta, camada * NC + célula
+        public readonly Vector3[] Vel;        // m/s, camada * NV + vértice
+        public readonly Vector4[] SfcDiag;    // por célula: Ts (K), radiação que sai no topo (W/m²), albedo da superfície, ar a 2 m (K)
+        public readonly Vector4[] SfcDiag2;   // sol absorvido na superfície, infravermelho líquido, fluxo líquido para a superfície, sol refletido ao espaço
+        public readonly float[] PQ;           // ps * umidade específica, camada * NC + célula
+        public readonly Vector4[] SfcDiag3;   // chuva+neve (kg/m²/s), evaporação (kg/m²/s), cobertura de nuvens, água na coluna (kg/m²)
+        public readonly Vector4[] Land;       // água no solo, neve, escoamento acumulado (kg/m²)
+        public readonly Vector3[] Stress;     // tensão do vento na superfície (N/m²) por vértice
+        public readonly float[] InsolationTop;  // W/m², média do dia, por célula
+        public readonly float[] SeaTempK;       // temperatura do mar usada (K) por célula
+        public readonly float[] SeaIceH;        // espessura do gelo marinho (m); sem oceano do jogo, 1,5 m onde o mar está congelado
+        public readonly float[] SurfaceKind;    // 0 mar, 1 terra, 2 manto de gelo
+        double _insolDay = -1;
+        float[][] _sstMonths;
+
+        readonly ComputeShader _cs;
+        readonly int _kCell, _kVert, _kUpdC, _kUpdV, _kHsC, _kHsV, _kPhC, _kPhV, _kUpd, _kClr;
+        readonly int _gC, _gV, _gA;
+
+        // estados: 0 = início do passo, A e B = estágios, C = fim (troca com 0)
+        ComputeBuffer _ps0, _psA, _psB, _psC, _pt0, _ptA, _ptB, _ptC, _v0, _vA, _vB, _vC, _pq0, _pqA, _pqB, _pqC;
+        ComputeBuffer _dpq, _land, _sfcDiag3, _acc, _stressAcc;
+        Vector4[] _accRead;
+        int _accSteps;
+
+        // ---------- Médias desde a última troca com o oceano (TakeCouplingAverages) ----------
+        /// <summary>Calor que entra no mar (W/m²; sob gelo marinho, negativo = o mar perde para o gelo), por célula.</summary>
+        public readonly float[] CoupleHeat;
+        /// <summary>Chuva + neve, evaporação e escoamento do solo (kg/m²/s = mm/s), por célula.</summary>
+        public readonly float[] CouplePrecip, CoupleEvap, CoupleRunoff;
+        /// <summary>Tensão do vento na superfície (N/m², vetor 3D tangente), por vértice da malha da atmosfera.</summary>
+        public readonly Vector3[] CoupleStress;
+        ComputeBuffer _dps, _dpt, _diag, _sdot, _dv;
+        ComputeBuffer _cellVert, _cellNb, _edgeLen, _diffW, _edgeN, _edgeT, _area, _phiS, _cellPos;
+        ComputeBuffer _vertCells, _vertNb, _gw, _lapW, _vertPos, _cor, _sigMid, _dSig, _sigInt;
+        ComputeBuffer _iceH;
+        ComputeBuffer _insol, _kind, _sst, _ts, _sfcDiag, _sfcDiag2, _stress;
+
+        public static bool Supported => SystemInfo.supportsComputeShaders;
+
+        public AtmosphereModel(CubeGrid grid, CubeTerrain terrain, ComputeShader shader = null)
+        {
+            Grid = grid; NC = grid.CellCount; NV = grid.VertexCount;
+            _cs = shader != null ? shader : Resources.Load<ComputeShader>("AtmosphereDynamics");
+            if (_cs == null) throw new Exception("compute shader AtmosphereDynamics não encontrado");
+            _kCell = _cs.FindKernel("CellColumn"); _kVert = _cs.FindKernel("VertexMomentum");
+            _kUpdC = _cs.FindKernel("UpdateCells"); _kUpdV = _cs.FindKernel("UpdateVerts");
+            _kHsC = _cs.FindKernel("HeldSuarezCells"); _kHsV = _cs.FindKernel("HeldSuarezVerts");
+            _kPhC = _cs.FindKernel("PhysicsCells"); _kPhV = _cs.FindKernel("PhysicsVerts"); _kUpd = _cs.FindKernel("UpdateAll"); _kClr = _cs.FindKernel("ClearAcc");
+            _gC = (NC + 63) / 64; _gV = (NV + 63) / 64; _gA = (Math.Max(NC, NV) + 63) / 64;
+            foreach (int k in new[] { _kCell, _kVert, _kUpdC, _kUpdV, _kHsC, _kHsV, _kPhC, _kPhV, _kUpd, _kClr })
+                if (!_cs.IsSupported(k)) throw new Exception("o compute shader AtmosphereDynamics não compilou nesta placa (veja os erros de shader no log)");
+
+            SurfaceElevM = new float[NC];
+            for (int c = 0; c < NC; c++) SurfaceElevM[c] = terrain != null ? terrain.Surface(c) : 0f;
+            Ps = new float[NC]; PT = new float[Layers * NC]; Vel = new Vector3[Layers * NV];
+            PQ = new float[Layers * NC]; SfcDiag3 = new Vector4[NC]; Land = new Vector4[NC];
+            SfcDiag = new Vector4[NC]; SfcDiag2 = new Vector4[NC]; Stress = new Vector3[NV];
+            InsolationTop = new float[NC]; SeaTempK = new float[NC]; SurfaceKind = new float[NC]; SeaIceH = new float[NC]; for (int i = 0; i < NC; i++) SeaIceH[i] = 1.5f;
+            for (int c = 0; c < NC; c++)
+            {
+                SurfaceKind[c] = terrain == null || terrain.IsOcean(c) ? 0f : (terrain.Ice[c] > 100f ? 2f : 1f);
+                SeaTempK[c] = 273.15f + 28f - 30f * (float)(grid.CZ[c] * grid.CZ[c]);
+            }
+
+            int L = Layers;
+            ComputeBuffer F(int n) => new ComputeBuffer(n, 4);
+            ComputeBuffer F3(int n) => new ComputeBuffer(n, 12);
+            _ps0 = F(NC); _psA = F(NC); _psB = F(NC); _psC = F(NC);
+            _pt0 = F(L * NC); _ptA = F(L * NC); _ptB = F(L * NC); _ptC = F(L * NC);
+            _pq0 = F(L * NC); _pqA = F(L * NC); _pqB = F(L * NC); _pqC = F(L * NC); _dpq = F(L * NC);
+            _land = new ComputeBuffer(NC, 16); _sfcDiag3 = new ComputeBuffer(NC, 16);
+            _v0 = F3(L * NV); _vA = F3(L * NV); _vB = F3(L * NV); _vC = F3(L * NV);
+            _dps = F(NC); _dpt = F(L * NC); _diag = new ComputeBuffer(L * NC, 16); _sdot = F((L - 1) * NC); _dv = F3(L * NV);
+            _cellVert = new ComputeBuffer(NC, 16); _cellNb = new ComputeBuffer(NC, 16);
+            _edgeLen = new ComputeBuffer(NC, 16); _diffW = new ComputeBuffer(NC, 16);
+            _edgeN = F3(4 * NC); _edgeT = F3(4 * NC); _area = F(NC); _phiS = F(NC); _cellPos = F3(NC);
+            _vertCells = new ComputeBuffer(NV, 16); _vertNb = new ComputeBuffer(NV, 16);
+            _gw = F3(4 * NV); _lapW = new ComputeBuffer(NV, 16); _vertPos = F3(NV); _cor = F(NV);
+            _sigMid = F(L); _dSig = F(L); _sigInt = F(L + 1);
+            // insolação e mar mudam a cada hora: memória que a CPU escreve direto (SetData repetido vazava memória temporária da placa)
+            _insol = new ComputeBuffer(NC, 4, ComputeBufferType.Structured, ComputeBufferMode.SubUpdates);
+            _sst = new ComputeBuffer(NC, 4, ComputeBufferType.Structured, ComputeBufferMode.SubUpdates);
+            _iceH = new ComputeBuffer(NC, 4, ComputeBufferType.Structured, ComputeBufferMode.SubUpdates);
+            _kind = F(NC); _ts = F(NC);
+            _sfcDiag = new ComputeBuffer(NC, 16); _sfcDiag2 = new ComputeBuffer(NC, 16); _stress = F3(NV);
+            _acc = new ComputeBuffer(NC, 16); _stressAcc = F3(NV);
+            CoupleHeat = new float[NC]; CouplePrecip = new float[NC]; CoupleEvap = new float[NC]; CoupleRunoff = new float[NC];
+            CoupleStress = new Vector3[NV]; _accRead = new Vector4[NC];
+            ClearAccumulators();
+            Setup();
+        }
+
+        /// <summary>Envia a geometria em metros (depende do raio, da rotação e da gravidade). Chame de novo se mudarem.</summary>
+        public void Setup()
+        {
+            var g = Grid;
+            double R = RadiusM;
+            _cellVert.SetData(g.CellVert);
+            _cellNb.SetData(g.Nb);
+            var len = new float[4 * NC]; var dw = new float[4 * NC];
+            var en = new Vector3[4 * NC]; var et = new Vector3[4 * NC];
+            var area = new float[NC]; var phis = new float[NC]; var cpos = new Vector3[NC];
+            for (int c = 0; c < NC; c++)
+            {
+                area[c] = (float)(g.Area[c] * R * R);
+                phis[c] = Gravity * Math.Max(SurfaceElevM[c], 0f);
+                cpos[c] = new Vector3((float)g.CX[c], (float)g.CY[c], (float)g.CZ[c]);
+                for (int e = 0; e < 4; e++)
+                {
+                    int s = 4 * c + e;
+                    len[s] = (float)(g.EdgeLen[s] * R);
+                    dw[s] = (float)(g.EdgeLen[s] / (g.EdgeDist[s] * g.Area[c] * R * R));
+                    var n = new Vector3(g.ENx[s], g.ENy[s], g.ENz[s]);
+                    int va = g.CellVert[s], vb = g.CellVert[4 * c + (e + 1) % 4];
+                    var mid = new Vector3((float)(g.VX[va] + g.VX[vb]), (float)(g.VY[va] + g.VY[vb]), (float)(g.VZ[va] + g.VZ[vb])).normalized;
+                    en[s] = n;
+                    et[s] = Vector3.Cross(mid, n).normalized;   // anti-horária vista de fora
+                }
+            }
+            _edgeLen.SetData(len); _diffW.SetData(dw); _edgeN.SetData(en); _edgeT.SetData(et);
+            _area.SetData(area); _phiS.SetData(phis); _cellPos.SetData(cpos);
+
+            _vertCells.SetData(g.VCells); _vertNb.SetData(g.VNb);
+            var gw = new Vector3[4 * NV]; var lap = new float[4 * NV]; var vpos = new Vector3[NV]; var cor = new float[NV];
+            for (int v = 0; v < NV; v++)
+            {
+                vpos[v] = new Vector3((float)g.VX[v], (float)g.VY[v], (float)g.VZ[v]);
+                cor[v] = (float)(2.0 * OmegaRadS * g.VZ[v]);
+                int n = 0;
+                for (int k = 0; k < 4; k++) if (g.VNb[4 * v + k] >= 0) n++;
+                for (int k = 0; k < 4; k++)
+                {
+                    int s = 4 * v + k;
+                    gw[s] = new Vector3((float)(g.GWx[s] / R), (float)(g.GWy[s] / R), (float)(g.GWz[s] / R));
+                    lap[s] = g.VNb[s] < 0 ? 0f : (float)(4.0 / n / (g.VNbDist[s] * R * g.VNbDist[s] * R));
+                }
+            }
+            _gw.SetData(gw); _lapW.SetData(lap); _vertPos.SetData(vpos); _cor.SetData(cor);
+            var sm = new float[Layers]; var ds = new float[Layers];
+            for (int k = 0; k < Layers; k++) { sm[k] = SigmaMid(k); ds[k] = SigmaInt[k + 1] - SigmaInt[k]; }
+            _sigMid.SetData(sm); _dSig.SetData(ds); _sigInt.SetData(SigmaInt);
+            _kind.SetData(SurfaceKind); Upload(_sst, SeaTempK); Upload(_iceH, SeaIceH);
+
+            foreach (int k in new[] { _kCell, _kVert, _kUpdC, _kUpdV, _kHsC, _kHsV, _kPhC, _kPhV, _kUpd })
+            {
+                _cs.SetBuffer(k, "SigmaMid", _sigMid); _cs.SetBuffer(k, "DSigma", _dSig); _cs.SetBuffer(k, "SigmaInt", _sigInt);
+            }
+            Bind(_kPhC, "CellVert", _cellVert, "Insol", _insol, "SfcKind", _kind, "SstIn", _sst, "IceH", _iceH, "TsRW", _ts,
+                 "SfcDiagW", _sfcDiag, "SfcDiag2W", _sfcDiag2, "SfcDiag3W", _sfcDiag3, "LandRW", _land);
+            Bind(_kPhV, "VertCells", _vertCells, "SfcKind", _kind, "SstIn", _sst, "StressW", _stress, "StressAccW", _stressAcc);
+            _cs.SetBuffer(_kPhC, "AccW", _acc);
+            Bind(_kCell, "CellVert", _cellVert, "CellNb", _cellNb, "EdgeLenM", _edgeLen, "DiffW", _diffW,
+                 "EdgeN", _edgeN, "EdgeT", _edgeT, "AreaM", _area, "PhiS", _phiS,
+                 "DPsW", _dps, "DPTW", _dpt, "DPQW", _dpq, "CellDiagW", _diag, "SdotW", _sdot);
+            Bind(_kVert, "VertCells", _vertCells, "VertNb", _vertNb, "GW", _gw, "LapW", _lapW, "VertPos", _vertPos, "Cor", _cor,
+                 "CellDiagR", _diag, "SdotR", _sdot, "DVW", _dv);
+            Bind(_kUpdC, "DPsR", _dps, "DPTR", _dpt, "DPQR", _dpq);
+            Bind(_kUpdV, "DVR", _dv, "VertPos", _vertPos);
+            Bind(_kUpd, "DPsR", _dps, "DPTR", _dpt, "DPQR", _dpq, "DVR", _dv, "VertPos", _vertPos);
+            Bind(_kHsC, "CellPos", _cellPos);
+        }
+
+        void Bind(int kernel, params object[] pairs)
+        {
+            for (int i = 0; i < pairs.Length; i += 2) _cs.SetBuffer(kernel, (string)pairs[i], (ComputeBuffer)pairs[i + 1]);
+        }
+
+        /// <summary>
+        /// Estado inicial em repouso, com a temperatura de equilíbrio de Held-Suarez e a pressão
+        /// em equilíbrio com o relevo, mais um ruído pequeno (determinístico) para quebrar a simetria.
+        /// </summary>
+        public void ResetRest(int seed = 1)
+        {
+            float kappa = Rd / Cp;
+            var rnd = new System.Random(seed);
+            for (int c = 0; c < NC; c++)
+            {
+                float ps = P0 * Mathf.Exp(-Gravity * Math.Max(SurfaceElevM[c], 0f) / (Rd * 280f));
+                Ps[c] = ps;
+                float s = (float)Grid.CZ[c], c2 = 1 - s * s;
+                for (int k = 0; k < Layers; k++)
+                {
+                    float pr = SigmaMid(k) * ps / P0, ex = Mathf.Pow(pr, kappa);
+                    float teq = Mathf.Max(200f, (HsT0 - HsDTy * s * s - HsDThz * Mathf.Log(pr) * c2) * ex);
+                    if (k == Layers - 1) teq += 0.1f * (float)(rnd.NextDouble() - 0.5);
+                    PT[k * NC + c] = ps * teq / ex;
+                    float es = 610.78f * Mathf.Exp(17.27f * (teq - 273.15f) / (teq - 35.86f));
+                    PQ[k * NC + c] = HeldSuarez ? 0f : ps * 0.5f * 0.622f * es / (SigmaMid(k) * ps);
+                }
+            }
+            Array.Clear(Vel, 0, Vel.Length);
+            _ps0.SetData(Ps); _pt0.SetData(PT); _v0.SetData(Vel); _pq0.SetData(PQ);
+            for (int c = 0; c < NC; c++) Land[c] = new Vector4(0.5f * BucketCap, 0f, 0f, 0f);
+            _land.SetData(Land);
+            var ts = new float[NC];
+            for (int c = 0; c < NC; c++)
+                ts[c] = SurfaceKind[c] < 0.5f ? SeaTempK[c] : 273.15f + 25f - 50f * (float)(Grid.CZ[c] * Grid.CZ[c]) - 0.0065f * SurfaceElevM[c];
+            _ts.SetData(ts);
+            Day = 0; _insolDay = -1;
+        }
+
+        /// <summary>
+        /// Um passo de tempo (StepSeconds): 3 estágios de Runge-Kutta e depois o forçamento.
+        /// Os comandos da placa ficam gravados num CommandBuffer (um para cada paridade dos
+        /// buffers de estado), regravado só quando algum parâmetro muda: assim o custo na CPU
+        /// por passo é quase nada.
+        /// </summary>
+        public void Step() => Advance(1);
+
+        /// <summary>
+        /// Avança n passos. Blocos de StepsPerCommand passos vão num só CommandBuffer (menos
+        /// trabalho na CPU e menos idas e vindas com a placa); a insolação e o mar são atualizados
+        /// entre os blocos.
+        /// </summary>
+        public void Advance(int n)
+        {
+            var key = ParamValues();
+            if (_cb0 == null || !SameParams(key, _cbKey)) RebuildCommands(key);
+            while (n > 0)
+            {
+                if (!HeldSuarez) UpdateBoundary();
+                bool big = n >= StepsPerCommand;
+                int m = big ? StepsPerCommand : 1;
+                Graphics.ExecuteCommandBuffer(big ? (_parity == 0 ? _cbBig0 : _cbBig1) : (_parity == 0 ? _cb0 : _cb1));
+                for (int i = 0; i < m; i++) SwapState();
+                _parity ^= m & 1;
+                if (!HeldSuarez) _accSteps += m;
+                Day += m * StepSeconds / 86400.0;
+                n -= m;
+            }
+        }
+
+        /// <summary>Passos gravados juntos num bloco (15 x 240 s = 1 hora simulada).</summary>
+        public int StepsPerCommand = 15;
+
+        UnityEngine.Rendering.CommandBuffer _cb0, _cb1, _cbBig0, _cbBig1;
+        float[] _cbKey;
+        int _parity;
+
+        void SwapState()
+        {
+            (_ps0, _psC) = (_psC, _ps0); (_pt0, _ptC) = (_ptC, _pt0); (_v0, _vC) = (_vC, _v0); (_pq0, _pqC) = (_pqC, _pq0);
+        }
+
+        static bool SameParams(float[] a, float[] b)
+        {
+            if (a == null || b == null || a.Length != b.Length) return false;
+            for (int i = 0; i < a.Length; i++) if (a[i] != b[i]) return false;
+            return true;
+        }
+
+        /// <summary>Todos os parâmetros que vão para a placa, na ordem de ParamNames.</summary>
+        float[] ParamValues()
+        {
+            const float day = 86400f;
+            return new[]
+            {
+                NC, NV, Rd, Rd / Cp, P0, Visc, DiffT, DiffPs, TrefPs, StepSeconds,
+                Gravity, Cp, 5.670374e-8f, Lv, Ls, Lf, Rv, RefClear, CloudAlb, AbsSwDry, AbsSwVap,
+                TauDry + TauCo2PerLn * Mathf.Log(Mathf.Max(Co2Ppm, 1f) / 280f), KappaVap, CloudTau,
+                RhCloud, RhCloudHigh, RhConv, Gravity / Cp, CdSea, CdLand, Gust, CLand, CIce,
+                AlbSea, AlbSeaIce, AlbLand, AlbSnow, AlbSheet, SeaIceT, BucketCap,
+                PblSigma, PblRatePerDay / day, SpongePerDay / day,
+                HsT0, HsDTy, HsDThz, HsKaPerDay / day, HsKsPerDay / day, HsKfPerDay / day, HsSigmaB,
+                HeldSuarez ? 1f : 0f, CSnow, StableK, StableMin, KIce
+            };
+        }
+
+        static readonly string[] ParamNames =
+        {
+            "NC", "NV", "Rd", "Kappa", "P0", "Visc", "DiffT", "DiffPs", "TrefPs", "Dt",
+            "Grav", "Cpd", "SigmaSB", "Lv", "Ls", "Lf", "Rv", "RefClear", "CloudAlb", "AbsSwDry", "AbsSwVap",
+            "TauDry", "KappaVap", "CloudTau",
+            "RhCloud", "RhCloudHigh", "RhConv", "DryLapse", "CdSea", "CdLand", "Gust", "CLand", "CIce",
+            "AlbSea", "AlbSeaIce", "AlbLand", "AlbSnow", "AlbSheet", "SeaIceT", "BucketCap",
+            "PblSigma", "PblRate", "SpongeRate",
+            "HsT0", "HsDTy", "HsDThz", "HsKa", "HsKs", "HsKf", "HsSigmaB",
+            null, "CSnow", "StableK", "StableMin", "KIce"
+        };
+
+        void RebuildCommands(float[] key)
+        {
+            _cb0?.Release(); _cb1?.Release(); _cbBig0?.Release(); _cbBig1?.Release();
+            // os gravadores usam as referências atuais; a paridade 1 é o estado depois de uma troca
+            int steps = Math.Max(1, StepsPerCommand);
+            _cb0 = Record(key, "Atmosfera (par)", 1);
+            _cbBig0 = Record(key, "Atmosfera, bloco (par)", steps);
+            SwapState();
+            _cb1 = Record(key, "Atmosfera (ímpar)", 1);
+            _cbBig1 = Record(key, "Atmosfera, bloco (ímpar)", steps);
+            SwapState();
+            _parity = 0;
+            _cbKey = key;
+        }
+
+        /// <summary>Grava n passos a partir das referências atuais (e as devolve como estavam).</summary>
+        UnityEngine.Rendering.CommandBuffer Record(float[] key, string name, int n)
+        {
+            var cb = new UnityEngine.Rendering.CommandBuffer { name = name };
+            for (int i = 0; i < ParamNames.Length; i++)
+            {
+                if (ParamNames[i] == null) continue;
+                if (i < 2) cb.SetComputeIntParam(_cs, ParamNames[i], (int)key[i]);
+                else cb.SetComputeFloatParam(_cs, ParamNames[i], key[i]);
+            }
+            float dt = StepSeconds;
+            for (int step = 0; step < n; step++)
+            {
+            Stage(cb, _ps0, _pt0, _pq0, _v0, _psA, _ptA, _pqA, _vA, dt / 3f);
+            Stage(cb, _psA, _ptA, _pqA, _vA, _psB, _ptB, _pqB, _vB, dt / 2f);
+            Stage(cb, _psB, _ptB, _pqB, _vB, _psC, _ptC, _pqC, _vC, dt);
+            // depois do passo o estado novo está em C (que vira 0 na troca)
+            if (!HeldSuarez)
+            {
+                cb.SetComputeBufferParam(_cs, _kPhC, "PsIn", _psC); cb.SetComputeBufferParam(_cs, _kPhC, "PTRW", _ptC);
+                cb.SetComputeBufferParam(_cs, _kPhC, "PQRW", _pqC); cb.SetComputeBufferParam(_cs, _kPhC, "VIn", _vC);
+                cb.DispatchCompute(_cs, _kPhC, _gC, 1, 1);
+                cb.SetComputeBufferParam(_cs, _kPhV, "PsIn", _psC); cb.SetComputeBufferParam(_cs, _kPhV, "VRW", _vC);
+                cb.DispatchCompute(_cs, _kPhV, _gV, 1, 1);
+            }
+            else
+            {
+                cb.SetComputeBufferParam(_cs, _kHsC, "PsIn", _psC); cb.SetComputeBufferParam(_cs, _kHsC, "PTRW", _ptC);
+                cb.DispatchCompute(_cs, _kHsC, _gC, 1, 1);
+                cb.SetComputeBufferParam(_cs, _kHsV, "VRW", _vC);
+                cb.DispatchCompute(_cs, _kHsV, _gV, 1, 1);
+            }
+            SwapState();
+            }
+            for (int s = 0; s < n; s++) SwapState();
+            return cb;
+        }
+
+        /// <summary>Insolação do dia e temperatura do mar (uma vez por hora simulada).</summary>
+        void UpdateBoundary()
+        {
+            if (_insolDay >= 0 && Day - _insolDay < 1.0 / 24.0) return;
+            _insolDay = Day;
+            double doy = Day - Math.Floor(Day / ClimateModel.DaysPerYear) * ClimateModel.DaysPerYear;
+            double e = Eccentricity;
+            double M = 2.0 * Math.PI * (doy - 3.0) / ClimateModel.DaysPerYear;
+            double nu = M + 2.0 * e * Math.Sin(M) + 1.25 * e * e * Math.Sin(2.0 * M);
+            double lambda = nu + PerihelionLonDeg * Math.PI / 180.0;
+            double dec = Math.Asin(Math.Sin(ObliquityDeg * Math.PI / 180.0) * Math.Sin(lambda));
+            double r = (1.0 - e * e) / (1.0 + e * Math.Cos(nu));
+            double k = SolarConstant / Math.PI / (r * r);
+            for (int c = 0; c < NC; c++)
+                InsolationTop[c] = (float)ClimateModel.DailyInsolation(Math.Asin(Math.Max(-1.0, Math.Min(1.0, Grid.CZ[c]))), dec, k);
+            Upload(_insol, InsolationTop);
+            if (_sstMonths != null)
+            {
+                double m = (doy - 15.2) / 30.44;
+                int m0 = (((int)Math.Floor(m)) % 12 + 12) % 12, m1 = (m0 + 1) % 12;
+                float t = (float)(m - Math.Floor(m));
+                for (int c = 0; c < NC; c++) SeaTempK[c] = _sstMonths[m0][c] + t * (_sstMonths[m1][c] - _sstMonths[m0][c]);
+                Upload(_sst, SeaTempK);
+            }
+        }
+
+        /// <summary>
+        /// Temperatura do mar prescrita (°C, 12 meses, grade lat-lon; NOAA OISST), como nos testes
+        /// "AMIP" de modelos de atmosfera. Depois o oceano do jogo assume esse papel (SetSeaTemperature).
+        /// </summary>
+        public void SetObservedSst(NoaaField sst)
+        {
+            if (sst == null || sst.N != 12) { _sstMonths = null; return; }
+            _sstMonths = new float[12][];
+            int w = sst.W, h = sst.H;
+            for (int m = 0; m < 12; m++)
+            {
+                var a = new float[NC];
+                for (int c = 0; c < NC; c++)
+                {
+                    // média das amostras de mar perto do centro da célula; sem mar por perto: gelo (-1,8 °C)
+                    double sum = 0; int n = 0;
+                    int r0 = (int)((90.0 - Grid.Lat[c]) / 180.0 * h), c0 = (int)Math.Floor((Grid.Lon[c] + 180.0) / 360.0 * w);
+                    for (int dr = -1; dr <= 1; dr++)
+                    for (int dc = -1; dc <= 1; dc++)
+                    {
+                        int rr = Math.Max(0, Math.Min(h - 1, r0 + dr)), cc = (((c0 + dc) % w) + w) % w;
+                        float v = sst[m, rr * w + cc];
+                        if (v != 0f) { sum += v; n++; }
+                    }
+                    a[c] = 273.15f + (n > 0 ? (float)(sum / n) : -1.8f);
+                }
+                _sstMonths[m] = a;
+            }
+            _insolDay = -1;
+        }
+
+        /// <summary>Temperatura do mar vinda do oceano do jogo (K, por célula).</summary>
+        public void SetSeaTemperature(float[] kelvin)
+        {
+            _sstMonths = null;
+            Array.Copy(kelvin, SeaTempK, NC);
+            Upload(_sst, SeaTempK);
+        }
+
+        /// <summary>Espessura do gelo marinho vinda do clima do jogo (m, por célula; 0 sem gelo).</summary>
+        public void SetSeaIce(float[] meters)
+        {
+            Array.Copy(meters, SeaIceH, NC);
+            Upload(_iceH, SeaIceH);
+        }
+
+        void Stage(UnityEngine.Rendering.CommandBuffer cb, ComputeBuffer psIn, ComputeBuffer ptIn, ComputeBuffer pqIn, ComputeBuffer vIn,
+                   ComputeBuffer psOut, ComputeBuffer ptOut, ComputeBuffer pqOut, ComputeBuffer vOut, float stageDt)
+        {
+            cb.SetComputeFloatParam(_cs, "StageDt", stageDt);
+            cb.SetComputeBufferParam(_cs, _kCell, "PsIn", psIn); cb.SetComputeBufferParam(_cs, _kCell, "PTIn", ptIn);
+            cb.SetComputeBufferParam(_cs, _kCell, "PQIn", pqIn); cb.SetComputeBufferParam(_cs, _kCell, "VIn", vIn);
+            cb.DispatchCompute(_cs, _kCell, _gC, 1, 1);
+            cb.SetComputeBufferParam(_cs, _kVert, "PsIn", psIn); cb.SetComputeBufferParam(_cs, _kVert, "VIn", vIn);
+            cb.DispatchCompute(_cs, _kVert, _gV, 1, 1);
+            cb.SetComputeBufferParam(_cs, _kUpd, "Ps0", _ps0); cb.SetComputeBufferParam(_cs, _kUpd, "PT0", _pt0);
+            cb.SetComputeBufferParam(_cs, _kUpd, "PQ0", _pq0); cb.SetComputeBufferParam(_cs, _kUpd, "V0", _v0);
+            cb.SetComputeBufferParam(_cs, _kUpd, "PsOut", psOut); cb.SetComputeBufferParam(_cs, _kUpd, "PTOut", ptOut);
+            cb.SetComputeBufferParam(_cs, _kUpd, "PQOut", pqOut); cb.SetComputeBufferParam(_cs, _kUpd, "VOut", vOut);
+            cb.DispatchCompute(_cs, _kUpd, _gA, 1, 1);
+        }
+
+        /// <summary>Copia o estado da placa para Ps, PT e Vel (espera a placa terminar).</summary>
+        public void ReadBack()
+        {
+            _ps0.GetData(Ps); _pt0.GetData(PT); _v0.GetData(Vel);
+            _pq0.GetData(PQ); _sfcDiag3.GetData(SfcDiag3); _land.GetData(Land);
+            _sfcDiag.GetData(SfcDiag); _sfcDiag2.GetData(SfcDiag2); _stress.GetData(Stress);
+        }
+
+        /// <summary>
+        /// Para os mapas do jogo, sem travar: pede à placa o ar a 2 m (°C), a umidade relativa da camada de baixo
+        /// (0..1) e o vapor na coluna (kg/m²) e chama done na thread do Unity, alguns quadros depois.
+        /// </summary>
+        public void RequestDisplay(Action<float[], float[], float[]> done)
+        {
+            var t2m = new float[NC]; var rh = new float[NC]; var pw = new float[NC];
+            var ps = new float[NC]; var pt = new float[NC]; var pq = new float[NC];
+            int pending = 5; bool failed = false;
+            int k = Layers - 1;
+            float sig = SigmaMid(k), kap = Rd / Cp;
+            void Finish()
+            {
+                if (--pending > 0 || failed) return;
+                for (int c = 0; c < NC; c++)
+                {
+                    float p = sig * ps[c];
+                    float T = pt[c] / ps[c] * Mathf.Pow(p / P0, kap);
+                    float es = 610.94f * Mathf.Exp(17.625f * (T - 273.15f) / (T - 30.11f));
+                    float qs = 0.622f * es / Mathf.Max(p - 0.378f * es, 1f);
+                    rh[c] = Mathf.Clamp01(pq[c] / ps[c] / qs);
+                }
+                done(t2m, rh, pw);
+            }
+            UnityEngine.Rendering.AsyncGPUReadback.Request(_sfcDiag, r => { if (r.hasError) failed = true; else { var a = r.GetData<Vector4>(); for (int c = 0; c < NC; c++) t2m[c] = a[c].w - 273.15f; } Finish(); });
+            UnityEngine.Rendering.AsyncGPUReadback.Request(_sfcDiag3, r => { if (r.hasError) failed = true; else { var a = r.GetData<Vector4>(); for (int c = 0; c < NC; c++) pw[c] = a[c].w; } Finish(); });
+            UnityEngine.Rendering.AsyncGPUReadback.Request(_ps0, r => { if (r.hasError) failed = true; else r.GetData<float>().CopyTo(ps); Finish(); });
+            UnityEngine.Rendering.AsyncGPUReadback.Request(_pt0, NC * 4, k * NC * 4, r => { if (r.hasError) failed = true; else r.GetData<float>().CopyTo(pt); Finish(); });
+            UnityEngine.Rendering.AsyncGPUReadback.Request(_pq0, NC * 4, k * NC * 4, r => { if (r.hasError) failed = true; else r.GetData<float>().CopyTo(pq); Finish(); });
+        }
+
+        /// <summary>Ar a 2 m (K) por célula, lido da placa agora (espera a placa terminar).</summary>
+        public void ReadSurfaceT(float[] kelvin)
+        {
+            _sfcDiag.GetData(SfcDiag);
+            for (int c = 0; c < NC; c++) kelvin[c] = SfcDiag[c].w;
+        }
+
+        static void Upload(ComputeBuffer b, float[] data)
+        {
+            var na = b.BeginWrite<float>(0, data.Length);
+            na.CopyFrom(data);
+            b.EndWrite<float>(data.Length);
+        }
+
+        /// <summary>Lê só os diagnósticos da superfície (leve; para testes que olham todo dia).</summary>
+        public void ReadSurface()
+        {
+            _sfcDiag.GetData(SfcDiag); _sfcDiag2.GetData(SfcDiag2); _sfcDiag3.GetData(SfcDiag3);
+        }
+
+        Vector4[] _zero4; Vector3[] _zero3;
+
+        void ClearAccumulators()
+        {
+            _zero4 ??= new Vector4[NC]; _zero3 ??= new Vector3[NV];
+            {
+                _cs.SetInt("NC", NC); _cs.SetInt("NV", NV);
+                _cs.SetBuffer(_kClr, "AccW", _acc); _cs.SetBuffer(_kClr, "StressAccW", _stressAcc);
+                _cs.Dispatch(_kClr, _gA, 1, 1);
+            }
+            _accSteps = 0;
+        }
+
+        /// <summary>Médias dos fluxos de superfície num intervalo (para o oceano e o clima de superfície).</summary>
+        public class CouplingData
+        {
+            public double Day;                 // fim do intervalo
+            public float[] Heat, Precip, Evap, Runoff;   // por célula (W/m², kg/m²/s)
+            public float[] SurfaceT;           // ar a 2 m no fim (K), por célula (o que as estações medem)
+            public Vector3[] Stress;           // N/m² por vértice da atmosfera
+            public CouplingData(int nc, int nv)
+            {
+                Heat = new float[nc]; Precip = new float[nc]; Evap = new float[nc]; Runoff = new float[nc];
+                SurfaceT = new float[nc]; Stress = new Vector3[nv];
+            }
+        }
+
+        /// <summary>
+        /// Versão sem espera de TakeCouplingAverages: pede à placa as médias desde a última troca
+        /// e chama done (na thread do Unity, alguns quadros depois) quando chegarem. Não trava o VR.
+        /// </summary>
+        public bool RequestCouplingAverages(Action<CouplingData> done)
+        {
+            if (_accSteps == 0) return false;
+            float inv = 1f / _accSteps;
+            var d = new CouplingData(NC, NV) { Day = Day };
+            int pending = 3;
+            bool failed = false;
+            void Finish() { if (--pending == 0 && !failed) done(d); }
+            UnityEngine.Rendering.AsyncGPUReadback.Request(_acc, r =>
+            {
+                if (r.hasError) { failed = true; Finish(); return; }
+                var a = r.GetData<Vector4>();
+                for (int c = 0; c < NC; c++) { var v = a[c]; d.Heat[c] = v.x * inv; d.Precip[c] = v.y * inv; d.Evap[c] = v.z * inv; d.Runoff[c] = v.w * inv; }
+                Finish();
+            });
+            UnityEngine.Rendering.AsyncGPUReadback.Request(_stressAcc, r =>
+            {
+                if (r.hasError) { failed = true; Finish(); return; }
+                var a = r.GetData<Vector3>();
+                for (int v = 0; v < NV; v++) d.Stress[v] = a[v] * inv;
+                Finish();
+            });
+            UnityEngine.Rendering.AsyncGPUReadback.Request(_sfcDiag, r =>
+            {
+                if (r.hasError) { failed = true; Finish(); return; }
+                var a = r.GetData<Vector4>();
+                for (int c = 0; c < NC; c++) d.SurfaceT[c] = a[c].w;
+                Finish();
+            });
+            ClearAccumulators();
+            return true;
+        }
+
+        /// <summary>
+        /// Lê as médias dos fluxos de superfície desde a última chamada (calor para o mar, chuva,
+        /// evaporação, escoamento, tensão do vento) para CoupleHeat etc., e zera as somas.
+        /// Devolve false se nenhum passo com física rodou.
+        /// </summary>
+        public bool TakeCouplingAverages()
+        {
+            if (_accSteps == 0) return false;
+            _acc.GetData(_accRead); _stressAcc.GetData(CoupleStress);
+            float inv = 1f / _accSteps;
+            for (int c = 0; c < NC; c++)
+            {
+                var a = _accRead[c];
+                CoupleHeat[c] = a.x * inv; CouplePrecip[c] = a.y * inv; CoupleEvap[c] = a.z * inv; CoupleRunoff[c] = a.w * inv;
+            }
+            for (int v = 0; v < NV; v++) CoupleStress[v] *= inv;
+            ClearAccumulators();
+            return true;
+        }
+
+        /// <summary>
+        /// Tensão do vento (leste, norte; N/m²) num ponto qualquer, interpolando os vértices da
+        /// malha da atmosfera (para levar ao oceano, que tem outra malha).
+        /// </summary>
+        public void StressAt(double x, double y, double z, out float east, out float north) => StressAt(CoupleStress, x, y, z, out east, out north);
+
+        public void StressAt(Vector3[] stress, double x, double y, double z, out float east, out float north)
+        {
+            int c = Grid.Locate(x, y, z, out float fi, out float fj);
+            float w0 = (1 - fi) * (1 - fj), w1 = fi * (1 - fj), w2 = fi * fj, w3 = (1 - fi) * fj;
+            var g = Grid;
+            Vector3 s = w0 * stress[g.CellVert[4 * c]] + w1 * stress[g.CellVert[4 * c + 1]]
+                      + w2 * stress[g.CellVert[4 * c + 2]] + w3 * stress[g.CellVert[4 * c + 3]];
+            CubeGrid.Basis(x, y, z, out double ex, out double ey, out double ez, out double nx, out double ny, out double nz);
+            east = (float)(s.x * ex + s.y * ey + s.z * ez);
+            north = (float)(s.x * nx + s.y * ny + s.z * nz);
+        }
+
+        // ---------- Consultas (sobre o último ReadBack) ----------
+
+        public float Theta(int k, int c) => PT[k * NC + c] / Ps[c];
+        public float Temperature(int k, int c) => Theta(k, c) * Mathf.Pow(SigmaMid(k) * Ps[c] / P0, Rd / Cp);
+
+        /// <summary>Componentes leste e norte do vento da camada k no vértice v.</summary>
+        public void WindEN(int k, int v, out float east, out float north)
+        {
+            var u = Vel[k * NV + v];
+            CubeGrid.Basis(Grid.VX[v], Grid.VY[v], Grid.VZ[v], out double ex, out double ey, out double ez, out double nx, out double ny, out double nz);
+            east = (float)(u.x * ex + u.y * ey + u.z * ez);
+            north = (float)(u.x * nx + u.y * ny + u.z * nz);
+        }
+
+        /// <summary>Massa total da atmosfera (kg), para verificar a conservação.</summary>
+        public double TotalMass()
+        {
+            double m = 0, R2 = RadiusM * RadiusM;
+            for (int c = 0; c < NC; c++) m += Ps[c] * Grid.Area[c] * R2;
+            return m / Gravity;
+        }
+
+        public void Dispose()
+        {
+            _cb0?.Release(); _cb1?.Release(); _cbBig0?.Release(); _cbBig1?.Release(); _cb0 = _cb1 = _cbBig0 = _cbBig1 = null;
+            foreach (var b in new[] { _ps0, _psA, _psB, _psC, _pt0, _ptA, _ptB, _ptC, _v0, _vA, _vB, _vC, _dps, _dpt, _diag, _sdot, _dv,
+                                      _cellVert, _cellNb, _edgeLen, _diffW, _edgeN, _edgeT, _area, _phiS, _cellPos,
+                                      _vertCells, _vertNb, _gw, _lapW, _vertPos, _cor, _sigMid, _dSig, _sigInt,
+                                      _insol, _kind, _sst, _iceH, _ts, _sfcDiag, _sfcDiag2, _stress,
+                                      _pq0, _pqA, _pqB, _pqC, _dpq, _land, _sfcDiag3, _acc, _stressAcc })
+                b?.Release();
+        }
+    }
+}

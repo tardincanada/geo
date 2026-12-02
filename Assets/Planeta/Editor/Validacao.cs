@@ -21,9 +21,45 @@ namespace Planeta
     /// Variáveis de ambiente: PLANETA_VAL_YEARS (anos medidos, padrão 1), PLANETA_VAL_OUT (pasta; padrão Validacao/ no projeto).
     /// Saída: Validacao/AAAAMMDD-HHMM/ e cópia em Validacao/ultimo/ (relatorio.md, relatorio.json, metricas.tsv, mapas *.png).
     /// A ferramenta só lê o modelo: não muda física nem parâmetros.
+    ///
+    /// Com a atmosfera nova (placa de vídeo): PLANETA_VAL_ATMOS=1, SEM -nographics e SEM -quit (sai sozinho):
+    ///   set PLANETA_VAL_ATMOS=1 &amp; Unity.exe -batchmode -projectPath ... -executeMethod Planeta.Validacao.Run -logFile val_atmos.log
+    /// Roda no modo Play numa cena vazia, um dia simulado por quadro (a placa só recicla a memória temporária
+    /// no fim do quadro). Depois da partida: atmosfera aquece 60 dias, roda acoplada PLANETA_VAL_ATMOS_SPINUP
+    /// anos (padrão 1) sem medir, e mede como no modo normal. Saída em Validacao/ultimo-atmos/.
     /// </summary>
+    [InitializeOnLoad]
     public static class Validacao
     {
+        const string PlayKey = "Planeta.Validacao.Atmos";
+        static IEnumerator<int> _co;
+        static AtmosphereCoupler _coupler;   // para liberar a placa se der erro no meio
+
+        static Validacao()
+        {
+            if (SessionState.GetBool(PlayKey, false)) EditorApplication.update += Tick;
+        }
+
+        static void Tick()
+        {
+            if (!EditorApplication.isPlaying) return;
+            try
+            {
+                _co ??= RunCo(true);
+                if (!_co.MoveNext()) FinishPlay(0);
+            }
+            catch (Exception e) { UnityEngine.Debug.LogException(e); FinishPlay(1); }
+        }
+
+        static void FinishPlay(int code)
+        {
+            SessionState.SetBool(PlayKey, false);
+            EditorApplication.update -= Tick;
+            _co = null;
+            _coupler?.Dispose(); _coupler = null;
+            EditorApplication.ExitPlaymode();
+            if (Application.isBatchMode) EditorApplication.Exit(code);
+        }
         static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
         static readonly double[] MonthStart = { 0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334, 365 };
         static readonly string[] MonthName = { "jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez" };
@@ -63,7 +99,17 @@ namespace Planeta
         [MenuItem("Planeta/Validar contra dados reais")]
         public static void Run()
         {
-            try { RunInner(); }
+            if (Environment.GetEnvironmentVariable("PLANETA_VAL_ATMOS") == "1")
+            {
+                // com a atmosfera: modo Play, um dia por quadro (veja o cabeçalho)
+                SessionState.SetBool(PlayKey, true);
+                Environment.SetEnvironmentVariable("PLANETA_NO_BOOT", "1");
+                UnityEditor.SceneManagement.EditorSceneManager.NewScene(UnityEditor.SceneManagement.NewSceneSetup.DefaultGameObjects);
+                EditorApplication.update += Tick;
+                EditorApplication.EnterPlaymode();
+                return;
+            }
+            try { var e = RunCo(false); while (e.MoveNext()) { } }
             catch (Exception e)
             {
                 UnityEngine.Debug.LogException(e);
@@ -71,7 +117,7 @@ namespace Planeta
             }
         }
 
-        static void RunInner()
+        static IEnumerator<int> RunCo(bool atmos)
         {
             var swAll = Stopwatch.StartNew();
             int years = 1;
@@ -80,7 +126,7 @@ namespace Planeta
             string baseOut = Environment.GetEnvironmentVariable("PLANETA_VAL_OUT");
             if (string.IsNullOrEmpty(baseOut)) baseOut = Path.Combine(projectRoot, "Validacao");
             string stamp = DateTime.Now.ToString("yyyyMMdd-HHmm", Inv);
-            string outDir = Path.Combine(baseOut, stamp), lastDir = Path.Combine(baseOut, "ultimo");
+            string outDir = Path.Combine(baseOut, stamp + (atmos ? "-atmos" : "")), lastDir = Path.Combine(baseOut, atmos ? "ultimo-atmos" : "ultimo");
             Directory.CreateDirectory(outDir);
 
             // 1) a mesma partida do jogo (presets do jogo, depois o cache deste PC; calcula se faltar)
@@ -118,6 +164,39 @@ namespace Planeta
             }
             Log($"partida {runner.StartKey():x8}: {startFrom} ({swPrep.Elapsed.TotalSeconds:0} s)");
 
+            // 1b) atmosfera nova (opcional): aquece sozinha 60 dias sobre o mar da partida e roda acoplada sem medir
+            AtmosphereCoupler coupler = null;
+            float[] sstK = null;
+            if (atmos)
+            {
+                if (!AtmosphereModel.Supported) throw new Exception("sem compute shaders (rodou com -nographics?)");
+                coupler = _coupler = new AtmosphereCoupler(new AtmosphereModel(cg, runner.Planet.ClimateTerrain));
+                var atm = coupler.Atm;
+                atm.OmegaRadS = ocean.OmegaRadS; atm.RadiusM = ocean.RadiusM;
+                atm.ObliquityDeg = climate.ObliquityDeg; atm.Eccentricity = climate.Eccentricity; atm.PerihelionLonDeg = climate.PerihelionLonDeg;
+                atm.SolarConstant = climate.SolarConstant; atm.Co2Ppm = climate.Co2Ppm;
+                atm.Setup();
+                sstK = new float[atm.NC];
+                AtmosphereCoupler.SeaTemperatureFromClimate(climate, sstK);
+                atm.SetSeaTemperature(sstK); atm.SetSeaIce(climate.IceThick);
+                atm.ResetRest();
+                atm.Day = climate.Day - 60.0;
+                for (int d = 0; d < 60; d++) { atm.Advance(coupler.StepsPerHour * 24); yield return 0; }
+                atm.TakeCouplingAverages();
+                int spinYears = 1;
+                if (int.TryParse(Environment.GetEnvironmentVariable("PLANETA_VAL_ATMOS_SPINUP"), out var sy) && sy >= 0) spinYears = sy;
+                int spinSteps = (int)(spinYears * ClimateModel.DaysPerYear * 24.0);
+                var swSpin = Stopwatch.StartNew();
+                for (int s = 0; s < spinSteps; s++)
+                {
+                    CoupledHour(coupler, sstK, climate, ocean, map);
+                    if (s % 24 == 23) yield return 0;
+                    if (s % 2000 == 0) Log($"  atmosfera acoplada, ajuste {100 * s / Math.Max(1, spinSteps)}%");
+                }
+                startFrom += $" · COM ATMOSFERA (aquecida 60 dias + {spinYears} ano(s) acoplada, {swSpin.Elapsed.TotalSeconds:0} s)";
+                Log($"atmosfera pronta: {startFrom}");
+            }
+
             // 2) roda e tira médias mensais
             int C = climate.Count, O = ocean.Cells;
             var sumT = new double[12][]; var sumIce = new double[12][]; var nM = new int[12];
@@ -131,12 +210,20 @@ namespace Planeta
             var swRun = Stopwatch.StartNew();
             for (int s = 0; s < total; s++)
             {
-                double doyLag = climate.DayOfYear - 25.0;
-                if (doyLag < 0) doyLag += ClimateModel.DaysPerYear;
-                climate.SunPosition(doyLag, out double dec, out _);
-                ocean.Step((float)(dec * 180.0 / Math.PI), climate.DayOfYear);
-                SimulationRunner.SampleOcean(ocean, climate, map);
-                climate.Step();
+                if (coupler != null)
+                {
+                    CoupledHour(coupler, sstK, climate, ocean, map);
+                    if (s % 24 == 23) yield return 0;
+                }
+                else
+                {
+                    double doyLag = climate.DayOfYear - 25.0;
+                    if (doyLag < 0) doyLag += ClimateModel.DaysPerYear;
+                    climate.SunPosition(doyLag, out double dec, out _);
+                    ocean.Step((float)(dec * 180.0 / Math.PI), climate.DayOfYear);
+                    SimulationRunner.SampleOcean(ocean, climate, map);
+                    climate.Step();
+                }
 
                 if (s % 6 == 3)
                 {
@@ -375,6 +462,7 @@ namespace Planeta
             foreach (var sc in scalars) metrics.Add(($"{sc.key}.erro", sc.model - sc.obs));
             foreach (var p in passages) metrics.Add(($"passagem_{p.name}.erro", (p.res == "True") == p.open ? 0f : 1f));
             metrics.Add(("achados.severidade_total", findings.Sum(f => f.Severity)));
+            metrics.Add(("modo.atmos", atmos ? 1f : 0f));
             var prev = ReadMetrics(Path.Combine(lastDir, "metricas.tsv"));
 
             var maps = WriteMaps(outDir, vars.Concat(noiseVars).ToList(), climate);
@@ -392,7 +480,26 @@ namespace Planeta
             Log($"{findings.Count} discrepâncias; as 5 maiores:");
             foreach (var f in findings.Take(5)) Log($"  [{f.Severity:0.0}] {f.Title} — {f.Where}: {f.Detail}");
             Log($"relatório em {outDir} (cópia em {lastDir}); total {swAll.Elapsed.TotalSeconds:0} s");
+            coupler?.Dispose(); _coupler = null;
             Log("Validacao concluída");
+        }
+
+        /// <summary>Uma hora com a atmosfera: mar para a atmosfera, fluxos da atmosfera, oceano e clima.</summary>
+        static void CoupledHour(AtmosphereCoupler coupler, float[] sstK, ClimateModel climate, OceanModel ocean, int[] map)
+        {
+            var atm = coupler.Atm;
+            AtmosphereCoupler.SeaTemperatureFromClimate(climate, sstK);
+            atm.SetSeaTemperature(sstK); atm.SetSeaIce(climate.IceThick);
+            atm.Advance(coupler.StepsPerHour);
+            var d = coupler.TakeNow();
+            if (d == null) throw new Exception("a atmosfera não devolveu fluxos");
+            coupler.Apply(d, climate, ocean);
+            double doyLag = climate.DayOfYear - 25.0;
+            if (doyLag < 0) doyLag += ClimateModel.DaysPerYear;
+            climate.SunPosition(doyLag, out double dec, out _);
+            ocean.Step((float)(dec * 180.0 / Math.PI), climate.DayOfYear);
+            SimulationRunner.SampleOcean(ocean, climate, map);
+            climate.Step();
         }
 
         // ---------- Médias e erros ----------

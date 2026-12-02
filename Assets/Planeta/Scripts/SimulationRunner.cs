@@ -35,6 +35,8 @@ namespace Planeta
         public float[] OceanH, OceanVX, OceanVY, OceanVZ;
         public float[] OceanS, OceanSigma, OceanSink;
         public float AmocSv, SinkNorthSv, SinkSouthSv;
+        // ar (por célula do clima): só com a atmosfera completa; null = não calculado
+        public float[] AirT, RelHumidity, ColumnWater;   // °C a 2 m, 0..1 perto do chão, kg/m² de vapor na coluna
 
         public Snapshot(int climateCells, int oceanCells, int oceanVerts)
         {
@@ -201,7 +203,16 @@ namespace Planeta
             {
                 while (_running)
                 {
-                    if (_resetRequested) { _resetRequested = false; Reset(); Publish(); Ready = true; continue; }
+                    SyncAtmosphere();
+                    if (_resetRequested)
+                    {
+                        _resetRequested = false;
+                        // o aquecimento e as partidas salvas são do clima sem atmosfera
+                        Climate.AtmosphereFluxes = false; Ocean.AtmosphereCoupled = false;
+                        Reset();
+                        if (_atm != null) StartAtmosphereHours();
+                        Publish(); Ready = true; continue;
+                    }
 
                     int steps;
                     lock (_lock)
@@ -211,11 +222,61 @@ namespace Planeta
                         _pendingSeconds -= steps * ClimateModel.StepSeconds;
                     }
                     if (steps == 0) { Thread.Sleep(2); continue; }
-                    for (int s = 0; s < steps && !_resetRequested; s++) StepAll(true);
+                    int done = 0;
+                    for (int s = 0; s < steps && !_resetRequested; s++)
+                    {
+                        if (_atm != null)
+                        {
+                            // com a atmosfera: cada hora espera os fluxos dela (a placa dita a velocidade)
+                            if (!_atm.TryTakeFluxes(_atmHour, out var d)) break;
+                            _atm.Apply(d, Climate, Ocean);
+                            StepAll(true);
+                            _atmHour++;
+                            _atm.PostSeaState(_atmHour, Climate);
+                        }
+                        else StepAll(true);
+                        done++;
+                    }
+                    if (done < steps) lock (_lock) _pendingSeconds += (steps - done) * ClimateModel.StepSeconds;
+                    if (done == 0) { Thread.Sleep(1); continue; }
                     Publish();
                 }
             }
             catch (Exception e) { Error = e; }
+        }
+
+        // ---------- Atmosfera (opcional, experimental) ----------
+
+        AtmosphereCoupler _atm, _atmPending;
+        bool _atmDetach;
+        long _atmHour;
+
+        /// <summary>Liga a atmosfera (já aquecida, na thread do Unity). Ela passa a valer na próxima hora simulada.</summary>
+        public void AttachAtmosphere(AtmosphereCoupler coupler) { lock (_lock) { _atmPending = coupler; _atmDetach = false; } }
+
+        /// <summary>Desliga a atmosfera: o clima volta ao modelo simples na próxima hora.</summary>
+        public void DetachAtmosphere() { lock (_lock) { _atmPending = null; _atmDetach = true; } }
+
+        public bool AtmosphereActive => _atm != null;
+
+        void SyncAtmosphere()
+        {
+            AtmosphereCoupler p; bool det;
+            lock (_lock) { p = _atmPending; _atmPending = null; det = _atmDetach; _atmDetach = false; }
+            if (det && _atm != null)
+            {
+                _atm = null;
+                Climate.AtmosphereFluxes = false; Ocean.AtmosphereCoupled = false;
+            }
+            if (p != null) { _atm = p; StartAtmosphereHours(); }
+        }
+
+        void StartAtmosphereHours()
+        {
+            _atmHour = (long)Math.Round(Climate.Day * 24.0);
+            _atm.RequestReset(_atmHour, Climate.Day);
+            Climate.AtmosphereFluxes = true;
+            _atm.PostSeaState(_atmHour, Climate);
         }
 
         /// <summary>

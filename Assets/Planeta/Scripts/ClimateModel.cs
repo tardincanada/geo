@@ -42,6 +42,132 @@ namespace Planeta
         public float OceanHeatFactor = 6f;
         public float RotationSign = 1f;
 
+        /// <summary>
+        /// Com a atmosfera ligada (AtmosphereModel), o clima vira só a superfície: no mar, a camada de
+        /// mistura recebe o fluxo de calor que a atmosfera calcula (AtmHeat, W/m²) e o transporte pelas
+        /// correntes; na terra, a temperatura é a do ar a 2 m da atmosfera (AtmSurfaceTK). Saem o
+        /// A + B T, a difusão e os ventos dominantes, que eram o papel da atmosfera.
+        /// </summary>
+        public bool AtmosphereFluxes;
+        public float[] AtmHeat, AtmSurfaceTK;
+        /// <summary>
+        /// Com a atmosfera: calor que o oceano leva para os polos além das correntes de superfície
+        /// (giros, redemoinhos e a circulação funda que o modelo de 1 camada não tem), como difusão
+        /// só entre células de mar, em W/m²/K na esfera unitária (0,25 ~ 3e4 m²/s numa camada de 60 m).
+        /// </summary>
+        public float OceanDiffusion = 0.65f;
+        /// <summary>
+        /// Canal circumpolar (faixa de latitude só de mar, com terra mais perto do polo, como a Passagem de Drake):
+        /// sem costas para apoiar correntes norte-sul, quase não passa calor através dela. Fração da difusão
+        /// que o canal bloqueia (0 = nada, 1 = tudo). Calculado da geografia, vale para qualquer planeta.
+        /// </summary>
+        public float ChannelBlock = 1f;
+        /// <summary>
+        /// Sob o gelo marinho a água de cima é doce e fria (haloclina) e quase não se mistura com a de lado:
+        /// fração da difusão bloqueada numa aresta em que uma das células tem gelo.
+        /// </summary>
+        public float IceDiffBlock = 0.7f;
+        /// <summary>Largura extra do canal (graus de cada lado): a corrente circumpolar é mais larga que a faixa sem terra.</summary>
+        public float ChannelWidenDeg = 6f;
+        /// <summary>Depois da faixa bloqueada, a difusão volta aos poucos ao longo destes graus (sem degrau onde o calor se acumulava).</summary>
+        public float ChannelTaperDeg = 0f;
+        /// <summary>
+        /// Profundidade (m) das soleiras que separam bacias: um mar ligado ao oceano só por passagens mais rasas
+        /// (Mediterrâneo, Mar Negro, Cáspio) tem água funda própria, formada do seu inverno mais frio.
+        /// 0 = desligado (todo o mar usa UpwellTAtm).
+        /// </summary>
+        public float BasinSillM = 0f;
+        /// <summary>
+        /// Com a atmosfera: temperatura da água funda que sobe (°C). Ela se forma da água mais fria e densa
+        /// (perto do ponto de congelamento); 4 °C (o valor do modo simples) derretia o gelo antártico por baixo.
+        /// </summary>
+        public float UpwellTAtm = 1.5f;
+        bool[] _iceSnap;
+        int[] _basin;            // bacia funda de cada célula de mar (-1 = rasa ou terra)
+        float[] _deepT;          // temperatura da água funda que sobe em cada célula (°C)
+        float[] _basinMinNow, _basinMinLast;   // menor T da superfície de cada bacia: no ano corrente e no anterior
+        int _basinYear = -1, _basinCount;
+
+        /// <summary>Número de bacias fundas separadas por soleiras e a água funda de cada uma (para o relatório).</summary>
+        public string BasinReport()
+        {
+            UpdateBasinDeepT();
+            if (_basinCount == 0) return "desligado";
+            var area = new double[_basinCount];
+            for (int i = 0; i < Count; i++) if (_basin[i] >= 0) area[_basin[i]] += Grid.Area[i];
+            var sb = new System.Text.StringBuilder($"{_basinCount} bacias;");
+            for (int b = 0; b < _basinCount; b++)
+                if (area[b] > 0.01)
+                {
+                    int c0 = Array.IndexOf(_basin, b);
+                    sb.Append($" ({Grid.Lat[c0]:0},{Grid.Lon[c0]:0}) {area[b] / (4 * Math.PI) * 100:0.0}% água funda {Math.Max(UpwellTAtm, _basinMinLast[b]):0.0} °C;");
+                }
+            return sb.ToString();
+        }
+
+        void BuildBasins()
+        {
+            _basin = new int[Count]; _deepT = new float[Count];
+            for (int i = 0; i < Count; i++) { _basin[i] = -1; _deepT[i] = UpwellTAtm; }
+            _basinCount = 0;
+            if (BasinSillM <= 0f) return;
+            var stack = new System.Collections.Generic.Stack<int>();
+            for (int i0 = 0; i0 < Count; i0++)
+            {
+                if (!_ocean[i0] || _depth[i0] < BasinSillM || _basin[i0] >= 0) continue;
+                int id = _basinCount++;
+                _basin[i0] = id; stack.Push(i0);
+                while (stack.Count > 0)
+                {
+                    int c = stack.Pop();
+                    for (int e = 0; e < 4; e++)
+                    {
+                        int j = Grid.Nb[4 * c + e];
+                        if (_ocean[j] && _depth[j] >= BasinSillM && _basin[j] < 0) { _basin[j] = id; stack.Push(j); }
+                    }
+                }
+            }
+            // células rasas ficam com a bacia funda vizinha mais próxima (alcance de algumas células)
+            for (int pass = 0; pass < 3; pass++)
+            {
+                var nb = (int[])_basin.Clone();
+                for (int i = 0; i < Count; i++)
+                    if (_ocean[i] && _basin[i] < 0)
+                        for (int e = 0; e < 4; e++) { int j = Grid.Nb[4 * i + e]; if (_basin[j] >= 0) { nb[i] = _basin[j]; break; } }
+                _basin = nb;
+            }
+            _basinMinNow = new float[_basinCount]; _basinMinLast = new float[_basinCount];
+            for (int b = 0; b < _basinCount; b++) { _basinMinNow[b] = 99f; _basinMinLast[b] = 99f; }
+            _basinYear = -1;
+        }
+
+        void UpdateBasinDeepT()
+        {
+            if (_basin == null) BuildBasins();
+            if (_basinCount == 0) return;
+            int year = (int)Math.Floor(Day / DaysPerYear);
+            if (_basinYear < 0)
+            {
+                for (int i = 0; i < Count; i++) if (_basin[i] >= 0) _basinMinLast[_basin[i]] = Math.Min(_basinMinLast[_basin[i]], T[i]);
+                _basinYear = year;
+            }
+            else if (year != _basinYear)
+            {
+                for (int b = 0; b < _basinCount; b++) { _basinMinLast[b] = _basinMinNow[b]; _basinMinNow[b] = 99f; }
+                _basinYear = year;
+            }
+            for (int i = 0; i < Count; i++)
+            {
+                int b = _basin[i];
+                if (b < 0) { _deepT[i] = UpwellTAtm; continue; }
+                if (T[i] < _basinMinNow[b]) _basinMinNow[b] = T[i];
+                // a água funda vem do inverno mais frio da bacia; no oceano aberto isso é o gelo (fica UpwellTAtm)
+                _deepT[i] = Math.Max(UpwellTAtm, _basinMinLast[b]);
+            }
+        }
+        float[] _channel;    // por aresta: 1 se toca o canal (em todas as direções: na malha de cubo as arestas
+                             // cortam a latitude na diagonal, e um bloqueio só norte-sul deixava o calor passar em zigue-zague)
+
         // ---------- Constantes calibradas ----------
         const float A0 = 201f;          // W/m² (T em °C) para CO2 = 420 ppm
         const float Co2Ref = 420f;
@@ -87,6 +213,7 @@ namespace Planeta
         public float UpwellFactor = 1f;
         const float MixDepth = 60f;     // camada de mistura (m), a mesma de COcean
         const float MinSeaDepth = 15f;
+        readonly float[] _depth;   // profundidade do mar (m)
         readonly float[] _mixFrac, _carryFrac, _deepFrac;   // por célula: fração da camada de mistura, da camada das correntes e água funda abaixo
 
         public readonly CubeGrid Grid;
@@ -132,7 +259,7 @@ namespace Planeta
             OceanVX = new float[Count]; OceanVY = new float[Count]; OceanVZ = new float[Count]; Upwelling = new float[Count]; ThermoclineDepth = new float[Count];
             for (int c = 0; c < Count; c++) ThermoclineDepth[c] = 400f;
             _next = new float[Count]; _annualAcc = new float[Count]; _snowCov = new float[Count];
-            _mixFrac = new float[Count]; _carryFrac = new float[Count]; _deepFrac = new float[Count];
+            _mixFrac = new float[Count]; _carryFrac = new float[Count]; _deepFrac = new float[Count]; _depth = new float[Count];
             _ocean = new bool[Count]; _sheet = new bool[Count];
             _lapse = new float[Count]; _baseAlbedo = new float[Count];
             _sinLat = new float[Count]; _cosLat = new float[Count];
@@ -162,6 +289,11 @@ namespace Planeta
             ResetTemperature();
         }
 
+        /// <summary>Recalcula o canal circumpolar (depois de mudar ChannelWidenDeg).</summary>
+        public void UpdateChannels() => ComputeChannels();
+        /// <summary>Refaz as bacias fundas (depois de mudar BasinSillM).</summary>
+        public void ResetBasins() => _basin = null;
+
         public void LoadSurface(CubeTerrain t)
         {
             for (int i = 0; i < Count; i++)
@@ -171,6 +303,7 @@ namespace Planeta
                 // profundidade do mar: em mares rasos (Baía de Hudson, Mar do Norte) a camada de mistura e a camada
                 // que as correntes carregam não podem ser mais fundas que o fundo
                 float depth = _ocean[i] ? Math.Max(MinSeaDepth, -t.Bed[i]) : 0f;
+                _depth[i] = depth;
                 _mixFrac[i] = _ocean[i] ? Math.Min(1f, depth / MixDepth) : 1f;
                 _carryFrac[i] = _ocean[i] ? Math.Min(1f, depth / (MixDepth * Math.Max(1f, OceanHeatFactor))) : 1f;
                 _deepFrac[i] = _ocean[i] ? Clamp01((depth - MixDepth) / 100f) : 0f;
@@ -178,6 +311,70 @@ namespace Planeta
                 float p2 = 0.5f * (3f * _sinLat[i] * _sinLat[i] - 1f);
                 _baseAlbedo[i] = (_ocean[i] ? 0.29f : 0.30f) + 0.07f * p2;
             }
+            ComputeChannels();
+        }
+
+        void ComputeChannels()
+        {
+            // faixas de 2° de latitude: aberta = (quase) sem terra; é canal se houver terra mais perto do polo
+            const int nBins = 90;
+            var land = new double[nBins]; var all = new double[nBins];
+            for (int i = 0; i < Count; i++)
+            {
+                int b = Math.Max(0, Math.Min(nBins - 1, (int)((Grid.Lat[i] + 90f) / 2f)));
+                all[b] += Grid.Area[i]; if (!_ocean[i]) land[b] += Grid.Area[i];
+            }
+            var open = new float[nBins];
+            for (int b = 0; b < nBins; b++)
+            {
+                if (all[b] <= 0 || land[b] / all[b] > 0.01) continue;
+                bool south = b < nBins / 2, poleLand = false;
+                for (int k = south ? b - 1 : b + 1; k >= 0 && k < nBins; k += south ? -1 : 1)
+                    if (land[k] > 0) { poleLand = true; break; }
+                if (poleLand) open[b] = 1f;
+            }
+            int widen = (int)Math.Round(ChannelWidenDeg / 2f), taper = (int)Math.Round(ChannelTaperDeg / 2f);
+            if (widen > 0 || taper > 0)
+            {
+                var o2 = (float[])open.Clone();
+                for (int b = 0; b < nBins; b++)
+                    if (open[b] > 0f)
+                        for (int k = Math.Max(0, b - widen - taper); k <= Math.Min(nBins - 1, b + widen + taper); k++)
+                        {
+                            int d = Math.Abs(k - b) - widen;
+                            float f = d <= 0 ? 1f : 1f - d / (float)(taper + 1);
+                            if (f > o2[k]) o2[k] = f;
+                        }
+                open = o2;
+            }
+            _channel = new float[4 * Count];
+            for (int i = 0; i < Count; i++)
+                for (int e = 0; e < 4; e++)
+                {
+                    int s = 4 * i + e, j = Grid.Nb[s];
+                    int bi = Math.Max(0, Math.Min(nBins - 1, (int)((Grid.Lat[i] + 90f) / 2f)));
+                    int bj = Math.Max(0, Math.Min(nBins - 1, (int)((Grid.Lat[j] + 90f) / 2f)));
+                    _channel[s] = Math.Max(open[bi], open[bj]);
+                }
+        }
+
+        /// <summary>Faixas de latitude que são canal circumpolar (para o relatório): lista "de..até" em graus.</summary>
+        public string ChannelBands()
+        {
+            var sb = new System.Text.StringBuilder();
+            float lo = float.NaN, last = float.NaN;
+            var lats = new System.Collections.Generic.SortedSet<float>();
+            for (int i = 0; i < Count; i++)
+                for (int e = 0; e < 4; e++)
+                    if (_channel[4 * i + e] > 0.5f) lats.Add((float)Math.Round(Grid.Lat[i]));
+            foreach (float l in lats)
+            {
+                if (float.IsNaN(lo)) lo = l;
+                else if (l > last + 2.5f) { sb.Append($"{lo:0}..{last:0} "); lo = l; }
+                last = l;
+            }
+            if (!float.IsNaN(lo)) sb.Append($"{lo:0}..{last:0}");
+            return sb.Length > 0 ? sb.ToString() : "nenhuma";
         }
 
         /// <summary>
@@ -218,6 +415,7 @@ namespace Planeta
             void Add(float x) { foreach (var b in BitConverter.GetBytes(x)) { h ^= b; h *= 16777619u; } }
             Add(PhysicsVersion); Add(Grid.N); Add(ObliquityDeg); Add(Eccentricity); Add(PerihelionLonDeg);
             Add(SolarConstant); Add(Co2Ppm); Add((float)RadiusM); Add(WindSpeed); Add(RotationSign); Add(OceanHeatFactor); Add(DeepOceanHeat); Add(UpwellT); Add(UpwellScaleM); Add(StartT != null ? 1f : 0f); Add(InversionDecoupling); Add(SurfaceInversionK); Add(InversionSunWm2); Add(UpwellFactor);
+            if (AtmosphereFluxes) { Add(1f); Add(OceanDiffusion); Add(ChannelBlock); Add(IceDiffBlock); Add(ChannelWidenDeg); Add(UpwellTAtm); Add(ChannelTaperDeg); Add(BasinSillM); }   // só entra na chave quando ligado: não invalida as partidas salvas sem atmosfera
             for (int i = 0; i < Count; i++) { Add(_lapse[i]); h ^= (byte)((_ocean[i] ? 1 : 0) | (_sheet[i] ? 2 : 0)); h *= 16777619u; }
             return h;
         }
@@ -308,6 +506,7 @@ namespace Planeta
             float A = A0 - 5.35f * (float)Math.Log(Math.Max(Co2Ppm, 1f) / Co2Ref);
             var nb = Grid.Nb;
             float windU = WindSpeed * (RotationSign < 0f ? -1f : 1f);
+            if (AtmosphereFluxes && AtmHeat != null && AtmSurfaceTK != null) { StepWithAtmosphere(dt); return; }
             // neve na terra (do estado atual, antes do passo), para a inversão nas arestas
             for (int i = 0; i < Count; i++)
                 _snowCov[i] = _ocean[i] ? 0f : Clamp01((0f - (T[i] - _lapse[i])) / 10f);
@@ -410,6 +609,93 @@ namespace Planeta
             }
         }
 
+        /// <summary>
+        /// Diagnóstico (só com atmosfera): calor acumulado na água por célula, J/m², em 4 termos
+        /// [4i] atmosfera, [4i+1] difusão, [4i+2] correntes, [4i+3] água que sobe. Null = desligado.
+        /// </summary>
+        public double[] Budget;
+
+        void StepWithAtmosphere(float dt)
+        {
+            var nb = Grid.Nb;
+            // no modo antigo T sob o gelo é a superfície do gelo; aqui é a água (a superfície fica com a atmosfera)
+            for (int i = 0; i < Count; i++) if (_ocean[i] && (IceThick[i] > 0f || T[i] < Tf)) T[i] = Tf;
+            if (_iceSnap == null) _iceSnap = new bool[Count];
+            UpdateBasinDeepT();
+            for (int i = 0; i < Count; i++) _iceSnap[i] = IceThick[i] > 0f;   // gelo no começo do passo (o laço muda IceThick)
+            for (int i = 0; i < Count; i++)
+            {
+                float t = T[i];
+                if (!_ocean[i])
+                {
+                    // terra e gelo continental: a atmosfera já calcula a superfície (no nível do mar = + lapse)
+                    _next[i] = AtmSurfaceTK[i] - 273.15f + _lapse[i];
+                }
+                else
+                {
+                    float adv = 0f, diff = 0f;
+                    bool iceI = _iceSnap[i];
+                    float vx = OceanVX[i], vy = OceanVY[i], vz = OceanVZ[i];
+                    for (int e = 0; e < 4; e++)
+                    {
+                        int s = 4 * i + e, j = nb[s];
+                        if (!_ocean[j]) continue;
+                        diff += _diffW[s] * (OceanDiffusion / D) * (1f - ChannelBlock * _channel[s]) * (iceI || _iceSnap[j] ? 1f - IceDiffBlock : 1f) * (T[j] - t);   // conserva: mesmo peso dos dois lados da aresta
+                        float un = vx * Grid.ENx[s] + vy * Grid.ENy[s] + vz * Grid.ENz[s];
+                        if (un < 0f) adv += -un * _advW[s] * (T[j] - t);
+                    }
+                    // água fria subindo (Ekman), como no modo sem atmosfera
+                    float up = 0f;
+                    if (UpwellFactor > 0f && Upwelling[i] > 0f)
+                        up = _deepFrac[i] * Upwelling[i] * UpwellFactor / MixDepth * (float)Math.Exp(-Math.Max(50f, ThermoclineDepth[i]) / UpwellScaleM) * (_deepT[i] - t);
+                    // calor que chega à água (W/m²): atmosfera (sob o gelo, o que o gelo conduz para cima e o
+                    // derretimento por cima), vizinhos, correntes e água que sobe
+                    // mar raso: camada de mistura e correntes limitadas pelo fundo (como no modo sem atmosfera)
+                    float cOc = COcean * Math.Max(0.25f, _mixFrac[i]);
+                    float oht = OceanHeatFactor * _carryFrac[i];
+                    float q = AtmHeat[i] + diff + COcean * (adv * oht + up);
+                    if (Budget != null)
+                    {
+                        Budget[4 * i] += AtmHeat[i] * dt; Budget[4 * i + 1] += diff * dt;
+                        Budget[4 * i + 2] += COcean * adv * oht * dt; Budget[4 * i + 3] += COcean * up * dt;
+                    }
+                    float ice = IceThick[i];
+                    float tn;
+                    if (ice > 0f)
+                    {
+                        // com gelo a água fica no ponto de congelamento: o calor derrete ou engrossa o gelo
+                        ice -= q * dt / RhoLIce;
+                        if (ice <= 0f) { tn = Tf + (-ice) * RhoLIce / cOc; ice = 0f; } else tn = Tf;
+                    }
+                    else
+                    {
+                        tn = t + q * dt / cOc;
+                        if (tn < Tf) { ice = (Tf - tn) * cOc / RhoLIce; tn = Tf; }   // o frio extra vira gelo
+                    }
+                    IceThick[i] = ice;
+                    _next[i] = tn;
+                }
+                float ts = _next[i] - _lapse[i];
+                bool ocean = _ocean[i];
+                float frozen = ocean ? (IceThick[i] > 0f ? 1f : 0f) : Clamp01((0f - ts) / 10f);
+                if (_sheet[i]) frozen = 1f;
+                Frozen[i] = frozen;
+                Albedo[i] = _baseAlbedo[i] + frozen * (AlbedoFrozen - _baseAlbedo[i]);
+            }
+            Array.Copy(_next, T, Count);
+            ComputeInsolation(DayOfYear);
+            for (int i = 0; i < Count; i++) _annualAcc[i] += (T[i] - _lapse[i]) * dt;
+            _annualSeconds += dt;
+            Day += dt / 86400.0;
+            int year = (int)Math.Floor(Day / DaysPerYear);
+            if (year != _accYear)
+            {
+                float inv = (float)(1.0 / _annualSeconds);
+                for (int i = 0; i < Count; i++) { AnnualMean[i] = _annualAcc[i] * inv; _annualAcc[i] = 0f; }
+                _annualSeconds = 0; _accYear = year; CompletedYears++; HasAnnualMean = true;
+            }
+        }
+
         public void UpdateDiagnostics()
         {
             for (int i = 0; i < Count; i++)
@@ -420,7 +706,8 @@ namespace Planeta
                 IceSea[i] = _ocean[i] ? Clamp01(IceThick[i] / IceFullM) : 0f;
                 // sobre neve na terra ou gelo marinho (o mar aberto aquece o ar por baixo e não deixa inversão)
                 float cover = _ocean[i] ? IceSea[i] : SnowLand[i];
-                if (SurfaceInversionK > 0f)
+                // com a atmosfera, T na terra já é o ar a 2 m calculado por ela (com a camada estável)
+                if (SurfaceInversionK > 0f && !AtmosphereFluxes)
                     inv = SurfaceInversionK * cover * Clamp01(1f - Insolation[i] * (1f - Albedo[i]) / InversionSunWm2);
                 AirT[i] = T[i] - inv;
                 SurfaceT[i] = ts - inv;
