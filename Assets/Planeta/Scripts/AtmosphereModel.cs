@@ -182,7 +182,7 @@ namespace Planeta
             _pt0 = F(L * NC); _ptA = F(L * NC); _ptB = F(L * NC); _ptC = F(L * NC);
             _pq0 = F(L * NC); _pqA = F(L * NC); _pqB = F(L * NC); _pqC = F(L * NC); _dpq = F(L * NC);
             _land = new ComputeBuffer(NC, 16); _sfcDiag3 = new ComputeBuffer(NC, 16);
-            _veg = new ComputeBuffer(2 * NC, 16); _vegBase = new ComputeBuffer(NC, 16);
+            _veg = new ComputeBuffer(3 * NC, 16); _vegBase = new ComputeBuffer(NC, 16);
             Veg = new Vector4[NC]; VegClim = new Vector4[NC];
             _v0 = F3(L * NV); _vA = F3(L * NV); _vB = F3(L * NV); _vC = F3(L * NV);
             _dps = F(NC); _dpt = F(L * NC); _diag = new ComputeBuffer(L * NC, 16); _sdot = F((L - 1) * NC); _dv = F3(L * NV); _lapV = F3(L * NV);
@@ -529,7 +529,7 @@ namespace Planeta
                 // uso humano (lavoura, pasto, cidade) sai do campo; floresta e campo natural ficam com o resto
                 float h = human != null ? Mathf.Clamp01(human[c]) : 0f;
                 float f = Mathf.Clamp01(Mathf.Min(forest[c], 1f - h)), g = Mathf.Clamp01(Mathf.Min(grass[c] - h, 1f - f - h));
-                Veg[c] = new Vector4(f, Mathf.Max(g, 0f), h, 0f);
+                Veg[c] = new Vector4(f, Mathf.Max(g, 0f), h, 0f);   // w: segundos de médias do clima (recomeçam aqui)
                 var v = VegClim[c];
                 if (precipMmDay != null) v.x = precipMmDay[c];
                 if (tAnnC != null) { v.y = tAnnC[c]; v.z = tAnnC[c]; }
@@ -571,15 +571,16 @@ namespace Planeta
         /// <summary>Lê a vegetação e as médias do clima dela da placa (espera a placa).</summary>
         public void ReadVegetation()
         {
-            var a = new Vector4[2 * NC];
+            var a = new Vector4[3 * NC];
             _veg.GetData(a);
             Array.Copy(a, 0, Veg, 0, NC); Array.Copy(a, NC, VegClim, 0, NC);
         }
 
         void UploadVeg()
         {
-            var a = new Vector4[2 * NC];
+            var a = new Vector4[3 * NC];
             Array.Copy(Veg, 0, a, 0, NC); Array.Copy(VegClim, 0, a, NC, NC);
+            for (int c = 0; c < NC; c++) a[2 * NC + c] = new Vector4(-999f, 0f, 0f, 0f);
             _veg.SetData(a);
         }
 

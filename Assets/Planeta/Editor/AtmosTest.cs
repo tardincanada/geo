@@ -138,10 +138,10 @@ namespace Planeta
             if (vegAnchor) atm.VegetationDynamic = false;
             for (int day = 1; day <= total / stepsPerDay; day++)
             {
-                if (vegAnchor && day == 366)
+                if (vegAnchor && day == (int)Env("PLANETA_ATMOS_VEGANCHORDAY", 730))
                 {
                     atm.AnchorVegetation(); atm.VegetationDynamic = true;
-                    Log("vegetação presa ao mapa real e solta para seguir a mudança do clima (dia 366)");
+                    Log($"vegetação presa ao mapa real e solta para seguir a mudança do clima (dia {day})");
                 }
                 atm.Advance(stepsPerDay);
                 atm.ReadBack();

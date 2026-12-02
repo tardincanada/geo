@@ -61,7 +61,8 @@ float VegGrassYears;  // anos para surgir vegetação rala (campo)
 float VegLossYears;   // anos para perder vegetação na seca (e incêndios): bem mais rápido
 float AlbBare, AlbGrass, AlbForest, AlbSnowOpen, AlbSnowForest;
 RWStructuredBuffer<float4> VegRW;    // [c]: (floresta, campo natural, uso humano: lavoura+pasto+cidade, -); o uso humano não muda com o clima
-                                     // [NC + c]: médias para a vegetação (chuva mm/dia no ano, T °C no ano, T °C no mês, T do mês mais quente °C)
+                                     // [NC + c]: médias para a vegetação (chuva mm/dia, T °C, T °C do mês, T do mês mais quente °C)
+                                     // [2NC + c]: (mês mais quente deste ano, -, -, -); veg.w conta os segundos de médias
 StructuredBuffer<float4> VegR;
 StructuredBuffer<float4> VegBaseR;   // âncora: (floresta e campo de partida, os que o clima do modelo pedia no primeiro ano)
 float VegAnchor;      // 1: a vegetação muda pela DIFERENÇA do clima desde o primeiro ano (a Terra fica como a real se nada mudar)
@@ -737,32 +738,49 @@ void PhysicsCells(uint3 id : SV_DispatchThreadID)
         t2m = Ts + (Tas - Ts) * log(2.0 / z0) / log(zA / z0);
     }
     SfcDiagW[c] = float4(Ts, U[0], alb, t2m);
-    // vegetação segue o clima: médias da chuva e da temperatura, alvo pela aridez e pelo verão
+    // vegetação segue o clima: médias de vários anos da chuva e da temperatura (no primeiro ano, média simples
+    // desde a partida) e o verão (o mês mais quente de cada ano, em média de ~3 anos); alvo pela aridez e pelo verão
     if (VegOn > 0.5 && kind > 0.5 && kind < 1.5)
     {
         const float yr = 365.25 * 86400.0;
         float4 vc = VegRW[NC + c];
+        float4 vy = VegRW[2 * NC + c];     // (mês mais quente deste ano, -, -, -)
         float tC = t2m - 273.15;
-        vc.x += Dt / yr * (precip * 86400.0 - vc.x);
-        vc.y += Dt / yr * (tC - vc.y);
-        vc.z += Dt / (30.0 * 86400.0) * (tC - vc.z);
-        vc.w = max(vc.z, vc.w - Dt * 10.0 / yr);
+        float el = veg.w + Dt;             // segundos de médias
+        float aL = Dt / min(el, 3.0 * yr); // média simples até 3 anos, depois exponencial
+        vc.x += aL * (precip * 86400.0 - vc.x);
+        vc.y += aL * (tC - vc.y);
+        vc.z += min(Dt / min(el, 30.0 * 86400.0), 1.0) * (tC - vc.z);
+        vy.x = max(vy.x, vc.z);
+        if (floor(el / yr) > floor(veg.w / yr))
+        {
+            float ny = floor(el / yr);
+            vc.w += (vy.x - vc.w) / min(ny, 3.0);   // verão: média dos últimos ~3 anos
+            vy.x = -999;
+        }
+        veg.w = min(el, 1e9);
         VegRW[NC + c] = vc;
+        VegRW[2 * NC + c] = vy;
         float pet = max(0.15 * (vc.y + 5.0), 0.1);                 // mm/dia que o ar pediria
         float ai = vc.x / pet;                                    // índice de umidade
         float ftT = saturate((ai - 0.5) / 0.6) * saturate((vc.w - 8.0) / 6.0);
         float fgT = (1 - ftT) * saturate((ai - 0.08) / 0.25) * saturate(vc.w / 6.0);
-        float rt = VegYears > 0 ? Dt / (yr * (ftT > veg.x ? VegYears : VegLossYears)) : 0.0;
-        float rg = VegYears > 0 ? Dt / (yr * (fgT > veg.y ? VegGrassYears : VegLossYears)) : 0.0;
         // o clima só mexe na parte natural; lavoura, pasto e cidade ficam
         float nat = max(1 - veg.z, 0.0);
         ftT *= nat; fgT *= nat;
         if (VegAnchor > 0.5)
         {
+            // presa ao mapa de partida: só a mudança do clima desde a âncora conta, com uma faixa morta de 0,05
+            // para a variação natural de um ano para outro não funcionar como catraca (perde rápido, volta devagar)
             float4 vb = VegBaseR[c];
-            ftT = clamp(vb.x + ftT - vb.z, 0.0, nat);
-            fgT = clamp(vb.y + fgT - vb.w, 0.0, nat - ftT);
+            float df = ftT - vb.z, dg = fgT - vb.w;
+            df = sign(df) * max(abs(df) - 0.05, 0.0);
+            dg = sign(dg) * max(abs(dg) - 0.05, 0.0);
+            ftT = clamp(vb.x + df, 0.0, nat);
+            fgT = clamp(vb.y + dg, 0.0, nat - ftT);
         }
+        float rt = VegYears > 0 ? Dt / (yr * (ftT > veg.x ? VegYears : VegLossYears)) : 0.0;
+        float rg = VegYears > 0 ? Dt / (yr * (fgT > veg.y ? VegGrassYears : VegLossYears)) : 0.0;
         veg.x += min(rt, 1.0) * (ftT - veg.x);
         veg.y += min(rg, 1.0) * (fgT - veg.y);
         veg.x = min(veg.x, nat);
