@@ -246,6 +246,18 @@ namespace Planeta
             var atlObs = ObsClimatology.Bin(og, ecco, 36, oceanCell);
             var atl = new bool[O];
             for (int c = 0; c < O; c++) atl[c] = !float.IsNaN(atlObs[c]) && atlObs[c] >= 0.5f;
+            // células de mar do modelo que o ECCO tem como terra (costas, estreitos como o da Flórida):
+            // herdam a bacia dos vizinhos de mar, em até 3 passos
+            for (int it = 0; it < 3; it++)
+            {
+                var add = new List<int>();
+                for (int c = 0; c < O; c++)
+                {
+                    if (!ocean.Ocean[c] || !float.IsNaN(atlObs[c]) || atl[c] || og.Lat[c] < -34f || og.Lat[c] > 66f) continue;
+                    for (int e = 0; e < 4; e++) if (atl[og.Nb[4 * c + e]]) { add.Add(c); break; }
+                }
+                foreach (int c in add) atl[c] = true;
+            }
             var aLat = tr.TryGetValue("amoc.lat", out var al) ? al : new float[0];
             var aMax = tr.TryGetValue("amoc.max", out var am) ? am : new float[0];
             var a400 = tr.TryGetValue("amoc.400", out var a4) ? a4 : new float[0];

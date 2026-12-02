@@ -286,9 +286,27 @@ def main():
     lines.append('amoc.max\t%s\tmáximo da função de corrente do Atlântico (Sv)' % ','.join('%.2f' % x for x in amax))
     lines.append('amoc.400\t%s\ttransporte do Atlântico para o norte nos 400 m de cima (Sv)' % ','.join('%.2f' % x for x in a400))
     print('AMOC 26,5N: max %.1f Sv, 0-400 m %.1f Sv (base do nível %d = %.0f m)' % (amax[list(AMOC_LATS).index(26)], a400[list(AMOC_LATS).index(26)], k400, geo.zbot[k400]))
-    # calor: rho cp v theta, integrado
-    vtg = (ann['vt'] * geo.dx[:, None]).sum(1) * RHO * CP / 1e15
-    vta = ann['vt_atl'] * RHO * CP / 1e15
+    # calor: rho cp v theta, integrado. A grade de 0,5 grau é interpolada e não fecha a massa (alguns Sv
+    # atravessam cada latitude); tira-se essa vazão líquida levando a temperatura média da seção
+    # (theta - theta médio), com theta médio de um mês só (janeiro de 2005; muda pouco).
+    tpath = os.path.join(a.cache, 'geo_ts_2005-01.nc4')
+    if not os.path.exists(tpath):
+        download('ts', 2005, 1, tpath, tok)
+    with netCDF4.Dataset(tpath) as d:
+        th = np.ma.filled(d['THETA'][0].astype(float), np.nan)
+    wv = np.isfinite(th)
+    area = geo.dz[:, None, None] * geo.dx[None, :, None] * wv
+    thz = np.nan_to_num(th)
+    tbar_g = (thz * area).sum((0, 2)) / np.maximum(area.sum((0, 2)), 1)
+    aa = area * atl[None]
+    tbar_a = (thz * aa).sum((0, 2)) / np.maximum(aa.sum((0, 2)), 1)
+    net_g = (ann['vall'] * geo.dx[:, None]).sum(1)                       # m³/s
+    net_a = (ann['vz_atl'] * geo.dz[:, None]).sum(0)
+    vtg = ((ann['vt'] * geo.dx[:, None]).sum(1) - net_g * tbar_g) * RHO * CP / 1e15
+    vta = (ann['vt_atl'] - net_a * tbar_a) * RHO * CP / 1e15
+    for la in (-40, -30, 0, 26, 45):
+        j = idx_lat(la + 0.25)
+        print('massa líquida a %d: global %.1f Sv, Atlântico %.1f Sv' % (la, net_g[j] / 1e6, net_a[j] / 1e6))
     hg, ha = [], []
     for la in HEAT_LATS:
         j = idx_lat(la + 0.25)
@@ -299,7 +317,8 @@ def main():
     lines.append('calor.atl\t%s\ttransporte de calor do Atlântico para o norte (PW; NaN fora de 34S-65N)' % ','.join('%.3f' % x for x in ha))
     print('calor 25N: global %.2f PW, Atlântico %.2f PW' % (hg[list(HEAT_LATS).index(25)], ha[list(HEAT_LATS).index(25)]))
     head = ['# ECCO V4r4 (NASA/JPL PO.DAAC), média de %d-%d, gerado por Tools/fetch_ecco.py' % (y0, y1),
-            '# transportes com a média mensal das velocidades (sem o transporte de redemoinhos de GM e sem a variação dentro do mês)']
+            '# transportes com a média mensal das velocidades (sem o transporte de redemoinhos de GM e sem a variação dentro do mês)',
+            '# calor: com a vazão líquida de cada latitude (erro da interpolação, alguns Sv) levada à temperatura média da seção']
     tpath = os.path.join(OUT, 'obs_ecco_transportes.txt')
     with open(tpath, 'w', encoding='utf-8', newline='\n') as f:
         f.write('\n'.join(head + lines) + '\n')
