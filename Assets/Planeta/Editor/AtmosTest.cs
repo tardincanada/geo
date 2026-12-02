@@ -61,6 +61,7 @@ namespace Planeta
             atm.AlbSeaIce = Env("PLANETA_ATMOS_ALBSEAICE", atm.AlbSeaIce);
             atm.StableK = Env("PLANETA_ATMOS_STABLEK", atm.StableK);
             atm.StableMin = Env("PLANETA_ATMOS_STABLEMIN", atm.StableMin);
+            atm.Diurnal = Environment.GetEnvironmentVariable("PLANETA_ATMOS_DIURNAL") == "1";
             atm.CSnow = Env("PLANETA_ATMOS_CSNOW", atm.CSnow);
             atm.ConvCloud = Env("PLANETA_ATMOS_CONVCLOUD", atm.ConvCloud);
             atm.BmTau = Env("PLANETA_ATMOS_BMTAU", atm.BmTau);

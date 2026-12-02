@@ -38,6 +38,8 @@ namespace Planeta
 
         // ---------- Sol e órbita (como no ClimateModel) ----------
         public float SolarConstant = 1361f;
+        /// <summary>Ciclo de noite e dia: o sol segue a hora local (atualizado a cada hora) em vez da média do dia.</summary>
+        public bool Diurnal;
         public float ObliquityDeg = 23.44f, Eccentricity = 0.0167f, PerihelionLonDeg = 282.9f;
         public float Co2Ppm = 420f;
 
@@ -459,7 +461,27 @@ namespace Planeta
             return cb;
         }
 
-        /// <summary>Insolação do dia e temperatura do mar (uma vez por hora simulada).</summary>
+        /// <summary>Média de max(0, a + b·cos h) para h de h1 a h1 + dh (dh pode ser negativo).</summary>
+        static double HourMeanCosZ(double a, double b, double h1, double dh)
+        {
+            if (Math.Abs(dh) < 1e-9) return Math.Max(0.0, a + b * Math.Cos(h1));
+            if (dh < 0) { h1 += dh; dh = -dh; }
+            if (b < 1e-9) return Math.Max(0.0, a);
+            double x = -a / b;
+            if (x >= 1) return 0.0;
+            double h0 = x <= -1 ? Math.PI : Math.Acos(x);   // sol acima do horizonte para |h| < h0
+            double t = 2.0 * Math.PI;
+            h1 -= Math.Floor((h1 + Math.PI) / t) * t;       // h1 em [-pi, pi)
+            double h2 = h1 + dh, sum = 0;
+            for (int n = -1; n <= 2; n++)
+            {
+                double lo = Math.Max(h1, n * t - h0), hi = Math.Min(h2, n * t + h0);
+                if (hi > lo) sum += a * (hi - lo) + b * (Math.Sin(hi) - Math.Sin(lo));
+            }
+            return sum / dh;
+        }
+
+        /// <summary>Insolação (do dia, ou da hora local com Diurnal) e temperatura do mar (uma vez por hora simulada).</summary>
         void UpdateBoundary()
         {
             if (_insolDay >= 0 && Day - _insolDay < 1.0 / 24.0) return;
@@ -472,6 +494,19 @@ namespace Planeta
             double dec = Math.Asin(Math.Sin(ObliquityDeg * Math.PI / 180.0) * Math.Sin(lambda));
             double r = (1.0 - e * e) / (1.0 + e * Math.Cos(nu));
             double k = SolarConstant / Math.PI / (r * r);
+            if (Diurnal)
+            {
+                // sol da hora local: média exata de cos(zênite) na próxima hora; o dia solar vem da rotação e da órbita
+                double solarRate = OmegaRadS * 86400.0 - Math.Sign(OmegaRadS) * 2.0 * Math.PI / ClimateModel.DaysPerYear;   // rad por dia
+                double h1Base = solarRate * Day + Math.PI, dh = solarRate / 24.0;
+                for (int c = 0; c < NC; c++)
+                {
+                    double lat = Math.Asin(Math.Max(-1.0, Math.Min(1.0, Grid.CZ[c])));
+                    double lon = Math.Sign(OmegaRadS) * Grid.Lon[c] * Math.PI / 180.0;
+                    InsolationTop[c] = (float)(Math.PI * k * HourMeanCosZ(Math.Sin(lat) * Math.Sin(dec), Math.Cos(lat) * Math.Cos(dec), h1Base + lon, dh));
+                }
+            }
+            else
             for (int c = 0; c < NC; c++)
                 InsolationTop[c] = (float)ClimateModel.DailyInsolation(Math.Asin(Math.Max(-1.0, Math.Min(1.0, Grid.CZ[c]))), dec, k);
             Upload(_insol, InsolationTop);
