@@ -60,7 +60,7 @@ float VegYears;       // 0 = vegetação parada (só as médias andam); senão, 
 float VegGrassYears;  // anos para surgir vegetação rala (campo)
 float VegLossYears;   // anos para perder vegetação na seca (e incêndios): bem mais rápido
 float AlbBare, AlbGrass, AlbForest, AlbSnowOpen, AlbSnowForest;
-RWStructuredBuffer<float4> VegRW;    // (fração de floresta, fração de campo, -, -)
+RWStructuredBuffer<float4> VegRW;    // (floresta, campo natural, uso humano: lavoura+pasto+cidade, -); o uso humano não muda com o clima
 RWStructuredBuffer<float4> VegClimRW; // médias para a vegetação: (chuva mm/dia no ano, T °C no ano, T °C no mês, T do mês mais quente °C)
 StructuredBuffer<float4> VegR;
 float ReEvap;         // evaporação da chuva ao cair: fração por 0,1 de sigma de ar seco (0 desliga)
@@ -437,7 +437,7 @@ void PhysicsCells(uint3 id : SV_DispatchThreadID)
     float cap = BucketCap, cdL = CdLand;
     if (VegOn > 0.5 && kind > 0.5 && kind < 1.5)
     {
-        float ft = veg.x, fg = veg.y, fb = max(1 - ft - fg, 0.0);
+        float ft = veg.x, fg = veg.y + veg.z, fb = max(1 - ft - fg, 0.0);   // lavoura e pasto contam como campo
         cap = BucketCap * (0.5 * fb + 1.0 * fg + 3.0 * ft);          // nu ~75, campo 150, floresta 450 kg/m²
         cdL = CdLand * (0.5 * fb + 0.9 * fg + 1.5 * ft);
         float albV = AlbBare * fb + AlbGrass * fg + AlbForest * ft;
@@ -753,9 +753,13 @@ void PhysicsCells(uint3 id : SV_DispatchThreadID)
         float fgT = (1 - ftT) * saturate((ai - 0.08) / 0.25) * saturate(vc.w / 6.0);
         float rt = VegYears > 0 ? Dt / (yr * (ftT > veg.x ? VegYears : VegLossYears)) : 0.0;
         float rg = VegYears > 0 ? Dt / (yr * (fgT > veg.y ? VegGrassYears : VegLossYears)) : 0.0;
+        // o clima só mexe na parte natural; lavoura, pasto e cidade ficam
+        float nat = max(1 - veg.z, 0.0);
+        ftT *= nat; fgT *= nat;
         veg.x += min(rt, 1.0) * (ftT - veg.x);
         veg.y += min(rg, 1.0) * (fgT - veg.y);
-        veg.y = min(veg.y, 1 - veg.x);
+        veg.x = min(veg.x, nat);
+        veg.y = min(veg.y, nat - veg.x);
         VegRW[c] = veg;
     }
     SfcDiag2W[c] = float4(swSfc, lwNet, net, S * refl + swSfcIn * alb);
@@ -779,7 +783,7 @@ void PhysicsVerts(uint3 id : SV_DispatchThreadID)
         if (VegOn > 0.5 && SfcKind[c] > 0.5 && SfcKind[c] < 1.5)
         {
             float4 vg = VegR[c];
-            cdl *= 0.5 * max(1 - vg.x - vg.y, 0.0) + 0.9 * vg.y + 1.5 * vg.x;
+            cdl *= 0.5 * max(1 - vg.x - vg.y - vg.z, 0.0) + 0.9 * (vg.y + vg.z) + 1.5 * vg.x;
         }
         cd += SfcKind[c] < 0.5 && SstIn[c] > SeaIceT + 0.05 ? CdSea : cdl;
         m += 1;

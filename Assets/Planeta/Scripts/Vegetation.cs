@@ -8,6 +8,7 @@ namespace Planeta
     /// Tools/fetch_vegetation.py), com a chuva (GPCP) e o ar (GHCN) observados como médias iniciais do clima.
     /// Em planetas inventados parte de um palpite pela temperatura; depois de um ano de médias a vegetação passa a
     /// seguir o clima do modelo (floresta onde chove e o verão é quente, campo onde é seco, chão nu no deserto).
+    /// Lavoura, pasto e cidade (uso humano) ficam fixos: o clima não os transforma em floresta.
     /// </summary>
     public static class Vegetation
     {
@@ -21,6 +22,7 @@ namespace Planeta
             Func<int, bool> land = c => atm.SurfaceKind[c] > 0.5f && atm.SurfaceKind[c] < 1.5f;
             var forest = ObsClimatology.Bin(g, veg, 0, land);
             var grass = ObsClimatology.Bin(g, veg, 1, land);
+            var human = veg.N > 3 ? ObsClimatology.Bin(g, veg, 3, land) : new float[nc];   // lavoura + pasto + cidade (fica fixo)
 
             var precip = new float[nc];
             var pr = ObsGrid.Load("noaa_precip");
@@ -53,14 +55,15 @@ namespace Planeta
             int obs = 0;
             for (int c = 0; c < nc; c++)
             {
-                if (!land(c)) { forest[c] = 0f; grass[c] = 0f; precip[c] = 0f; tAnn[c] = 0f; tWarm[c] = 0f; continue; }
+                if (float.IsNaN(human[c])) human[c] = 0f;
+                if (!land(c)) { forest[c] = 0f; grass[c] = 0f; human[c] = 0f; precip[c] = 0f; tAnn[c] = 0f; tWarm[c] = 0f; continue; }
                 float fb = tAnnFallbackC != null ? tAnnFallbackC[c] : 10f;
                 if (nm == 0 || float.IsNaN(tAnn[c]) || float.IsInfinity(tWarm[c]) || float.IsNaN(tWarm[c])) { tAnn[c] = fb; tWarm[c] = fb + 10f; }
                 if (float.IsNaN(precip[c])) precip[c] = 1.5f;
                 if (float.IsNaN(forest[c]) || float.IsNaN(grass[c])) Guess(tAnn[c], out forest[c], out grass[c]);
                 else obs++;
             }
-            atm.SetVegetation(forest, grass, precip, tAnn, tWarm);
+            atm.SetVegetation(forest, grass, precip, tAnn, tWarm, human);
             atm.VegetationOn = true;
             Debug.Log($"[Vegetação] cobertura real em {obs} células de terra");
             return true;

@@ -57,7 +57,7 @@ namespace Planeta
         /// <summary>Evaporação da chuva ao cair (fração por 0,1 de sigma de ar seco); 0 desliga.</summary>
         public float ReEvap = 0.3f;
 
-        // vegetação por célula de terra: (floresta, campo, -, -) e as médias do clima que ela segue
+        // vegetação por célula de terra: (floresta, campo natural, uso humano, -) e as médias do clima que ela segue
         // (chuva mm/dia no ano, T °C no ano, T °C no mês, T do mês mais quente °C)
         public readonly Vector4[] Veg, VegClim;
         /// <summary>Liga a vegetação (sem ela toda a terra é igual: albedo AlbLand, balde BucketCap, arrasto CdLand).</summary>
@@ -516,15 +516,17 @@ namespace Planeta
 
         /// <summary>Espessura do gelo marinho vinda do clima do jogo (m, por célula; 0 sem gelo).</summary>
         /// <summary>
-        /// Põe a vegetação (frações de floresta e de campo por célula; o resto é chão nu) e o ponto de partida
+        /// Põe a vegetação (frações de floresta e de campo por célula, com o uso humano dentro do campo; o resto é chão nu) e o ponto de partida
         /// das médias do clima que ela segue. Chuva em mm/dia, temperaturas em °C; null deixa o que está.
         /// </summary>
-        public void SetVegetation(float[] forest, float[] grass, float[] precipMmDay = null, float[] tAnnC = null, float[] tWarmC = null)
+        public void SetVegetation(float[] forest, float[] grass, float[] precipMmDay = null, float[] tAnnC = null, float[] tWarmC = null, float[] human = null)
         {
             for (int c = 0; c < NC; c++)
             {
-                float f = Mathf.Clamp01(forest[c]), g = Mathf.Clamp01(Mathf.Min(grass[c], 1f - f));
-                Veg[c] = new Vector4(f, g, 0f, 0f);
+                // uso humano (lavoura, pasto, cidade) sai do campo; floresta e campo natural ficam com o resto
+                float h = human != null ? Mathf.Clamp01(human[c]) : 0f;
+                float f = Mathf.Clamp01(Mathf.Min(forest[c], 1f - h)), g = Mathf.Clamp01(Mathf.Min(grass[c] - h, 1f - f - h));
+                Veg[c] = new Vector4(f, Mathf.Max(g, 0f), h, 0f);
                 var v = VegClim[c];
                 if (precipMmDay != null) v.x = precipMmDay[c];
                 if (tAnnC != null) { v.y = tAnnC[c]; v.z = tAnnC[c]; }
