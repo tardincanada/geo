@@ -529,7 +529,7 @@ namespace Planeta
                 // uso humano (lavoura, pasto, cidade) sai do campo; floresta e campo natural ficam com o resto
                 float h = human != null ? Mathf.Clamp01(human[c]) : 0f;
                 float f = Mathf.Clamp01(Mathf.Min(forest[c], 1f - h)), g = Mathf.Clamp01(Mathf.Min(grass[c] - h, 1f - f - h));
-                Veg[c] = new Vector4(f, Mathf.Max(g, 0f), h, 0f);   // w: segundos de médias do clima (recomeçam aqui)
+                Veg[c] = new Vector4(f, Mathf.Max(g, 0f), h, 0f);   // w: dias de médias do clima (recomeçam aqui)
                 var v = VegClim[c];
                 if (precipMmDay != null) v.x = precipMmDay[c];
                 if (tAnnC != null) { v.y = tAnnC[c]; v.z = tAnnC[c]; }
