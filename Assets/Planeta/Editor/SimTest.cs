@@ -45,6 +45,8 @@ namespace Planeta
             if (float.TryParse(Environment.GetEnvironmentVariable("PLANETA_INVERSION"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float inv)) climate.InversionDecoupling = inv;
             if (float.TryParse(Environment.GetEnvironmentVariable("PLANETA_SURF_INV"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float sinv)) climate.SurfaceInversionK = sinv;
             if (float.TryParse(Environment.GetEnvironmentVariable("PLANETA_INV_SUN"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float isun)) climate.InversionSunWm2 = isun;
+            if (float.TryParse(Environment.GetEnvironmentVariable("PLANETA_COAST"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float coast)) climate.CoastDiffFactor = coast;
+            Log($"difusão terra-mar x{climate.CoastDiffFactor}");
             Log($"inversão: sol que a desfaz {climate.InversionSunWm2} W/m²");
             Log($"inversão: isolamento nas arestas {climate.InversionDecoupling}, ar junto ao chão até {climate.SurfaceInversionK} K mais frio");
             Log($"subida de Ekman no calor x{climate.UpwellFactor}, água de baixo {climate.UpwellT} C, escala da termoclina {climate.UpwellScaleM} m");
