@@ -221,6 +221,13 @@ namespace Planeta
         public double RadiusM = 6.371e6;
 
         // ---------- Estado ----------
+        /// <summary>
+        /// Diagnóstico (só se RecordTerms): calor recebido no último passo por célula (W/m²): sol menos
+        /// radiação para o espaço, difusão, ar trazido pelo vento, correntes do oceano e água que sobe (no mar).
+        /// </summary>
+        public bool RecordTerms;
+        public float[] QRad, QDiff, QAir, QCurr, QUp;
+
         /// <summary>Ar a 2 m reduzido ao nível do mar (°C): T menos a inversão de superfície.</summary>
         public float[] AirT;
         public float[] T, SurfaceT, Albedo, Frozen, SnowLand, IceSea, AnnualMean, Insolation;
@@ -570,6 +577,13 @@ namespace Planeta
                 // passo explícito: a soma dos pesos dos vizinhos precisa ficar abaixo de 1 (senão vira xadrez
                 // que explode); nas células de terra pequenas, difusão + vento passavam disso
                 if (wsum > MaxTotalWeight) { float k = MaxTotalWeight / wsum; diff *= k; air *= k; }
+                if (RecordTerms)
+                {
+                    if (QRad == null) { QRad = new float[Count]; QDiff = new float[Count]; QAir = new float[Count]; QCurr = new float[Count]; QUp = new float[Count]; }
+                    QRad[i] = net; QDiff[i] = diff * cap / dt; QAir[i] = air * cap / dt;
+                    QCurr[i] = ocean ? (ice <= 0f ? adv * oht * COcean : Math.Max(0f, adv) * oht * COcean) : 0f;
+                    QUp[i] = ocean ? (ice <= 0f ? up * COcean : Math.Max(0f, up) * COcean) : 0f;
+                }
                 float tn;
                 if (!ocean)
                     tn = t + net * k0 + diff + air;
