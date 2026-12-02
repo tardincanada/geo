@@ -515,6 +515,9 @@ namespace Planeta
             _sfcDiag.GetData(SfcDiag); _sfcDiag2.GetData(SfcDiag2); _stress.GetData(Stress);
         }
 
+        /// <summary>Só o vento (espera a placa), para diagnósticos leves.</summary>
+        public void ReadVel() => _v0.GetData(Vel);
+
         /// <summary>
         /// Para os mapas do jogo, sem travar: pede à placa o ar a 2 m (°C), a umidade relativa da camada de baixo
         /// (0..1) e o vapor na coluna (kg/m²) e chama done na thread do Unity, alguns quadros depois.

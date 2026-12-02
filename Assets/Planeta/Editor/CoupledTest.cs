@@ -164,6 +164,12 @@ namespace Planeta
                 var tauE = new double[nb]; var tauA = new double[nb];
                 var prJJA = new double[atm.NC]; var prDJF = new double[atm.NC]; int nJJA = 0, nDJF = 0;
                 var gulf = new (string n, float lat, float lon)[] { ("Houston", 29.8f, -95.4f), ("Nova Orleans", 30.0f, -90.1f), ("Tampa", 28.0f, -82.5f), ("Monterrey", 25.7f, -100.3f) };
+                // vento de baixo no inverno (dez-fev): planícies e costa do Golfo; de onde vem o frio
+                var wpt = new (string n, float lat, float lon)[] { ("Planícies 35N 95W", 35f, -95f), ("Costa 30N 92W", 30f, -92f) };
+                var wNorth = new int[wpt.Length]; var wSouth = new int[wpt.Length]; var wDays = new int[wpt.Length];
+                var wMeanN = new double[wpt.Length]; var wStrN = new double[wpt.Length]; var wTN = new double[wpt.Length]; var wTS = new double[wpt.Length];
+                var wUpT = new double[wpt.Length];   // ar nas planícies do Canadá (50N 97W) nos dias de vento norte
+                var wQS = new double[wpt.Length];    // vapor na coluna nos dias de vento sul
                 var gulfSnow = new int[gulf.Length]; var gulfMin = new float[gulf.Length]; for (int k = 0; k < gulf.Length; k++) gulfMin[k] = 99f;
                 double heat = 0, heatIce = 0, prec = 0, evap = 0, area = 0, oceanArea = 0, iceArea = 0, n = 0;
                 double toaIn = 0, toaRefl = 0, toaOlr = 0, landTs = 0, landA = 0;
@@ -213,6 +219,21 @@ namespace Planeta
                                 int gc = cg.LocateLatLon(gulf[k].lat, gulf[k].lon, out _, out _);
                                 if (atm.Land[gc].y > 1f) gulfSnow[k]++;
                                 gulfMin[k] = Mathf.Min(gulfMin[k], climate.SurfaceT[gc]);
+                            }
+                        }
+                        if (dd < 59 || dd >= 334)
+                        {
+                            atm.ReadVel(); atm.ReadSurface();
+                            int kb = AtmosphereModel.Layers - 1;
+                            int up = cg.LocateLatLon(50f, -97f, out _, out _);
+                            for (int k = 0; k < wpt.Length; k++)
+                            {
+                                int wc = cg.LocateLatLon(wpt[k].lat, wpt[k].lon, out _, out _);
+                                float ve = 0, vn = 0;
+                                for (int q = 0; q < 4; q++) { atm.WindEN(kb, cg.CellVert[4 * wc + q], out float e1, out float n1); ve += e1 / 4; vn += n1 / 4; }
+                                wDays[k]++; wMeanN[k] += vn;
+                                if (vn < -3f) { wNorth[k]++; wStrN[k] += vn; wTN[k] += climate.SurfaceT[wc]; wUpT[k] += climate.SurfaceT[up]; }
+                                else if (vn > 3f) { wSouth[k]++; wTS[k] += climate.SurfaceT[wc]; wQS[k] += atm.SfcDiag3[wc].w; }
                             }
                         }
                         // médias diárias de fluxos e tensão do vento no mar
@@ -296,6 +317,15 @@ namespace Planeta
                     var gb = new System.Text.StringBuilder("  Golfo do México nov-mai: dias com neve no chão / mínima diária °C (real: ~0 dias, mínimas de -5 a 0):");
                     for (int k = 0; k < gulf.Length; k++) gb.Append($" {gulf[k].n} {gulfSnow[k]} / {gulfMin[k]:0};");
                     Log(gb.ToString());
+                    var wb = new System.Text.StringBuilder("  vento de baixo dez-fev (norte < -3 m/s, sul > +3): ");
+                    for (int k = 0; k < wpt.Length; k++)
+                    {
+                        int dn = Math.Max(1, wNorth[k]), ds = Math.Max(1, wSouth[k]);
+                        wb.Append($" {wpt[k].n}: {wDays[k]} dias, vento norte médio {wMeanN[k] / Math.Max(1, wDays[k]):+0.0;-0.0} m/s; " +
+                                  $"dias de vento norte {wNorth[k]} (força {wStrN[k] / dn:0.0} m/s, ar {wTN[k] / dn:0.0} °C, no Canadá 50N {wUpT[k] / dn:0.0} °C); " +
+                                  $"dias de vento sul {wSouth[k]} (ar {wTS[k] / ds:0.0} °C, vapor {wQS[k] / ds:0} kg/m²);");
+                    }
+                    Log(wb.ToString());
                 }
                 if (climate.Budget != null)
                 {
