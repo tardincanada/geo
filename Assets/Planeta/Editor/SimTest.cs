@@ -37,6 +37,8 @@ namespace Planeta
             if (float.TryParse(Environment.GetEnvironmentVariable("PLANETA_TAU_H"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float th)) ocean.TauHYears = th;
             if (Environment.GetEnvironmentVariable("PLANETA_UPWELL") == "0") ocean.UniformUpwelling = false;
             if (float.TryParse(Environment.GetEnvironmentVariable("PLANETA_SALT_RESTORE"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float sry)) ocean.SaltRestoreYears = sry;
+            if (Environment.GetEnvironmentVariable("PLANETA_MOM_ADV") == "1") ocean.MomentumAdvection = true;
+            if (float.TryParse(Environment.GetEnvironmentVariable("PLANETA_VISC"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float vsc)) ocean.Visc = vsc;
             if (Environment.GetEnvironmentVariable("PLANETA_NONLIN") == "1") ocean.NonlinearContinuity = true;
             if (float.TryParse(Environment.GetEnvironmentVariable("PLANETA_CONV_DOME"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float cdm)) ocean.ConvDomeM = cdm;
             Log($"convecção só com termoclina levantada: {ocean.ConvDomeM} m");

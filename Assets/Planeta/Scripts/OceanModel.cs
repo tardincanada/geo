@@ -31,7 +31,13 @@ namespace Planeta
         const float H0 = 400f;                // espessura da camada superior em repouso (m)
         const float Rho = 1025f;
         const float Drag = 1f / (2f * 365f * 86400f);
-        const float Visc = 4e4f;              // viscosidade lateral (m²/s)
+        /// <summary>Viscosidade lateral (m²/s).</summary>
+        public float Visc = 4e4f;
+        /// <summary>
+        /// Advecção do momento (u·∇)u, a inércia da corrente: deixa um jato forte seguir reto em vez de colar na costa
+        /// (separação da corrente de contorno oeste, como a do Golfo em Hatteras). Esquema upwind nos vértices.
+        /// </summary>
+        public bool MomentumAdvection = false;
         /// <summary>Mistura vertical: a termoclina relaxa para o repouso nesse tempo (anos).</summary>
         public float TauHYears = 20f;
         /// <summary>
@@ -260,6 +266,8 @@ namespace Planeta
             Add(OmegaRadS >= 0 ? (byte)1 : (byte)0);
             Add(UsingObservedWind ? (byte)1 : (byte)0);
             if (AtmosphereCoupled) Add((byte)7);   // só entra na chave quando ligado
+            if (MomentumAdvection) Add((byte)13);
+            if (Visc != 4e4f) foreach (var b in BitConverter.GetBytes(Visc)) Add(b);
             Add(HasSaltData ? (byte)1 : (byte)0);
             foreach (var b in BitConverter.GetBytes(DeepSigma)) Add(b);
             foreach (var b in BitConverter.GetBytes(SaltRestoreYears)) Add(b);
@@ -461,9 +469,28 @@ namespace Planeta
                     float lw = _lapW[4 * v + k];
                     lx += lw * (VelX[w] - ux); ly += lw * (VelY[w] - uy); lz += lw * (VelZ[w] - uz);
                 }
-                float fx = -Gp * gx * invR + _tx[v] * invRhoH - Drag * ux + Visc * lx;
-                float fy = -Gp * gy * invR + _ty[v] * invRhoH - Drag * uy + Visc * ly;
-                float fz = -Gp * gz * invR + _tz[v] * invRhoH - Drag * uz + Visc * lz;
+                float ax = 0f, ay = 0f, az = 0f;
+                if (MomentumAdvection)
+                {
+                    // (u·∇)u upwind: para cada vizinho de onde a água vem, |u·d|/dist * (u - u_vizinho)
+                    float qx = (float)g.VX[v], qy = (float)g.VY[v], qz = (float)g.VZ[v];
+                    for (int k = 0; k < 4; k++)
+                    {
+                        int w = g.VNb[4 * v + k];
+                        if (w < 0) break;
+                        if (!Wet[w]) continue;
+                        float dx = (float)g.VX[w] - qx, dy = (float)g.VY[w] - qy, dz = (float)g.VZ[w] - qz;
+                        float dl = (float)Math.Sqrt(dx * dx + dy * dy + dz * dz);
+                        if (dl <= 0f) continue;
+                        float ud = (ux * dx + uy * dy + uz * dz) / dl;
+                        if (ud >= 0f) continue;
+                        float c0 = -ud / ((float)g.VNbDist[4 * v + k] * R);
+                        ax += c0 * (ux - VelX[w]); ay += c0 * (uy - VelY[w]); az += c0 * (uz - VelZ[w]);
+                    }
+                }
+                float fx = -Gp * gx * invR + _tx[v] * invRhoH - Drag * ux + Visc * lx - ax;
+                float fy = -Gp * gy * invR + _ty[v] * invRhoH - Drag * uy + Visc * ly - ay;
+                float fz = -Gp * gz * invR + _tz[v] * invRhoH - Drag * uz + Visc * lz - az;
 
                 // Crank-Nicolson para Coriolis: v' + a k x v' = v - a k x v + dt F
                 float px = (float)g.VX[v], py = (float)g.VY[v], pz = (float)g.VZ[v];
