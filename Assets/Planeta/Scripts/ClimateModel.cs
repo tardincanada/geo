@@ -62,6 +62,12 @@ namespace Planeta
         /// que o canal bloqueia (0 = nada, 1 = tudo). Calculado da geografia, vale para qualquer planeta.
         /// </summary>
         public float ChannelBlock = 0.8f;
+        /// <summary>
+        /// Sob o gelo marinho a água de cima é doce e fria (haloclina) e quase não se mistura com a de lado:
+        /// fração da difusão bloqueada numa aresta em que uma das células tem gelo.
+        /// </summary>
+        public float IceDiffBlock = 0.7f;
+        bool[] _iceSnap;
         float[] _channel;    // por aresta: 1 se toca o canal (em todas as direções: na malha de cubo as arestas
                              // cortam a latitude na diagonal, e um bloqueio só norte-sul deixava o calor passar em zigue-zague)
 
@@ -265,7 +271,7 @@ namespace Planeta
             void Add(float x) { foreach (var b in BitConverter.GetBytes(x)) { h ^= b; h *= 16777619u; } }
             Add(PhysicsVersion); Add(Grid.N); Add(ObliquityDeg); Add(Eccentricity); Add(PerihelionLonDeg);
             Add(SolarConstant); Add(Co2Ppm); Add((float)RadiusM); Add(WindSpeed); Add(RotationSign); Add(OceanHeatFactor); Add(DeepOceanHeat); Add(UpwellT); Add(UpwellScaleM); Add(StartT != null ? 1f : 0f); Add(UpwellFactor);
-            if (AtmosphereFluxes) { Add(1f); Add(OceanDiffusion); Add(ChannelBlock); }   // só entra na chave quando ligado: não invalida as partidas salvas sem atmosfera
+            if (AtmosphereFluxes) { Add(1f); Add(OceanDiffusion); Add(ChannelBlock); Add(IceDiffBlock); }   // só entra na chave quando ligado: não invalida as partidas salvas sem atmosfera
             for (int i = 0; i < Count; i++) { Add(_lapse[i]); h ^= (byte)((_ocean[i] ? 1 : 0) | (_sheet[i] ? 2 : 0)); h *= 16777619u; }
             return h;
         }
@@ -463,6 +469,8 @@ namespace Planeta
             var nb = Grid.Nb;
             // no modo antigo T sob o gelo é a superfície do gelo; aqui é a água (a superfície fica com a atmosfera)
             for (int i = 0; i < Count; i++) if (_ocean[i] && (IceThick[i] > 0f || T[i] < Tf)) T[i] = Tf;
+            if (_iceSnap == null) _iceSnap = new bool[Count];
+            for (int i = 0; i < Count; i++) _iceSnap[i] = IceThick[i] > 0f;   // gelo no começo do passo (o laço muda IceThick)
             for (int i = 0; i < Count; i++)
             {
                 float t = T[i];
@@ -474,12 +482,13 @@ namespace Planeta
                 else
                 {
                     float adv = 0f, diff = 0f;
+                    bool iceI = _iceSnap[i];
                     float vx = OceanVX[i], vy = OceanVY[i], vz = OceanVZ[i];
                     for (int e = 0; e < 4; e++)
                     {
                         int s = 4 * i + e, j = nb[s];
                         if (!_ocean[j]) continue;
-                        diff += _diffW[s] * (OceanDiffusion / D) * (1f - ChannelBlock * _channel[s]) * (T[j] - t);   // conserva: mesmo peso dos dois lados da aresta
+                        diff += _diffW[s] * (OceanDiffusion / D) * (1f - ChannelBlock * _channel[s]) * (iceI || _iceSnap[j] ? 1f - IceDiffBlock : 1f) * (T[j] - t);   // conserva: mesmo peso dos dois lados da aresta
                         float un = vx * Grid.ENx[s] + vy * Grid.ENy[s] + vz * Grid.ENz[s];
                         if (un < 0f) adv += -un * _advW[s] * (T[j] - t);
                     }
