@@ -72,9 +72,9 @@ namespace Planeta
         /// neve, sem sol, o ar junto ao chão fica até este tanto (K) mais frio que a coluna (Canadá, Sibéria, Alasca no inverno).
         /// Não muda a energia do planeta, só a temperatura do ar a 2 m que o jogador vê e o validador compara.
         /// </summary>
-        public float SurfaceInversionK = 12f;
+        public float SurfaceInversionK = 10f;
         /// <summary>Sol absorvido (W/m²) a partir do qual a inversão some (a superfície se aquece de dia).</summary>
-        public float InversionSunWm2 = 150f;
+        public float InversionSunWm2 = 80f;
 
         /// <summary>Temperatura da água que sobe de baixo da termoclina (°C).</summary>
         public float UpwellT = 4f;
