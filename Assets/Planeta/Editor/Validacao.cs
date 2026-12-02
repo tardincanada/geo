@@ -179,6 +179,15 @@ namespace Planeta
                 sstK = new float[atm.NC];
                 AtmosphereCoupler.SeaTemperatureFromClimate(climate, sstK);
                 atm.SetSeaTemperature(sstK); atm.SetSeaIce(climate.IceThick);
+                // vegetação como no jogo (antes do ResetRest, para o solo partir a 70% das raízes); parada durante a validação
+                bool vegOk = false;
+                if (Environment.GetEnvironmentVariable("PLANETA_VAL_VEG") != "0")
+                {
+                    var tAnn = (float[])climate.AnnualMean.Clone();
+                    vegOk = runner.IsEarth && Vegetation.StartObserved(atm, tAnn);
+                    if (!vegOk) Vegetation.StartGuess(atm, tAnn);
+                    atm.VegetationDynamic = false;
+                }
                 atm.ResetRest();
                 atm.Day = climate.Day - 60.0;
                 for (int d = 0; d < 60; d++) { atm.Advance(coupler.StepsPerHour * 24); yield return 0; }
@@ -193,7 +202,7 @@ namespace Planeta
                     if (s % 24 == 23) yield return 0;
                     if (s % 2000 == 0) Log($"  atmosfera acoplada, ajuste {100 * s / Math.Max(1, spinSteps)}%");
                 }
-                startFrom += $" · COM ATMOSFERA (aquecida 60 dias + {spinYears} ano(s) acoplada, {swSpin.Elapsed.TotalSeconds:0} s)";
+                startFrom += $" · COM ATMOSFERA ({(atm.VegetationOn ? (vegOk ? "vegetação real" : "vegetação estimada") : "sem vegetação")}, aquecida 60 dias + {spinYears} ano(s) acoplada, {swSpin.Elapsed.TotalSeconds:0} s)";
                 Log($"atmosfera pronta: {startFrom}");
             }
 
