@@ -49,7 +49,8 @@ float CdSea, CdLand, Gust;
 float CLand, CIce;    // capacidade térmica da superfície (J/m²/K)
 float CSnow;          // superfície com neve funda (a neve isola o solo)
 float StableK, StableMin; // ar estável: turbulência / (1 + StableK * Ri), no mínimo StableMin
-float KIce;           // condutividade do gelo marinho (W/m/K): calor do mar atravessa o gelo como KIce/espessura
+float KIce;
+float BmTau, BmRh;     // convecção profunda Betts-Miller simplificada: tempo de relaxação (s; 0 = Manabe) e umidade relativa de referência           // condutividade do gelo marinho (W/m/K): calor do mar atravessa o gelo como KIce/espessura
 float AlbSea, AlbSeaIce, AlbLand, AlbSnow, AlbSheet;
 float SeaIceT;        // mar abaixo disto (K) está congelado
 float BucketCap;      // água que o solo guarda (kg/m²)
@@ -493,6 +494,64 @@ void PhysicsCells(uint3 id : SV_DispatchThreadID)
         }
     }
 
+    // convecção profunda (Betts-Miller simplificado, Frierson 2007): a parcela da camada de baixo sobe
+    // (adiabática seca até saturar, depois úmida). Onde ela fica mais leve que o ambiente, temperatura e
+    // umidade relaxam para o perfil da parcela em BmTau; a energia é conservada (o calor liberado é a chuva).
+    // Dispara com ar quente e úmido perto do chão mesmo sem a coluna estar quase saturada (terra tropical, monções).
+    if (BmTau > 0)
+    {
+        float Tp[K];
+        float tp = T[K - 1], qp = q[K - 1];
+        Tp[K - 1] = tp;
+        int top = K;   // camada mais alta em que a parcela ainda flutua (K = nenhuma)
+        bool sat = false, started = false, ended = false;
+        [unroll] for (int kp = K - 2; kp >= 1; kp--)
+        {
+            tp *= pow(p[kp] / p[kp + 1], Kappa);
+            [unroll] for (int itp = 0; itp < 3; itp++)
+            {
+                float qsp = Qsat(tp, p[kp]);
+                float dqp = (qp - qsp) / (1 + Lv * Lv * qsp / (Cpd * Rv * tp * tp));
+                if (dqp > 0) { qp -= dqp; tp += Lv * dqp / Cpd; sat = true; }
+            }
+            Tp[kp] = tp;
+            // do primeiro nível em que flutua (acima da base da nuvem) até onde deixa de flutuar
+            bool buoy = sat && tp * (1 + 0.608 * qp) > T[kp] * (1 + 0.608 * q[kp]);
+            if (!ended) { if (buoy) { top = kp; started = true; } else if (started) ended = true; }
+        }
+        if (top < K - 1)
+        {
+            float Tr[K], Qr[K];
+            float hT = 0, hQ = 0, mT = 0;
+            [unroll] for (int kr = 0; kr < K; kr++)
+            {
+                Tr[kr] = T[kr]; Qr[kr] = q[kr];
+                if (kr >= top)
+                {
+                    Tr[kr] = Tp[kr];
+                    Qr[kr] = min(q[kr], BmRh * Qsat(Tp[kr], p[kr]));
+                    hT += Cpd * mass[kr] * (Tr[kr] - T[kr]);
+                    hQ += Lv * mass[kr] * (q[kr] - Qr[kr]);
+                    mT += Cpd * mass[kr];
+                }
+            }
+            if (hQ > 0)
+            {
+                // energia: o aquecimento da coluna é igual ao calor latente da chuva
+                float off = (hQ - hT) / mT;
+                float f = min(Dt / BmTau, 1.0);
+                float wet = 0;
+                [unroll] for (int ka = 0; ka < K; ka++)
+                {
+                    if (ka < top) continue;
+                    T[ka] += f * (Tr[ka] + off - T[ka]);
+                    float dqa = f * (q[ka] - Qr[ka]);
+                    q[ka] -= dqa; wet += dqa * mass[ka];
+                }
+                rain += max(wet, 0.0);
+            }
+        }
+    }
     // convecção úmida (Manabe): par instável para a adiabática úmida e úmido o bastante vira adiabática úmida
     [unroll] for (int sweep = 0; sweep < 3; sweep++)
     {
