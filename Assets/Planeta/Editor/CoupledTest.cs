@@ -122,6 +122,10 @@ namespace Planeta
             atm.SpongePerDay = Env("PLANETA_ATMOS_SPONGE", atm.SpongePerDay);
             atm.DragScale = Env("PLANETA_ATMOS_DRAG", atm.DragScale);
             atm.ReEvap = Env("PLANETA_ATMOS_REEVAP", atm.ReEvap);
+            atm.WinFrac = Env("PLANETA_ATMOS_WIN", atm.WinFrac);
+            atm.WinKappa = Env("PLANETA_ATMOS_WINKAPPA", atm.WinKappa);
+            atm.KappaVap = Env("PLANETA_ATMOS_KVAP", atm.KappaVap);
+            atm.TauDry = Env("PLANETA_ATMOS_TAUDRY", atm.TauDry);
             Log($"atmosfera: viscosidade {atm.Visc} m²/s, hiperviscosidade {atm.Visc4} m⁴/s, esponja {atm.SpongePerDay}/dia, arrasto do vento x{atm.DragScale}");
             Log($"atmosfera: convecção Betts-Miller {atm.BmTau} s, nuvens de convecção x{atm.ConvCloud}");
             atm.Setup();

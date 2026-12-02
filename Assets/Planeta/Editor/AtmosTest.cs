@@ -76,6 +76,10 @@ namespace Planeta
             atm.Gust = Env("PLANETA_ATMOS_GUST", atm.Gust);
             atm.DragScale = Env("PLANETA_ATMOS_DRAG", atm.DragScale);
             atm.ReEvap = Env("PLANETA_ATMOS_REEVAP", atm.ReEvap);
+            atm.WinFrac = Env("PLANETA_ATMOS_WIN", atm.WinFrac);
+            atm.WinKappa = Env("PLANETA_ATMOS_WINKAPPA", atm.WinKappa);
+            atm.KappaVap = Env("PLANETA_ATMOS_KVAP", atm.KappaVap);
+            atm.TauDry = Env("PLANETA_ATMOS_TAUDRY", atm.TauDry);
             atm.Setup();
             if (sst != null) atm.SetObservedSst(sst);
             atm.ResetRest();

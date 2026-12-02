@@ -53,6 +53,7 @@ float CSnow;          // superfície com neve funda (a neve isola o solo)
 float StableK, StableMin; // ar estável: turbulência / (1 + StableK * Ri), no mínimo StableMin
 float KIce;
 float BmTau, BmRh;
+float WinFrac, WinKappa, WinTauDry;   // janela do infravermelho: fração do espectro, contínuo do vapor (m²/kg a q=0,01), gases
 float ReEvap;         // evaporação da chuva ao cair: fração por 0,1 de sigma de ar seco (0 desliga)
 float DragScale;      // multiplica o arrasto só no vento (o calor e a evaporação usam o coeficiente cheio)
 float ConvCloud;       // nuvens de convecção (cúmulos-nimbos) pela chuva do passo anterior, escala 0..1     // convecção profunda Betts-Miller simplificada: tempo de relaxação (s; 0 = Manabe) e umidade relativa de referência           // condutividade do gelo marinho (W/m/K): calor do mar atravessa o gelo como KIce/espessura
@@ -454,14 +455,32 @@ void PhysicsCells(uint3 id : SV_DispatchThreadID)
     [unroll] for (int k1 = 0; k1 < K; k1++) wsum += mass[k1] * (q[k1] + 1e-4);
 
     // infravermelho
-    float tr[K];
+    // duas faixas: a maior parte do espectro (CO2 e vapor) e a janela de 8-12 µm, onde só as nuvens e o
+    // contínuo do vapor (que cresce com o quadrado da umidade, forte só nos trópicos úmidos) seguram o calor
+    float tr[K], trW[K];
     [unroll] for (int k2 = 0; k2 < K; k2++)
+    {
         tr[k2] = exp(-(TauDry * DSigma[k2] + KappaVap * q[k2] * mass[k2] + CloudTau * cf[k2]));
-    float U[K + 1], D[K + 1];
-    U[K] = SigmaSB * Ts * Ts * Ts * Ts;
-    [unroll] for (int k3 = K - 1; k3 >= 0; k3--) U[k3] = U[k3 + 1] * tr[k3] + (1 - tr[k3]) * SigmaSB * T[k3] * T[k3] * T[k3] * T[k3];
-    D[0] = 0;
-    [unroll] for (int k4 = 0; k4 < K; k4++) D[k4 + 1] = D[k4] * tr[k4] + (1 - tr[k4]) * SigmaSB * T[k4] * T[k4] * T[k4] * T[k4];
+        trW[k2] = exp(-(WinTauDry * DSigma[k2] + WinKappa * q[k2] * mass[k2] * (q[k2] / 0.01) + CloudTau * cf[k2]));
+    }
+    float fW = WinFrac, fN = 1 - WinFrac;
+    float U[K + 1], D[K + 1], UW[K + 1], DW[K + 1];
+    float bS = SigmaSB * Ts * Ts * Ts * Ts;
+    U[K] = fN * bS; UW[K] = fW * bS;
+    [unroll] for (int k3 = K - 1; k3 >= 0; k3--)
+    {
+        float b3 = SigmaSB * T[k3] * T[k3] * T[k3] * T[k3];
+        U[k3] = U[k3 + 1] * tr[k3] + (1 - tr[k3]) * fN * b3;
+        UW[k3] = UW[k3 + 1] * trW[k3] + (1 - trW[k3]) * fW * b3;
+    }
+    D[0] = 0; DW[0] = 0;
+    [unroll] for (int k4 = 0; k4 < K; k4++)
+    {
+        float b4 = SigmaSB * T[k4] * T[k4] * T[k4] * T[k4];
+        D[k4 + 1] = D[k4] * tr[k4] + (1 - tr[k4]) * fN * b4;
+        DW[k4 + 1] = DW[k4] * trW[k4] + (1 - trW[k4]) * fW * b4;
+    }
+    [unroll] for (int k9 = 0; k9 <= K; k9++) { U[k9] += UW[k9]; D[k9] += DW[k9]; }
     [unroll] for (int k5 = 0; k5 < K; k5++)
     {
         float Qh = (U[k5 + 1] - U[k5]) + (D[k5] - D[k5 + 1]) + sw * absFrac * mass[k5] * (q[k5] + 1e-4) / wsum;
