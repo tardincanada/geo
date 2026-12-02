@@ -43,7 +43,7 @@ float AbsSwDry, AbsSwVap; // sol absorvido no ar: parte fixa + parte do vapor (c
 float TauDry;         // infravermelho: espessura óptica dos gases bem misturados (CO2 incluído)
 float KappaVap;       // infravermelho: absorção do vapor (m²/kg)
 float CloudTau;       // infravermelho: espessura óptica de uma camada toda nublada
-float CloudCold;      // nuvens frias têm pouca água: espessura x (qsat(T)/qsat(0 °C))^CloudCold
+float CloudCold;      // nuvens baixas e médias frias têm pouca água: espessura x (qsat(T)/qsat(0 °C))^CloudCold (os cirros já são calibrados à parte)
 float RhCloud;        // umidade relativa onde começam as nuvens baixas e médias (sigma >= 0,5)
 float RhCloudHigh;    // idem para as nuvens altas (cirros), mais finas
 float RhConv;         // umidade relativa mínima para a convecção úmida
@@ -460,7 +460,7 @@ void PhysicsCells(uint3 id : SV_DispatchThreadID)
         float rc = high ? RhCloudHigh : RhCloud;
         cf[k0] = SigmaMid[k0] > 0.15 ? saturate((rh - rc) / (1 - rc)) : 0;
         cf[k0] *= cf[k0];
-        cfLw[k0] = CloudCold > 0 ? cf[k0] * pow(saturate(Qsat(T[k0], p[k0]) / Qsat(273.15, p[k0])), CloudCold) : cf[k0];
+        cfLw[k0] = CloudCold > 0 && !high ? cf[k0] * pow(saturate(Qsat(T[k0], p[k0]) / Qsat(273.15, p[k0])), CloudCold) : cf[k0];
         if (high) cHigh = max(cHigh, cf[k0]); else cLow = max(cLow, cf[k0]);
         pw += q[k0] * mass[k0];
     }
