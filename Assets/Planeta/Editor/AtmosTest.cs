@@ -140,8 +140,7 @@ namespace Planeta
                 ("Winnipeg", 49.9f, -97.1f, -16f), ("Pequim", 39.9f, 116.4f, -3f), ("Xangai", 31.2f, 121.5f, 4.5f), ("Almaty", 43.2f, 76.9f, -5f), ("Novosibirsk", 55.0f, 82.9f, -17f) };
             var cityCell = new int[cityPts.Length]; var cityJan = new double[cityPts.Length]; var citySnow = new int[cityPts.Length]; int cityJanN = 0;
             for (int k = 0; k < cityPts.Length; k++) cityCell[k] = g.LocateLatLon(cityPts[k].lat, cityPts[k].lon, out _, out _);
-            var t2Day = new float[atm.NC];
-            float T2(int c) => atm.Diurnal ? (t2Day[c] + atm.SfcDiag[c].w) / 4f : atm.SfcDiag[c].w;
+            float T2(int c) => atm.SfcDiag[c].w;
             var sw = Stopwatch.StartNew();
             float maxWind = 0f;
             bool vegAnchor = Environment.GetEnvironmentVariable("PLANETA_ATMOS_VEGANCHOR") == "1" && atm.VegetationOn;
@@ -155,15 +154,12 @@ namespace Planeta
                 }
                 if (atm.Diurnal)
                 {
-                    // com noite e dia, a temperatura de 2 m é a média de quatro horários (0, 6, 12 e 18 h UTC)
-                    Array.Clear(t2Day, 0, t2Day.Length);
-                    int q = stepsPerDay / 4;
-                    for (int qi = 0; qi < 3; qi++) { atm.Advance(q); atm.ReadBack(); for (int c = 0; c < atm.NC; c++) t2Day[c] += atm.SfcDiag[c].w; }
-                    atm.Advance(stepsPerDay - 3 * q);
+                    // com noite e dia, a leitura do dia gira entre 0, 6, 12 e 18 h UTC (uma leitura por dia: mais vazava memória)
+                    int q = stepsPerDay / 4 * (day % 4);
+                    atm.Advance(q); atm.ReadBack(); atm.Advance(stepsPerDay - q);
                 }
-                else atm.Advance(stepsPerDay);
+                else { atm.Advance(stepsPerDay); atm.ReadBack(); }
                 if (atm.VegetationOn && day % 365 == 0) Log($"ano {day / 365}: " + VegYearLine(atm));
-                atm.ReadBack();
                 float vmax = 0f; bool bad = false;
                 foreach (var v in atm.Vel) { float m = v.magnitude; if (float.IsNaN(m) || float.IsInfinity(m)) bad = true; else if (m > vmax) vmax = m; }
                 foreach (var p in atm.PT) if (float.IsNaN(p) || float.IsInfinity(p)) bad = true;
