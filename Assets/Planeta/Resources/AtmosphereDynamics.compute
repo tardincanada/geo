@@ -19,12 +19,14 @@
 #pragma kernel PhysicsCells
 #pragma kernel PhysicsVerts
 #pragma kernel ClearAcc
+#pragma kernel VertexLap
 
 #define K 8
 
 int NC, NV;
 float Rd, Kappa, P0;
 float Visc;           // viscosidade do vento (m²/s)
+float Visc4;          // hiperviscosidade do vento (m⁴/s): freia só o ruído da malha, deixa as tempestades
 float DiffT;          // difusão de theta (m²/s)
 float DiffPs;         // difusão da pressão reduzida ao nível de referência (m²/s)
 float TrefPs;         // temperatura de referência para reduzir a pressão (K)
@@ -122,6 +124,8 @@ RWStructuredBuffer<float> DPTW;
 RWStructuredBuffer<float4> CellDiagW;   // (geopotencial, T, vorticidade relativa, energia cinética) por camada
 RWStructuredBuffer<float> SdotW;        // sigma-ponto nas interfaces internas 1..K-1 (1/s), índice (i-1)*NC + c
 RWStructuredBuffer<float3> DVW;
+RWStructuredBuffer<float3> LapVW;      // laplaciano do vento por camada e vértice (para a hiperviscosidade)
+StructuredBuffer<float3> LapVR;
 StructuredBuffer<float> DPsR;
 StructuredBuffer<float> DPTR;
 StructuredBuffer<float4> CellDiagR;
@@ -289,6 +293,17 @@ void VertexMomentum(uint3 id : SV_DispatchThreadID)
             lap += Comp(lw, j3) * (VIn[k * NV + w] - u);
         }
         acc += Visc * lap;
+        if (Visc4 > 0)
+        {
+            float3 l0 = LapVR[k * NV + v], lap2 = 0;
+            [unroll] for (int j4 = 0; j4 < 4; j4++)
+            {
+                int w4 = CompI(vn, j4);
+                if (w4 < 0) continue;
+                lap2 += Comp(lw, j4) * (LapVR[k * NV + w4] - l0);
+            }
+            acc -= Visc4 * lap2;
+        }
         acc -= dot(acc, r) * r;
         DVW[k * NV + v] = acc;
     }
@@ -738,4 +753,25 @@ void ClearAcc(uint3 id : SV_DispatchThreadID)
     int i = (int)id.x;
     if (i < NC) AccW[i] = float4(0, 0, 0, 0);
     if (i < NV) StressAccW[i] = float3(0, 0, 0);
+}
+
+[numthreads(64, 1, 1)]
+void VertexLap(uint3 id : SV_DispatchThreadID)
+{
+    int v = (int)id.x;
+    if (v >= NV) return;
+    int4 vn = VertNb[v];
+    float4 lw = LapW[v];
+    float3 r = VertPos[v];
+    [unroll] for (int k = 0; k < K; k++)
+    {
+        float3 u = VIn[k * NV + v], lap = 0;
+        [unroll] for (int j = 0; j < 4; j++)
+        {
+            int w = CompI(vn, j);
+            if (w < 0) continue;
+            lap += Comp(lw, j) * (VIn[k * NV + w] - u);
+        }
+        LapVW[k * NV + v] = lap - dot(lap, r) * r;
+    }
 }

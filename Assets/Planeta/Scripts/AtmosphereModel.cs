@@ -29,11 +29,12 @@ namespace Planeta
         // ---------- Numérica ----------
         public float StepSeconds = 240f;
         public float Visc = 1e5f;             // viscosidade do vento (m²/s)
+        public float Visc4 = 0f;              // hiperviscosidade do vento (m⁴/s); 0 desliga
         public float DiffT = 5e4f;            // difusão de theta (m²/s)
         public float DiffPs = 5e4f;           // difusão da pressão reduzida (m²/s)
         public float TrefPs = 260f;
         /// <summary>Pressão ao nível do mar da partida em repouso (Pa); define a massa da atmosfera (Terra: média ~1011 hPa).</summary>
-        public float StartSlp = 1e5f;
+        public float StartSlp = 101325f;
 
         // ---------- Sol e órbita (como no ClimateModel) ----------
         public float SolarConstant = 1361f;
@@ -103,7 +104,7 @@ namespace Planeta
         float[][] _sstMonths;
 
         readonly ComputeShader _cs;
-        readonly int _kCell, _kVert, _kUpdC, _kUpdV, _kHsC, _kHsV, _kPhC, _kPhV, _kUpd, _kClr;
+        readonly int _kCell, _kVert, _kUpdC, _kUpdV, _kHsC, _kHsV, _kPhC, _kPhV, _kUpd, _kClr, _kLap;
         readonly int _gC, _gV, _gA;
 
         // estados: 0 = início do passo, A e B = estágios, C = fim (troca com 0)
@@ -119,7 +120,7 @@ namespace Planeta
         public readonly float[] CouplePrecip, CoupleEvap, CoupleRunoff;
         /// <summary>Tensão do vento na superfície (N/m², vetor 3D tangente), por vértice da malha da atmosfera.</summary>
         public readonly Vector3[] CoupleStress;
-        ComputeBuffer _dps, _dpt, _diag, _sdot, _dv;
+        ComputeBuffer _dps, _dpt, _diag, _sdot, _dv, _lapV;
         ComputeBuffer _cellVert, _cellNb, _edgeLen, _diffW, _edgeN, _edgeT, _area, _phiS, _cellPos;
         ComputeBuffer _vertCells, _vertNb, _gw, _lapW, _vertPos, _cor, _sigMid, _dSig, _sigInt;
         ComputeBuffer _iceH;
@@ -135,9 +136,9 @@ namespace Planeta
             _kCell = _cs.FindKernel("CellColumn"); _kVert = _cs.FindKernel("VertexMomentum");
             _kUpdC = _cs.FindKernel("UpdateCells"); _kUpdV = _cs.FindKernel("UpdateVerts");
             _kHsC = _cs.FindKernel("HeldSuarezCells"); _kHsV = _cs.FindKernel("HeldSuarezVerts");
-            _kPhC = _cs.FindKernel("PhysicsCells"); _kPhV = _cs.FindKernel("PhysicsVerts"); _kUpd = _cs.FindKernel("UpdateAll"); _kClr = _cs.FindKernel("ClearAcc");
+            _kPhC = _cs.FindKernel("PhysicsCells"); _kPhV = _cs.FindKernel("PhysicsVerts"); _kUpd = _cs.FindKernel("UpdateAll"); _kClr = _cs.FindKernel("ClearAcc"); _kLap = _cs.FindKernel("VertexLap");
             _gC = (NC + 63) / 64; _gV = (NV + 63) / 64; _gA = (Math.Max(NC, NV) + 63) / 64;
-            foreach (int k in new[] { _kCell, _kVert, _kUpdC, _kUpdV, _kHsC, _kHsV, _kPhC, _kPhV, _kUpd, _kClr })
+            foreach (int k in new[] { _kCell, _kVert, _kUpdC, _kUpdV, _kHsC, _kHsV, _kPhC, _kPhV, _kUpd, _kClr, _kLap })
                 if (!_cs.IsSupported(k)) throw new Exception("o compute shader AtmosphereDynamics não compilou nesta placa (veja os erros de shader no log)");
 
             SurfaceElevM = new float[NC];
@@ -160,7 +161,7 @@ namespace Planeta
             _pq0 = F(L * NC); _pqA = F(L * NC); _pqB = F(L * NC); _pqC = F(L * NC); _dpq = F(L * NC);
             _land = new ComputeBuffer(NC, 16); _sfcDiag3 = new ComputeBuffer(NC, 16);
             _v0 = F3(L * NV); _vA = F3(L * NV); _vB = F3(L * NV); _vC = F3(L * NV);
-            _dps = F(NC); _dpt = F(L * NC); _diag = new ComputeBuffer(L * NC, 16); _sdot = F((L - 1) * NC); _dv = F3(L * NV);
+            _dps = F(NC); _dpt = F(L * NC); _diag = new ComputeBuffer(L * NC, 16); _sdot = F((L - 1) * NC); _dv = F3(L * NV); _lapV = F3(L * NV);
             _cellVert = new ComputeBuffer(NC, 16); _cellNb = new ComputeBuffer(NC, 16);
             _edgeLen = new ComputeBuffer(NC, 16); _diffW = new ComputeBuffer(NC, 16);
             _edgeN = F3(4 * NC); _edgeT = F3(4 * NC); _area = F(NC); _phiS = F(NC); _cellPos = F3(NC);
@@ -243,7 +244,8 @@ namespace Planeta
                  "EdgeN", _edgeN, "EdgeT", _edgeT, "AreaM", _area, "PhiS", _phiS,
                  "DPsW", _dps, "DPTW", _dpt, "DPQW", _dpq, "CellDiagW", _diag, "SdotW", _sdot);
             Bind(_kVert, "VertCells", _vertCells, "VertNb", _vertNb, "GW", _gw, "LapW", _lapW, "VertPos", _vertPos, "Cor", _cor,
-                 "CellDiagR", _diag, "SdotR", _sdot, "DVW", _dv);
+                 "CellDiagR", _diag, "SdotR", _sdot, "DVW", _dv, "LapVR", _lapV);
+            Bind(_kLap, "VertNb", _vertNb, "LapW", _lapW, "VertPos", _vertPos, "LapVW", _lapV);
             Bind(_kUpdC, "DPsR", _dps, "DPTR", _dpt, "DPQR", _dpq);
             Bind(_kUpdV, "DVR", _dv, "VertPos", _vertPos);
             Bind(_kUpd, "DPsR", _dps, "DPTR", _dpt, "DPQR", _dpq, "DVR", _dv, "VertPos", _vertPos);
@@ -352,7 +354,7 @@ namespace Planeta
                 AlbSea, AlbSeaIce, AlbLand, AlbSnow, AlbSheet, SeaIceT, BucketCap,
                 PblSigma, PblRatePerDay / day, SpongePerDay / day,
                 HsT0, HsDTy, HsDThz, HsKaPerDay / day, HsKsPerDay / day, HsKfPerDay / day, HsSigmaB,
-                HeldSuarez ? 1f : 0f, CSnow, StableK, StableMin, KIce, BmTau, BmRh, ConvCloud
+                HeldSuarez ? 1f : 0f, CSnow, StableK, StableMin, KIce, BmTau, BmRh, ConvCloud, Visc4
             };
         }
 
@@ -365,7 +367,7 @@ namespace Planeta
             "AlbSea", "AlbSeaIce", "AlbLand", "AlbSnow", "AlbSheet", "SeaIceT", "BucketCap",
             "PblSigma", "PblRate", "SpongeRate",
             "HsT0", "HsDTy", "HsDThz", "HsKa", "HsKs", "HsKf", "HsSigmaB",
-            null, "CSnow", "StableK", "StableMin", "KIce", "BmTau", "BmRh", "ConvCloud"
+            null, "CSnow", "StableK", "StableMin", "KIce", "BmTau", "BmRh", "ConvCloud", "Visc4"
         };
 
         void RebuildCommands(float[] key)
@@ -500,6 +502,11 @@ namespace Planeta
             cb.SetComputeBufferParam(_cs, _kCell, "PsIn", psIn); cb.SetComputeBufferParam(_cs, _kCell, "PTIn", ptIn);
             cb.SetComputeBufferParam(_cs, _kCell, "PQIn", pqIn); cb.SetComputeBufferParam(_cs, _kCell, "VIn", vIn);
             cb.DispatchCompute(_cs, _kCell, _gC, 1, 1);
+            if (Visc4 > 0f)
+            {
+                cb.SetComputeBufferParam(_cs, _kLap, "VIn", vIn);
+                cb.DispatchCompute(_cs, _kLap, _gV, 1, 1);
+            }
             cb.SetComputeBufferParam(_cs, _kVert, "PsIn", psIn); cb.SetComputeBufferParam(_cs, _kVert, "VIn", vIn);
             cb.DispatchCompute(_cs, _kVert, _gV, 1, 1);
             cb.SetComputeBufferParam(_cs, _kUpd, "Ps0", _ps0); cb.SetComputeBufferParam(_cs, _kUpd, "PT0", _pt0);
@@ -708,7 +715,7 @@ namespace Planeta
         public void Dispose()
         {
             _cb0?.Release(); _cb1?.Release(); _cbBig0?.Release(); _cbBig1?.Release(); _cb0 = _cb1 = _cbBig0 = _cbBig1 = null;
-            foreach (var b in new[] { _ps0, _psA, _psB, _psC, _pt0, _ptA, _ptB, _ptC, _v0, _vA, _vB, _vC, _dps, _dpt, _diag, _sdot, _dv,
+            foreach (var b in new[] { _ps0, _psA, _psB, _psC, _pt0, _ptA, _ptB, _ptC, _v0, _vA, _vB, _vC, _dps, _dpt, _diag, _sdot, _dv, _lapV,
                                       _cellVert, _cellNb, _edgeLen, _diffW, _edgeN, _edgeT, _area, _phiS, _cellPos,
                                       _vertCells, _vertNb, _gw, _lapW, _vertPos, _cor, _sigMid, _dSig, _sigInt,
                                       _insol, _kind, _sst, _iceH, _ts, _sfcDiag, _sfcDiag2, _stress,
