@@ -64,6 +64,11 @@ namespace Planeta
             atm.CSnow = Env("PLANETA_ATMOS_CSNOW", atm.CSnow);
             atm.ConvCloud = Env("PLANETA_ATMOS_CONVCLOUD", atm.ConvCloud);
             atm.BmTau = Env("PLANETA_ATMOS_BMTAU", atm.BmTau);
+            atm.Visc = Env("PLANETA_ATMOS_VISC", atm.Visc);
+            atm.DiffPs = Env("PLANETA_ATMOS_DIFFPS", atm.DiffPs);
+            atm.DiffT = Env("PLANETA_ATMOS_DIFFT", atm.DiffT);
+            atm.StartSlp = Env("PLANETA_ATMOS_SLP0", atm.StartSlp);
+            atm.CdLand = Env("PLANETA_ATMOS_CDLAND", atm.CdLand);
             atm.Setup();
             if (sst != null) atm.SetObservedSst(sst);
             atm.ResetRest();
@@ -97,6 +102,16 @@ namespace Planeta
             // temperatura da terra (reduzida ao nível do mar) por mês, para comparar com a NOAA (GHCN)
             var modM = new double[12][]; var modIce = new double[12][]; var modN = new int[12];
             for (int m = 0; m < 12; m++) { modM[m] = new double[atm.NC]; modIce[m] = new double[atm.NC]; }
+            // pressão ao nível do mar (hPa): por faixa e estação, e em pontos com valor real aproximado (dez-fev / jun-ago)
+            var slp = new double[3, nb];
+            var slpPts = new (string n, float lat, float lon, float djf, float jja)[] {
+                ("Bermudas/Açores 32N 50W", 32, -50, 1020, 1024), ("Pacífico N 32N 145W", 32, -145, 1020, 1025), ("Golfo 25N 90W", 25, -90, 1018, 1015),
+                ("Planícies 35N 95W", 35, -95, 1019, 1012), ("Canadá 55N 105W", 55, -105, 1023, 1011), ("Sibéria 50N 100E", 50, 100, 1035, 1005),
+                ("Aleutas 52N 175W", 52, -175, 1000, 1012), ("Islândia 64N 22W", 64, -22, 1000, 1010), ("Índia 25N 78E", 25, 78, 1015, 999),
+                ("Pacífico S 30S 100W", -30, -100, 1020, 1022), ("Atlântico S 30S 10W", -30, -10, 1019, 1023), ("Oceano Austral 60S 60E", -60, 60, 988, 988) };
+            var slpPt = new double[3, slpPts.Length]; var slpPtN = new int[3];
+            var slpCell = new int[slpPts.Length];
+            for (int k = 0; k < slpPts.Length; k++) slpCell[k] = g.LocateLatLon(slpPts[k].lat, slpPts[k].lon, out _, out _);
             var snowJJA = new double[nb]; var snowN = new double[nb];
             var sw = Stopwatch.StartNew();
             float maxWind = 0f;
@@ -155,6 +170,8 @@ namespace Planeta
                     ts[0, b] += t; nC[0, b]++;
                     if (season > 0) { ts[season, b] += t; nC[season, b]++; }
                     tair[b] += atm.Temperature(kSfc, c);
+                    float sl = atm.SeaLevelHpa(c);
+                    slp[0, b] += sl; if (season > 0) slp[season, b] += sl;
                     for (int k = 0; k < L; k++)
                     {
                         float tk = atm.Temperature(k, c), pk = AtmosphereModel.SigmaMid(k) * atm.Ps[c];
@@ -168,6 +185,8 @@ namespace Planeta
                     gTs += d1.x * a; gOlr += d1.y * a; gIns += atm.InsolationTop[c] * a; gRef += d2.w * a; gNet += d2.z * a; gArea += a;
                     gP += d3.x * a; gE += d3.y * a; gC += d3.z * a; gPw += d3.w * a;
                 }
+                for (int k = 0; k < slpPts.Length; k++) { float sl = atm.SeaLevelHpa(slpCell[k]); slpPt[0, k] += sl; if (season > 0) slpPt[season, k] += sl; }
+                slpPtN[0]++; if (season > 0) slpPtN[season]++;
             }
             Log($"tempo: {sw.Elapsed.TotalSeconds:0.0} s para {days} dias ({sw.Elapsed.TotalSeconds / days * 365:0} s por ano); vento máximo {maxWind:0.0} m/s");
 
@@ -212,6 +231,15 @@ namespace Planeta
                 Log($"médias globais: Ts {gTs / gArea - 273.15:0.0} °C (Terra ~15), OLR {gOlr / gArea:0} W/m² (Terra ~240), albedo planetário {gRef / gIns:0.000} (Terra ~0,30), " +
                     $"sol absorvido {(gIns - gRef) / gArea:0} W/m², desequilíbrio no topo {(gIns - gRef - gOlr) / gArea:+0.0;-0.0} W/m², fluxo para a superfície {gNet / gArea:+0.0;-0.0} W/m², " +
                     $"chuva {gP / gArea * 86400:0.00} mm/dia (Terra ~2,7), evaporação {gE / gArea * 86400:0.00}, nuvens {gC / gArea:0.00} (Terra ~0,65), água na coluna {gPw / gArea:0} kg/m² (Terra ~25)");
+                var sp = new StringBuilder("pressão ao nível do mar por faixa, hPa, ano / dez-fev / jun-ago (85S..85N):");
+                for (int b = 0; b < nb; b++)
+                    sp.Append($" {-85 + 10 * b}:{slp[0, b] / Math.Max(1, nC[0, b]):0}/{slp[1, b] / Math.Max(1, nC[1, b]):0}/{slp[2, b] / Math.Max(1, nC[2, b]):0}");
+                Log(sp.ToString());
+                sp.Clear().Append("pressão ao nível do mar em pontos, hPa, dez-fev / jun-ago, modelo (real aproximado):");
+                for (int k = 0; k < slpPts.Length; k++)
+                    sp.Append($" {slpPts[k].n} {slpPt[1, k] / Math.Max(1, slpPtN[1]):0}/{slpPt[2, k] / Math.Max(1, slpPtN[2]):0} ({slpPts[k].djf:0}/{slpPts[k].jja:0});");
+                Log(sp.ToString());
+                Log("(real por faixa, aproximado: 1013 no equador, ~1018 a 30°, ~985 a 60S, ~1010 a 60N)");
                 var sn = new StringBuilder("neve média na terra em jun-ago (kg/m², sem os mantos de gelo), 85S..85N:");
                 for (int b = 0; b < nb; b++) sn.Append($" {-85 + 10 * b}:{snowJJA[b] / Math.Max(1, snowN[b]):0}");
                 Log(sn.ToString());

@@ -32,6 +32,8 @@ namespace Planeta
         public float DiffT = 5e4f;            // difusão de theta (m²/s)
         public float DiffPs = 5e4f;           // difusão da pressão reduzida (m²/s)
         public float TrefPs = 260f;
+        /// <summary>Pressão ao nível do mar da partida em repouso (Pa); define a massa da atmosfera (Terra: média ~1011 hPa).</summary>
+        public float StartSlp = 1e5f;
 
         // ---------- Sol e órbita (como no ClimateModel) ----------
         public float SolarConstant = 1361f;
@@ -263,7 +265,7 @@ namespace Planeta
             var rnd = new System.Random(seed);
             for (int c = 0; c < NC; c++)
             {
-                float ps = P0 * Mathf.Exp(-Gravity * Math.Max(SurfaceElevM[c], 0f) / (Rd * 280f));
+                float ps = StartSlp * Mathf.Exp(-Gravity * Math.Max(SurfaceElevM[c], 0f) / (Rd * 280f));
                 Ps[c] = ps;
                 float s = (float)Grid.CZ[c], c2 = 1 - s * s;
                 for (int k = 0; k < Layers; k++)
@@ -678,6 +680,13 @@ namespace Planeta
 
         public float Theta(int k, int c) => PT[k * NC + c] / Ps[c];
         public float Temperature(int k, int c) => Theta(k, c) * Mathf.Pow(SigmaMid(k) * Ps[c] / P0, Rd / Cp);
+
+        /// <summary>Pressão reduzida ao nível do mar (hPa) da célula, com o ar a 2 m e meia queda padrão até o chão.</summary>
+        public float SeaLevelHpa(int c)
+        {
+            float z = Mathf.Max(SurfaceElevM[c], 0f), tv = SfcDiag[c].w + 0.00325f * z;
+            return Ps[c] * Mathf.Exp(Gravity * z / (Rd * tv)) / 100f;
+        }
 
         /// <summary>Componentes leste e norte do vento da camada k no vértice v.</summary>
         public void WindEN(int k, int v, out float east, out float north)
