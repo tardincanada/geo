@@ -114,6 +114,7 @@ namespace Planeta
                 ("Londres", 51.5f, -0.1f, 5.5f, 19f), ("Moscou", 55.8f, 37.6f, -6.5f, 19f), ("Yakutsk", 62.0f, 129.7f, -38f, 19.5f),
                 ("Winnipeg", 49.9f, -97.1f, -16f, 20f), ("Labrador (Goose Bay)", 53.3f, -60.4f, -17f, 16f), ("Vancouver", 49.3f, -123.1f, 4f, 18f),
                 ("Ontário norte (Moosonee)", 51.3f, -80.6f, -20f, 15.5f), ("Thunder Bay", 48.4f, -89.2f, -14.5f, 17.5f), ("Fairbanks", 64.8f, -147.7f, -22f, 17f),
+                ("Baía de Hudson (centro)", 60f, -86f, -26f, 8f),
             };
             var janSum = new double[cities.Length]; var julSum = new double[cities.Length]; int janN = 0, julN = 0;
             for (int yr = 0; yr < years; yr++)
