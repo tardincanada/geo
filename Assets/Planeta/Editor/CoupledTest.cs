@@ -90,7 +90,7 @@ namespace Planeta
             Log($"partida (sem atmosfera): T global {climate.GlobalMean(climate.SurfaceT):0.0} C, AMOC {AmocNow(ocean):0.0} Sv, {sw.Elapsed.TotalSeconds:0} s");
 
             // mudanças do clima só para o modo com atmosfera (depois da partida, que fica igual à do jogo)
-            climate.UpwellT = Env("PLANETA_UPWELL_T", climate.UpwellT);
+            climate.UpwellTAtm = Env("PLANETA_UPWELL_T", climate.UpwellTAtm);
             climate.UpwellFactor = Env("PLANETA_UPWELL_FACTOR", climate.UpwellFactor);
             climate.OceanHeatFactor = Env("PLANETA_OCEAN_HEAT_FACTOR", climate.OceanHeatFactor);
             climate.ChannelBlock = Env("PLANETA_CHANNEL_BLOCK", climate.ChannelBlock);
@@ -99,7 +99,7 @@ namespace Planeta
             climate.UpdateChannels();
             Log($"canal circumpolar (latitudes): {climate.ChannelBands()}, bloqueio {climate.ChannelBlock}; difusão sob o gelo bloqueada {climate.IceDiffBlock}");
             climate.Budget = new double[4 * climate.Count];
-            Log($"clima com atmosfera: difusão do mar {climate.OceanDiffusion}, água que sobe {climate.UpwellT} °C x{climate.UpwellFactor}, correntes x{climate.OceanHeatFactor}");
+            Log($"clima com atmosfera: difusão do mar {climate.OceanDiffusion}, água que sobe {climate.UpwellTAtm} °C x{climate.UpwellFactor}, correntes x{climate.OceanHeatFactor}");
 
             // 2) atmosfera sozinha sobre o mar do clima, para sair do repouso
             using var coupler = new AtmosphereCoupler(new AtmosphereModel(grids.ClimateGrid, grids.ClimateTerrain));

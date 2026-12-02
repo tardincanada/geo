@@ -55,20 +55,25 @@ namespace Planeta
         /// (giros, redemoinhos e a circulação funda que o modelo de 1 camada não tem), como difusão
         /// só entre células de mar, em W/m²/K na esfera unitária (0,25 ~ 3e4 m²/s numa camada de 60 m).
         /// </summary>
-        public float OceanDiffusion = 0.25f;
+        public float OceanDiffusion = 0.65f;
         /// <summary>
         /// Canal circumpolar (faixa de latitude só de mar, com terra mais perto do polo, como a Passagem de Drake):
         /// sem costas para apoiar correntes norte-sul, quase não passa calor através dela. Fração da difusão
         /// que o canal bloqueia (0 = nada, 1 = tudo). Calculado da geografia, vale para qualquer planeta.
         /// </summary>
-        public float ChannelBlock = 0.8f;
+        public float ChannelBlock = 1f;
         /// <summary>
         /// Sob o gelo marinho a água de cima é doce e fria (haloclina) e quase não se mistura com a de lado:
         /// fração da difusão bloqueada numa aresta em que uma das células tem gelo.
         /// </summary>
         public float IceDiffBlock = 0.7f;
         /// <summary>Largura extra do canal (graus de cada lado): a corrente circumpolar é mais larga que a faixa sem terra.</summary>
-        public float ChannelWidenDeg = 0f;
+        public float ChannelWidenDeg = 6f;
+        /// <summary>
+        /// Com a atmosfera: temperatura da água funda que sobe (°C). Ela se forma da água mais fria e densa
+        /// (perto do ponto de congelamento); 4 °C (o valor do modo simples) derretia o gelo antártico por baixo.
+        /// </summary>
+        public float UpwellTAtm = 1.5f;
         bool[] _iceSnap;
         float[] _channel;    // por aresta: 1 se toca o canal (em todas as direções: na malha de cubo as arestas
                              // cortam a latitude na diagonal, e um bloqueio só norte-sul deixava o calor passar em zigue-zague)
@@ -311,7 +316,7 @@ namespace Planeta
             void Add(float x) { foreach (var b in BitConverter.GetBytes(x)) { h ^= b; h *= 16777619u; } }
             Add(PhysicsVersion); Add(Grid.N); Add(ObliquityDeg); Add(Eccentricity); Add(PerihelionLonDeg);
             Add(SolarConstant); Add(Co2Ppm); Add((float)RadiusM); Add(WindSpeed); Add(RotationSign); Add(OceanHeatFactor); Add(DeepOceanHeat); Add(UpwellT); Add(UpwellScaleM); Add(StartT != null ? 1f : 0f); Add(InversionDecoupling); Add(SurfaceInversionK); Add(InversionSunWm2); Add(UpwellFactor);
-            if (AtmosphereFluxes) { Add(1f); Add(OceanDiffusion); Add(ChannelBlock); Add(IceDiffBlock); Add(ChannelWidenDeg); }   // só entra na chave quando ligado: não invalida as partidas salvas sem atmosfera
+            if (AtmosphereFluxes) { Add(1f); Add(OceanDiffusion); Add(ChannelBlock); Add(IceDiffBlock); Add(ChannelWidenDeg); Add(UpwellTAtm); }   // só entra na chave quando ligado: não invalida as partidas salvas sem atmosfera
             for (int i = 0; i < Count; i++) { Add(_lapse[i]); h ^= (byte)((_ocean[i] ? 1 : 0) | (_sheet[i] ? 2 : 0)); h *= 16777619u; }
             return h;
         }
@@ -542,7 +547,7 @@ namespace Planeta
                     // água fria subindo (Ekman), como no modo sem atmosfera
                     float up = 0f;
                     if (UpwellFactor > 0f && Upwelling[i] > 0f)
-                        up = _deepFrac[i] * Upwelling[i] * UpwellFactor / MixDepth * (float)Math.Exp(-Math.Max(50f, ThermoclineDepth[i]) / UpwellScaleM) * (UpwellT - t);
+                        up = _deepFrac[i] * Upwelling[i] * UpwellFactor / MixDepth * (float)Math.Exp(-Math.Max(50f, ThermoclineDepth[i]) / UpwellScaleM) * (UpwellTAtm - t);
                     // calor que chega à água (W/m²): atmosfera (sob o gelo, o que o gelo conduz para cima e o
                     // derretimento por cima), vizinhos, correntes e água que sobe
                     // mar raso: camada de mistura e correntes limitadas pelo fundo (como no modo sem atmosfera)
