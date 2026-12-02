@@ -260,6 +260,7 @@ namespace Planeta
                 Log($"  ano {yr + 1}: T global {climate.GlobalMean(climate.SurfaceT):0.0} C (Terra ~14,5), " +
                     $"chuva {prec / Math.Max(area, 1e-9) * 86400:0.00} evap {evap / Math.Max(area, 1e-9) * 86400:0.00} mm/dia, rios {ocean.RiverTotalSv:0.00} Sv (Ártico {ocean.RiverArcticSv:0.000}), " +
                     $"gelo N {climate.FrozenFraction(true):0.00} S {climate.FrozenFraction(false):0.00}, massa do ar {(atm.TotalMass() / mass0 - 1) * 100:+0.000;-0.000}%");
+                Log($"  mar no fim do ano °C (real média anual): Mediterrâneo 36N18E {climate.At(climate.T, 36f, 18f):0.0} (19.5), Cáspio 40N51E {climate.At(climate.T, 40f, 51f):0.0} (15), Mar Negro 43N34E {climate.At(climate.T, 43f, 34f):0.0} (16), Islândia 64N20W {climate.At(climate.T, 64f, -20f):0.0} (7)");
                 Log($"  AMOC 26,5N {ocean.Amoc26Sv:0.0} Sv; afundamento N {ocean.SinkNorthSv:0.0} S {ocean.SinkSouthSv:0.0} Sv; " +
                     $"sal Atl N 60N30W {SaltAt(ocean, 60, -30)}, subtrop 26N50W {SaltAt(ocean, 26.5f, -50)}, Ártico 84N45E {SaltAt(ocean, 84, 45)}");
             }
