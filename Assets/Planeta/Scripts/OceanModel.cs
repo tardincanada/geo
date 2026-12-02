@@ -8,7 +8,7 @@ namespace Planeta
     ///
     /// Uma camada superior ativa (termoclina, ~400 m) sobre água profunda parada:
     ///   dv/dt = -f k x v - g' grad h + tau/(rho H0) - r v + A lap(v)
-    ///   dh/dt = -H0 div(v) - h/tau   (tau ~5 anos: mistura vertical)
+    ///   dh/dt = -div((H0 + h) v) - h/tau   (ou -H0 div(v) no modo linear)   (tau ~5 anos: mistura vertical)
     /// h = deslocamento da termoclina (m, positivo = mais funda), no centro das células.
     /// v = velocidade média da camada, vetor 3D tangente à esfera, nos vértices (como a grade B).
     ///
@@ -40,6 +40,16 @@ namespace Planeta
         /// de uma célula para outra em ~1 semana e mexe pouco nas feições maiores.
         /// </summary>
         public float HDiff = 1500f;
+        /// <summary>
+        /// Continuidade não linear: o fluxo de massa usa a espessura local da camada (H0 + h), não H0 fixo.
+        /// Onde a camada quente é fina (latitudes altas), a mesma vazão precisa de correntes mais rápidas,
+        /// e elas levam mais calor para o norte. Falso = modelo linear antigo.
+        /// </summary>
+        public bool NonlinearContinuity = false;
+        /// <summary>Espessura mínima da camada de cima (m) no modo não linear.</summary>
+        public const float MinThick = 50f;
+        /// <summary>Espessura mínima usada para espalhar a tensão do vento (m).</summary>
+        const float MinWindThick = 100f;
         /// <summary>Profundidade média do fundo em cada célula (m, negativa no mar).</summary>
         public float[] Bed { get; private set; }
         /// <summary>Altitude da superfície (terra ou gelo; 0 no mar), para o caminho dos rios.</summary>
@@ -235,7 +245,8 @@ namespace Planeta
         {
             uint h = 2166136261u;
             void Add(byte x) { h ^= x; h *= 16777619u; }
-            Add((byte)Grid.N); Add(10);  // 9 = versão do oceano (estreitos dos dois lados de bolsões, rios, gelo perene, difusão de h)
+            Add((byte)Grid.N); Add(11);   // 11 = continuidade não linear (opcional)
+            Add(NonlinearContinuity ? (byte)1 : (byte)0);  // 9 = versão do oceano (estreitos dos dois lados de bolsões, rios, gelo perene, difusão de h)
             foreach (var b in BitConverter.GetBytes(PerennialIceStartC)) Add(b);
             foreach (var b in BitConverter.GetBytes(RunoffFraction)) Add(b);
             foreach (var b in BitConverter.GetBytes(HDiff)) Add(b);
@@ -252,6 +263,7 @@ namespace Planeta
             Add(HasSaltData ? (byte)1 : (byte)0);
             foreach (var b in BitConverter.GetBytes(DeepSigma)) Add(b);
             foreach (var b in BitConverter.GetBytes(SaltRestoreYears)) Add(b);
+            foreach (var b in BitConverter.GetBytes(ConvDomeM)) Add(b);
             return h;
         }
 
@@ -388,12 +400,21 @@ namespace Planeta
             {
                 if (!Ocean[c]) { _hN[c] = 0f; return; }
                 float div = 0f;
+                bool nl = NonlinearContinuity;
+                float hc = nl ? Math.Max(MinThick, H0 + Hd[c]) : H0;
                 for (int e = 0; e < 4; e++)
                 {
                     int s = 4 * c + e;
                     int va = g.CellVert[s], vb = g.CellVert[4 * c + (e + 1) % 4];
                     float vn = 0.5f * ((VelX[va] + VelX[vb]) * g.ENx[s] + (VelY[va] + VelY[vb]) * g.ENy[s] + (VelZ[va] + VelZ[vb]) * g.ENz[s]);
-                    div += vn * (float)g.EdgeLen[s];
+                    // fluxo de massa pela aresta: espessura de onde a água vem (upwind), para a camada nunca ficar negativa
+                    float he = H0;
+                    if (nl)
+                    {
+                        int n = g.Nb[s];
+                        he = vn >= 0f || !Ocean[n] ? hc : Math.Max(MinThick, H0 + Hd[n]);
+                    }
+                    div += vn * he * (float)g.EdgeLen[s];
                 }
                 div /= (float)g.Area[c] * R;
                 // difusão de h só entre células ligadas por água (aresta com algum vértice molhado)
@@ -408,8 +429,10 @@ namespace Planeta
                     }
                 // a água que afunda volta à camada de cima espalhada por todo o oceano (subida lenta);
                 // assim o retorno precisa vir de longe, e não só da mistura local
-                _hN[c] = Hd[c] - dt * H0 * div + dt * HDiff * lap - dt * Hd[c] * invTauH - dt * Sink[c] + dt * Upwell;
+                _hN[c] = Hd[c] - dt * div + dt * HDiff * lap - dt * Hd[c] * invTauH - dt * Sink[c] + dt * Upwell;
             });
+            if (NonlinearContinuity)
+                for (int c = 0; c < Cells; c++) if (Ocean[c] && _hN[c] < MinThick - H0) _hN[c] = MinThick - H0;
             Array.Copy(_hN, Hd, Cells);
             StepStraits(dt);
 
@@ -417,14 +440,17 @@ namespace Planeta
             Parallel.For(0, Verts, v =>
             {
                 if (!Wet[v]) { _vxN[v] = _vyN[v] = _vzN[v] = 0f; return; }
-                float gx = 0f, gy = 0f, gz = 0f;
+                float gx = 0f, gy = 0f, gz = 0f, hv = 0f; int nh = 0;
                 for (int k = 0; k < 4; k++)
                 {
                     int c = g.VCells[4 * v + k];
                     if (c < 0) break;
                     float h = Hd[c];
                     gx += g.GWx[4 * v + k] * h; gy += g.GWy[4 * v + k] * h; gz += g.GWz[4 * v + k] * h;
+                    hv += h; nh++;
                 }
+                // o vento acelera a camada inteira: camada fina acelera mais
+                float invRhoH = NonlinearContinuity && nh > 0 ? 1f / (Rho * Math.Max(MinWindThick, H0 + hv / nh)) : 1f / (Rho * H0);
                 float invR = 1f / R;
                 float ux = VelX[v], uy = VelY[v], uz = VelZ[v];
                 float lx = 0f, ly = 0f, lz = 0f;
@@ -435,9 +461,9 @@ namespace Planeta
                     float lw = _lapW[4 * v + k];
                     lx += lw * (VelX[w] - ux); ly += lw * (VelY[w] - uy); lz += lw * (VelZ[w] - uz);
                 }
-                float fx = -Gp * gx * invR + _tx[v] / (Rho * H0) - Drag * ux + Visc * lx;
-                float fy = -Gp * gy * invR + _ty[v] / (Rho * H0) - Drag * uy + Visc * ly;
-                float fz = -Gp * gz * invR + _tz[v] / (Rho * H0) - Drag * uz + Visc * lz;
+                float fx = -Gp * gx * invR + _tx[v] * invRhoH - Drag * ux + Visc * lx;
+                float fy = -Gp * gy * invR + _ty[v] * invRhoH - Drag * uy + Visc * ly;
+                float fz = -Gp * gz * invR + _tz[v] * invRhoH - Drag * uz + Visc * lz;
 
                 // Crank-Nicolson para Coriolis: v' + a k x v' = v - a k x v + dt F
                 float px = (float)g.VX[v], py = (float)g.VY[v], pz = (float)g.VZ[v];
