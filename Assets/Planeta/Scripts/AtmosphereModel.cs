@@ -59,7 +59,7 @@ namespace Planeta
         /// <summary>Convecção profunda Betts-Miller: tempo de relaxação (s; 0 = só Manabe) e umidade relativa de referência.</summary>
         public float BmTau = 7200f, BmRh = 0.7f;
         /// <summary>Nuvens de convecção pela chuva (escala; 0 = desligadas).</summary>
-        public float ConvCloud = 1f;
+        public float ConvCloud = 0.5f;
         public float AlbSea = 0.07f, AlbSeaIce = 0.55f, AlbLand = 0.22f, AlbSnow = 0.45f, AlbSheet = 0.75f;   // neve 0,45: média de neve aberta e floresta com neve (testado contra a NOAA: viés da terra -0,1 °C)
         public float SeaIceT = 271.35f;
         public float BucketCap = 150f;        // kg/m² de água que o solo guarda

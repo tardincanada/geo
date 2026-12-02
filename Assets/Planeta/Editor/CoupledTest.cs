@@ -115,6 +115,9 @@ namespace Planeta
             using var coupler = new AtmosphereCoupler(new AtmosphereModel(grids.ClimateGrid, grids.ClimateTerrain));
             var atm = coupler.Atm;
             atm.OmegaRadS = ocean.OmegaRadS; atm.RadiusM = ocean.RadiusM;
+            atm.ConvCloud = Env("PLANETA_ATMOS_CONVCLOUD", atm.ConvCloud);
+            atm.BmTau = Env("PLANETA_ATMOS_BMTAU", atm.BmTau);
+            Log($"atmosfera: convecção Betts-Miller {atm.BmTau} s, nuvens de convecção x{atm.ConvCloud}");
             atm.Setup();
             var sstK = new float[atm.NC];
             AtmosphereCoupler.SeaTemperatureFromClimate(climate, sstK);
