@@ -117,6 +117,11 @@ namespace Planeta
             atm.OmegaRadS = ocean.OmegaRadS; atm.RadiusM = ocean.RadiusM;
             atm.ConvCloud = Env("PLANETA_ATMOS_CONVCLOUD", atm.ConvCloud);
             atm.BmTau = Env("PLANETA_ATMOS_BMTAU", atm.BmTau);
+            atm.Visc = Env("PLANETA_ATMOS_VISC", atm.Visc);
+            atm.Visc4 = Env("PLANETA_ATMOS_VISC4", atm.Visc4);
+            atm.SpongePerDay = Env("PLANETA_ATMOS_SPONGE", atm.SpongePerDay);
+            atm.DragScale = Env("PLANETA_ATMOS_DRAG", atm.DragScale);
+            Log($"atmosfera: viscosidade {atm.Visc} m²/s, hiperviscosidade {atm.Visc4} m⁴/s, esponja {atm.SpongePerDay}/dia, arrasto do vento x{atm.DragScale}");
             Log($"atmosfera: convecção Betts-Miller {atm.BmTau} s, nuvens de convecção x{atm.ConvCloud}");
             atm.Setup();
             var sstK = new float[atm.NC];
