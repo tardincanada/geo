@@ -255,6 +255,27 @@ namespace Planeta
                     for (int b = 0; b < nb; b++)
                         if (ba[b] > 0) bb.Append($" {(b * 10 - 85):0}:{bs[b, 0] / ba[b]:0}/{bs[b, 1] / ba[b]:0}/{bs[b, 2] / ba[b]:0}/{bs[b, 3] / ba[b]:0}");
                     Log(bb.ToString());
+                    // regiões: média das células de mar num raio de 4°
+                    var regs = new (string n, float lat, float lon)[] { ("Mediterrâneo", 36, 18), ("Cáspio", 41, 51), ("Mar Negro", 43, 34), ("Irminger/Islândia", 63, -25),
+                        ("Mar da Noruega", 68, 5), ("Atlântico N 45N30W", 45, -30), ("Barents", 75, 40), ("Labrador", 58, -55), ("Golfo Stream 38N65W", 38, -65) };
+                    var rb = new System.Text.StringBuilder("  calor da água por região atm/difusão/correntes/sobe W/m², T do mar agora:");
+                    foreach (var rg in regs)
+                    {
+                        double[] t4 = new double[4]; double ra = 0, rt = 0;
+                        double cy = Math.Sin(rg.lat * Math.PI / 180), cx = Math.Cos(rg.lat * Math.PI / 180) * Math.Cos(rg.lon * Math.PI / 180), cz2 = Math.Cos(rg.lat * Math.PI / 180) * Math.Sin(rg.lon * Math.PI / 180);
+                        for (int c = 0; c < cg.CellCount; c++)
+                        {
+                            if (!isSea(c)) continue;
+                            double dlat = cg.Lat[c] - rg.lat, dlon = Mathf.DeltaAngle(rg.lon, cg.Lon[c]) * Math.Cos(rg.lat * Math.PI / 180);
+                            if (dlat * dlat + dlon * dlon > 16) continue;
+                            double a2 = cg.Area[c];
+                            for (int k = 0; k < 4; k++) t4[k] += climate.Budget[4 * c + k] / yrSec * a2;
+                            rt += climate.T[c] * a2; ra += a2;
+                        }
+                        if (ra > 0) rb.Append($" {rg.n} {t4[0] / ra:0}/{t4[1] / ra:0}/{t4[2] / ra:0}/{t4[3] / ra:0} T {rt / ra:0.0};");
+                        else rb.Append($" {rg.n} sem mar;");
+                    }
+                    Log(rb.ToString());
                     Array.Clear(climate.Budget, 0, climate.Budget.Length);
                 }
                 Log($"  ano {yr + 1}: T global {climate.GlobalMean(climate.SurfaceT):0.0} C (Terra ~14,5), " +
