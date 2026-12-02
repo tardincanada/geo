@@ -53,6 +53,7 @@ float CSnow;          // superfície com neve funda (a neve isola o solo)
 float StableK, StableMin; // ar estável: turbulência / (1 + StableK * Ri), no mínimo StableMin
 float KIce;
 float BmTau, BmRh;
+float DragScale;      // multiplica o arrasto só no vento (o calor e a evaporação usam o coeficiente cheio)
 float ConvCloud;       // nuvens de convecção (cúmulos-nimbos) pela chuva do passo anterior, escala 0..1     // convecção profunda Betts-Miller simplificada: tempo de relaxação (s; 0 = Manabe) e umidade relativa de referência           // condutividade do gelo marinho (W/m/K): calor do mar atravessa o gelo como KIce/espessura
 float AlbSea, AlbSeaIce, AlbLand, AlbSnow, AlbSheet;
 float SeaIceT;        // mar abaixo disto (K) está congelado
@@ -694,6 +695,7 @@ void PhysicsVerts(uint3 id : SV_DispatchThreadID)
         m += 1;
     }
     ps /= m; cd /= m;
+    cd *= DragScale;
     float rho = ps / (Rd * 285.0);
     float3 ub = VRW[(K - 1) * NV + v];
     float spd = sqrt(dot(ub, ub) + Gust * Gust);
