@@ -462,7 +462,7 @@ void PhysicsCells(uint3 id : SV_DispatchThreadID)
     [unroll] for (int k2 = 0; k2 < K; k2++)
     {
         // alargamento pela pressão: as linhas do vapor absorvem menos no ar rarefeito de cima
-        float pb = VapPresN > 0 ? pow(p[k2] / 1e5, VapPresN) : 1.0;
+        float pb = VapPresN > 0 ? pow(max(p[k2], 1.0) / 1e5, VapPresN) : 1.0;
         tr[k2] = exp(-(TauDry * DSigma[k2] + KappaVap * pb * q[k2] * mass[k2] + CloudTau * cf[k2]));
         trW[k2] = exp(-(WinTauDry * DSigma[k2] + WinKappa * q[k2] * mass[k2] * (q[k2] / 0.01) + CloudTau * cf[k2]));
     }
