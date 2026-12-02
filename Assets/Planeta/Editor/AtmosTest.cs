@@ -140,6 +140,8 @@ namespace Planeta
                 ("Winnipeg", 49.9f, -97.1f, -16f), ("Pequim", 39.9f, 116.4f, -3f), ("Xangai", 31.2f, 121.5f, 4.5f), ("Almaty", 43.2f, 76.9f, -5f), ("Novosibirsk", 55.0f, 82.9f, -17f) };
             var cityCell = new int[cityPts.Length]; var cityJan = new double[cityPts.Length]; var citySnow = new int[cityPts.Length]; int cityJanN = 0;
             for (int k = 0; k < cityPts.Length; k++) cityCell[k] = g.LocateLatLon(cityPts[k].lat, cityPts[k].lon, out _, out _);
+            var t2Day = new float[atm.NC];
+            float T2(int c) => atm.Diurnal ? (t2Day[c] + atm.SfcDiag[c].w) / 4f : atm.SfcDiag[c].w;
             var sw = Stopwatch.StartNew();
             float maxWind = 0f;
             bool vegAnchor = Environment.GetEnvironmentVariable("PLANETA_ATMOS_VEGANCHOR") == "1" && atm.VegetationOn;
@@ -151,7 +153,15 @@ namespace Planeta
                     atm.AnchorVegetation(); atm.VegetationDynamic = true;
                     Log($"vegetação presa ao mapa real e solta para seguir a mudança do clima (dia {day})");
                 }
-                atm.Advance(stepsPerDay);
+                if (atm.Diurnal)
+                {
+                    // com noite e dia, a temperatura de 2 m é a média de quatro horários (0, 6, 12 e 18 h UTC)
+                    Array.Clear(t2Day, 0, t2Day.Length);
+                    int q = stepsPerDay / 4;
+                    for (int qi = 0; qi < 3; qi++) { atm.Advance(q); atm.ReadBack(); for (int c = 0; c < atm.NC; c++) t2Day[c] += atm.SfcDiag[c].w; }
+                    atm.Advance(stepsPerDay - 3 * q);
+                }
+                else atm.Advance(stepsPerDay);
                 if (atm.VegetationOn && day % 365 == 0) Log($"ano {day / 365}: " + VegYearLine(atm));
                 atm.ReadBack();
                 float vmax = 0f; bool bad = false;
@@ -182,14 +192,14 @@ namespace Planeta
                     int mo = CoupledTest.Month(doy);
                     for (int c = 0; c < atm.NC; c++)
                     {
-                        modM[mo][c] += atm.SfcDiag[c].w - 273.15f + 0.0065f * Mathf.Max(atm.SurfaceElevM[c], 0f);
+                        modM[mo][c] += T2(c) - 273.15f + 0.0065f * Mathf.Max(atm.SurfaceElevM[c], 0f);
                         if (season == 2 && atm.SurfaceKind[c] > 0.5f && atm.SurfaceKind[c] < 1.5f) { int b = Band(g.Lat[c]); snowJJA[b] += atm.Land[c].y; snowN[b]++; }
                     }
                     modN[mo]++;
                     for (int k = 0; k < cityPts.Length; k++)
                     {
                         int cc = cityCell[k];
-                        if (mo == 0) cityJan[k] += atm.SfcDiag[cc].w - 273.15f;   // na altitude da célula, como o valor real da cidade
+                        if (mo == 0) cityJan[k] += T2(cc) - 273.15f;   // na altitude da célula, como o valor real da cidade
                         if (atm.Land[cc].y > 1f) citySnow[k]++;
                     }
                     if (mo == 0) cityJanN++;
