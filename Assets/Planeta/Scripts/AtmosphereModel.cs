@@ -65,6 +65,9 @@ namespace Planeta
         /// <summary>A vegetação só começa a mudar depois de um ano de médias do clima (o jogo liga quando já tem).</summary>
         public bool VegetationDynamic;
         /// <summary>Anos para surgir floresta, vegetação rala (campo) e para perder vegetação na seca (Guilherme: 25, 5 e bem mais rápido).</summary>
+        /// <summary>A vegetação muda pela diferença do clima desde a âncora (ver AnchorVegetation), não pelo clima absoluto.</summary>
+        public bool VegetationAnchored;
+        Vector4[] _vegStart;
         public float VegYears = 25f, VegGrassYears = 5f, VegLossYears = 1.5f;
         public float AlbBare = 0.30f, AlbGrass = 0.20f, AlbForest = 0.13f, AlbSnowOpen = 0.60f, AlbSnowForest = 0.30f;
         /// <summary>Janela do infravermelho (8-12 µm): fração da emissão nela (0 desliga), contínuo do vapor (m²/kg com q = 0,01) e gases (ozônio).</summary>
@@ -113,7 +116,7 @@ namespace Planeta
         public readonly Vector4[] SfcDiag2;   // sol absorvido na superfície, infravermelho líquido, fluxo líquido para a superfície, sol refletido ao espaço
         public readonly float[] PQ;           // ps * umidade específica, camada * NC + célula
         public readonly Vector4[] SfcDiag3;   // chuva+neve (kg/m²/s), evaporação (kg/m²/s), cobertura de nuvens, água na coluna (kg/m²)
-        public readonly Vector4[] Land;       // água no solo, neve, escoamento acumulado (kg/m²)
+        public readonly Vector4[] Land;       // água no solo, neve, escoamento acumulado (kg/m²), temperatura da superfície (K)
         public readonly Vector3[] Stress;     // tensão do vento na superfície (N/m²) por vértice
         public readonly float[] InsolationTop;  // W/m², média do dia, por célula
         public readonly float[] SeaTempK;       // temperatura do mar usada (K) por célula
@@ -128,7 +131,7 @@ namespace Planeta
 
         // estados: 0 = início do passo, A e B = estágios, C = fim (troca com 0)
         ComputeBuffer _ps0, _psA, _psB, _psC, _pt0, _ptA, _ptB, _ptC, _v0, _vA, _vB, _vC, _pq0, _pqA, _pqB, _pqC;
-        ComputeBuffer _dpq, _land, _sfcDiag3, _acc, _stressAcc, _veg, _vegClim;
+        ComputeBuffer _dpq, _land, _sfcDiag3, _acc, _stressAcc, _veg, _vegBase;
         Vector4[] _accRead;
         int _accSteps;
 
@@ -143,7 +146,7 @@ namespace Planeta
         ComputeBuffer _cellVert, _cellNb, _edgeLen, _diffW, _edgeN, _edgeT, _area, _phiS, _cellPos;
         ComputeBuffer _vertCells, _vertNb, _gw, _lapW, _vertPos, _cor, _sigMid, _dSig, _sigInt;
         ComputeBuffer _iceH;
-        ComputeBuffer _insol, _kind, _sst, _ts, _sfcDiag, _sfcDiag2, _stress;
+        ComputeBuffer _insol, _kind, _sst, _sfcDiag, _sfcDiag2, _stress;
 
         public static bool Supported => SystemInfo.supportsComputeShaders;
 
@@ -179,7 +182,7 @@ namespace Planeta
             _pt0 = F(L * NC); _ptA = F(L * NC); _ptB = F(L * NC); _ptC = F(L * NC);
             _pq0 = F(L * NC); _pqA = F(L * NC); _pqB = F(L * NC); _pqC = F(L * NC); _dpq = F(L * NC);
             _land = new ComputeBuffer(NC, 16); _sfcDiag3 = new ComputeBuffer(NC, 16);
-            _veg = new ComputeBuffer(NC, 16); _vegClim = new ComputeBuffer(NC, 16);
+            _veg = new ComputeBuffer(2 * NC, 16); _vegBase = new ComputeBuffer(NC, 16);
             Veg = new Vector4[NC]; VegClim = new Vector4[NC];
             _v0 = F3(L * NV); _vA = F3(L * NV); _vB = F3(L * NV); _vC = F3(L * NV);
             _dps = F(NC); _dpt = F(L * NC); _diag = new ComputeBuffer(L * NC, 16); _sdot = F((L - 1) * NC); _dv = F3(L * NV); _lapV = F3(L * NV);
@@ -193,7 +196,7 @@ namespace Planeta
             _insol = new ComputeBuffer(NC, 4, ComputeBufferType.Structured, ComputeBufferMode.SubUpdates);
             _sst = new ComputeBuffer(NC, 4, ComputeBufferType.Structured, ComputeBufferMode.SubUpdates);
             _iceH = new ComputeBuffer(NC, 4, ComputeBufferType.Structured, ComputeBufferMode.SubUpdates);
-            _kind = F(NC); _ts = F(NC);
+            _kind = F(NC);
             _sfcDiag = new ComputeBuffer(NC, 16); _sfcDiag2 = new ComputeBuffer(NC, 16); _stress = F3(NV);
             _acc = new ComputeBuffer(NC, 16); _stressAcc = F3(NV);
             CoupleHeat = new float[NC]; CouplePrecip = new float[NC]; CoupleEvap = new float[NC]; CoupleRunoff = new float[NC];
@@ -257,11 +260,11 @@ namespace Planeta
             {
                 _cs.SetBuffer(k, "SigmaMid", _sigMid); _cs.SetBuffer(k, "DSigma", _dSig); _cs.SetBuffer(k, "SigmaInt", _sigInt);
             }
-            Bind(_kPhC, "CellVert", _cellVert, "Insol", _insol, "SfcKind", _kind, "SstIn", _sst, "IceH", _iceH, "TsRW", _ts,
+            Bind(_kPhC, "CellVert", _cellVert, "Insol", _insol, "SfcKind", _kind, "SstIn", _sst, "IceH", _iceH,
                  "SfcDiagW", _sfcDiag, "SfcDiag2W", _sfcDiag2, "SfcDiag3W", _sfcDiag3, "LandRW", _land);
-            Bind(_kPhC, "VegRW", _veg, "VegClimRW", _vegClim);
+            Bind(_kPhC, "VegRW", _veg, "VegBaseR", _vegBase);
             Bind(_kPhV, "VegR", _veg);
-            _veg.SetData(Veg); _vegClim.SetData(VegClim);
+            UploadVeg(); _vegBase.SetData(new Vector4[NC]);
             Bind(_kPhV, "VertCells", _vertCells, "SfcKind", _kind, "SstIn", _sst, "StressW", _stress, "StressAccW", _stressAcc);
             _cs.SetBuffer(_kPhC, "AccW", _acc);
             Bind(_kCell, "CellVert", _cellVert, "CellNb", _cellNb, "EdgeLenM", _edgeLen, "DiffW", _diffW,
@@ -306,12 +309,12 @@ namespace Planeta
             }
             Array.Clear(Vel, 0, Vel.Length);
             _ps0.SetData(Ps); _pt0.SetData(PT); _v0.SetData(Vel); _pq0.SetData(PQ);
-            for (int c = 0; c < NC; c++) Land[c] = new Vector4(0.5f * BucketCap, 0f, 0f, 0f);
-            _land.SetData(Land);
-            var ts = new float[NC];
             for (int c = 0; c < NC; c++)
-                ts[c] = SurfaceKind[c] < 0.5f ? SeaTempK[c] : 273.15f + 25f - 50f * (float)(Grid.CZ[c] * Grid.CZ[c]) - 0.0065f * SurfaceElevM[c];
-            _ts.SetData(ts);
+            {
+                float ts = SurfaceKind[c] < 0.5f ? SeaTempK[c] : 273.15f + 25f - 50f * (float)(Grid.CZ[c] * Grid.CZ[c]) - 0.0065f * SurfaceElevM[c];
+                Land[c] = new Vector4(0.5f * BucketCap, 0f, 0f, ts);   // w: temperatura da superfície (K)
+            }
+            _land.SetData(Land);
             Day = 0; _insolDay = -1;
         }
 
@@ -379,7 +382,7 @@ namespace Planeta
                 PblSigma, PblRatePerDay / day, SpongePerDay / day,
                 HsT0, HsDTy, HsDThz, HsKaPerDay / day, HsKsPerDay / day, HsKfPerDay / day, HsSigmaB,
                 HeldSuarez ? 1f : 0f, CSnow, StableK, StableMin, KIce, BmTau, BmRh, ConvCloud, Visc4 * Mathf.Pow((float)(RadiusM / 6.371e6), 4f), DragScale, ReEvap, WinFrac, WinKappa, WinTauDry, VapPresN,
-                VegetationOn ? 1f : 0f, VegetationDynamic ? VegYears : 0f, VegGrassYears, VegLossYears, AlbBare, AlbGrass, AlbForest, AlbSnowOpen, AlbSnowForest
+                VegetationOn ? 1f : 0f, VegetationDynamic ? VegYears : 0f, VegGrassYears, VegLossYears, VegetationAnchored ? 1f : 0f, AlbBare, AlbGrass, AlbForest, AlbSnowOpen, AlbSnowForest
             };
         }
 
@@ -393,7 +396,7 @@ namespace Planeta
             "PblSigma", "PblRate", "SpongeRate",
             "HsT0", "HsDTy", "HsDThz", "HsKa", "HsKs", "HsKf", "HsSigmaB",
             null, "CSnow", "StableK", "StableMin", "KIce", "BmTau", "BmRh", "ConvCloud", "Visc4", "DragScale", "ReEvap", "WinFrac", "WinKappa", "WinTauDry", "VapPresN",
-            "VegOn", "VegYears", "VegGrassYears", "VegLossYears", "AlbBare", "AlbGrass", "AlbForest", "AlbSnowOpen", "AlbSnowForest"
+            "VegOn", "VegYears", "VegGrassYears", "VegLossYears", "VegAnchor", "AlbBare", "AlbGrass", "AlbForest", "AlbSnowOpen", "AlbSnowForest"
         };
 
         void RebuildCommands(float[] key)
@@ -533,11 +536,52 @@ namespace Planeta
                 if (tWarmC != null) v.w = tWarmC[c];
                 VegClim[c] = v;
             }
-            _veg.SetData(Veg); _vegClim.SetData(VegClim);
+            UploadVeg();
+            _vegStart = (Vector4[])Veg.Clone();
+        }
+
+        /// <summary>
+        /// Prende a vegetação ao mapa de partida: daqui em diante ela muda pela diferença entre o clima do modelo
+        /// e o deste momento (chame depois de um ano de médias). Assim a Terra fica com a vegetação real enquanto o
+        /// clima não muda, e os erros do modelo não viram desmatamento; um planeta alterado muda a vegetação.
+        /// </summary>
+        public void AnchorVegetation()
+        {
+            if (_vegStart == null) return;
+            ReadVegetation();
+            var b = new Vector4[NC];
+            for (int c = 0; c < NC; c++)
+            {
+                VegetationTarget(VegClim[c], out float ft, out float fg);
+                float nat = Mathf.Max(1f - Veg[c].z, 0f);
+                b[c] = new Vector4(_vegStart[c].x, _vegStart[c].y, ft * nat, fg * nat);
+            }
+            _vegBase.SetData(b);
+            VegetationAnchored = true;
+        }
+
+        /// <summary>Floresta e campo que um clima pede (mesma regra do shader): aridez chuva/evaporação possível e o mês mais quente.</summary>
+        public static void VegetationTarget(Vector4 clim, out float forest, out float grass)
+        {
+            float pet = Mathf.Max(0.15f * (clim.y + 5f), 0.1f), ai = clim.x / pet;
+            forest = Mathf.Clamp01((ai - 0.5f) / 0.6f) * Mathf.Clamp01((clim.w - 8f) / 6f);
+            grass = (1 - forest) * Mathf.Clamp01((ai - 0.08f) / 0.25f) * Mathf.Clamp01(clim.w / 6f);
         }
 
         /// <summary>Lê a vegetação e as médias do clima dela da placa (espera a placa).</summary>
-        public void ReadVegetation() { _veg.GetData(Veg); _vegClim.GetData(VegClim); }
+        public void ReadVegetation()
+        {
+            var a = new Vector4[2 * NC];
+            _veg.GetData(a);
+            Array.Copy(a, 0, Veg, 0, NC); Array.Copy(a, NC, VegClim, 0, NC);
+        }
+
+        void UploadVeg()
+        {
+            var a = new Vector4[2 * NC];
+            Array.Copy(Veg, 0, a, 0, NC); Array.Copy(VegClim, 0, a, NC, NC);
+            _veg.SetData(a);
+        }
 
         public void SetSeaIce(float[] meters)
         {
@@ -768,8 +812,8 @@ namespace Planeta
             foreach (var b in new[] { _ps0, _psA, _psB, _psC, _pt0, _ptA, _ptB, _ptC, _v0, _vA, _vB, _vC, _dps, _dpt, _diag, _sdot, _dv, _lapV,
                                       _cellVert, _cellNb, _edgeLen, _diffW, _edgeN, _edgeT, _area, _phiS, _cellPos,
                                       _vertCells, _vertNb, _gw, _lapW, _vertPos, _cor, _sigMid, _dSig, _sigInt,
-                                      _insol, _kind, _sst, _iceH, _ts, _sfcDiag, _sfcDiag2, _stress,
-                                      _pq0, _pqA, _pqB, _pqC, _dpq, _land, _sfcDiag3, _acc, _stressAcc, _veg, _vegClim })
+                                      _insol, _kind, _sst, _iceH, _sfcDiag, _sfcDiag2, _stress,
+                                      _pq0, _pqA, _pqB, _pqC, _dpq, _land, _sfcDiag3, _acc, _stressAcc, _veg, _vegBase })
                 b?.Release();
         }
     }

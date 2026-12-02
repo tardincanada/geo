@@ -88,7 +88,11 @@ namespace Planeta
                 }
                 return;
             }
-            if (atm.VegetationOn && !atm.VegetationDynamic && atm.Day >= _atmVegDay) atm.VegetationDynamic = true;
+            if (atm.VegetationOn && !atm.VegetationDynamic && atm.Day >= _atmVegDay)
+            {
+                if (_runner.IsEarth) atm.AnchorVegetation();   // a Terra parte do mapa real: só a mudança do clima mexe nele
+                atm.VegetationDynamic = true;
+            }
             _coupler.Update(AtmosphereHoursPerFrame);
             _atmDisplayTimer -= Time.deltaTime;
             if (_atmDisplayTimer <= 0f)

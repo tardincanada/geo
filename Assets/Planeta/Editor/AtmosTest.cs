@@ -134,8 +134,15 @@ namespace Planeta
             var snowJJA = new double[nb]; var snowN = new double[nb];
             var sw = Stopwatch.StartNew();
             float maxWind = 0f;
+            bool vegAnchor = Environment.GetEnvironmentVariable("PLANETA_ATMOS_VEGANCHOR") == "1" && atm.VegetationOn;
+            if (vegAnchor) atm.VegetationDynamic = false;
             for (int day = 1; day <= total / stepsPerDay; day++)
             {
+                if (vegAnchor && day == 366)
+                {
+                    atm.AnchorVegetation(); atm.VegetationDynamic = true;
+                    Log("vegetação presa ao mapa real e solta para seguir a mudança do clima (dia 366)");
+                }
                 atm.Advance(stepsPerDay);
                 atm.ReadBack();
                 float vmax = 0f; bool bad = false;

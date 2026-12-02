@@ -60,9 +60,11 @@ float VegYears;       // 0 = vegetação parada (só as médias andam); senão, 
 float VegGrassYears;  // anos para surgir vegetação rala (campo)
 float VegLossYears;   // anos para perder vegetação na seca (e incêndios): bem mais rápido
 float AlbBare, AlbGrass, AlbForest, AlbSnowOpen, AlbSnowForest;
-RWStructuredBuffer<float4> VegRW;    // (floresta, campo natural, uso humano: lavoura+pasto+cidade, -); o uso humano não muda com o clima
-RWStructuredBuffer<float4> VegClimRW; // médias para a vegetação: (chuva mm/dia no ano, T °C no ano, T °C no mês, T do mês mais quente °C)
+RWStructuredBuffer<float4> VegRW;    // [c]: (floresta, campo natural, uso humano: lavoura+pasto+cidade, -); o uso humano não muda com o clima
+                                     // [NC + c]: médias para a vegetação (chuva mm/dia no ano, T °C no ano, T °C no mês, T do mês mais quente °C)
 StructuredBuffer<float4> VegR;
+StructuredBuffer<float4> VegBaseR;   // âncora: (floresta e campo de partida, os que o clima do modelo pedia no primeiro ano)
+float VegAnchor;      // 1: a vegetação muda pela DIFERENÇA do clima desde o primeiro ano (a Terra fica como a real se nada mudar)
 float ReEvap;         // evaporação da chuva ao cair: fração por 0,1 de sigma de ar seco (0 desliga)
 float DragScale;      // multiplica o arrasto só no vento (o calor e a evaporação usam o coeficiente cheio)
 float ConvCloud;       // nuvens de convecção (cúmulos-nimbos) pela chuva do passo anterior, escala 0..1     // convecção profunda Betts-Miller simplificada: tempo de relaxação (s; 0 = Manabe) e umidade relativa de referência           // condutividade do gelo marinho (W/m/K): calor do mar atravessa o gelo como KIce/espessura
@@ -75,8 +77,7 @@ StructuredBuffer<float> Insol;      // W/m² no topo, média do dia
 StructuredBuffer<float> SfcKind;    // 0 mar, 1 terra, 2 manto de gelo
 StructuredBuffer<float> SstIn;      // temperatura do mar (K)
 StructuredBuffer<float> IceH;       // espessura do gelo marinho (m)
-RWStructuredBuffer<float> TsRW;     // temperatura da superfície (K)
-RWStructuredBuffer<float4> LandRW;    // (água no solo kg/m², neve kg/m², escoamento acumulado kg/m², -)
+RWStructuredBuffer<float4> LandRW;    // (água no solo kg/m², neve kg/m², escoamento acumulado kg/m², temperatura da superfície K)
 RWStructuredBuffer<float4> SfcDiagW;  // (Ts, OLR, albedo da superfície, calor sensível)
 RWStructuredBuffer<float4> SfcDiag2W; // (sol absorvido na superfície, infravermelho líquido, fluxo líquido para a superfície, sol refletido ao espaço)
 RWStructuredBuffer<float4> SfcDiag3W; // (chuva+neve kg/m²/s, evaporação kg/m²/s, cobertura de nuvens, água na coluna kg/m²)
@@ -418,7 +419,7 @@ void PhysicsCells(uint3 id : SV_DispatchThreadID)
     }
 
     float4 land = LandRW[c];
-    float Ts = TsRW[c];
+    float Ts = land.w;
     bool sea = kind < 0.5;
     bool seaIce = false;
     if (sea)
@@ -726,7 +727,7 @@ void PhysicsCells(uint3 id : SV_DispatchThreadID)
         PTRW[k9 * NC + c] = ps * T[k9] / ex[k9];
         PQRW[k9 * NC + c] = ps * max(q[k9], 0.0);
     }
-    TsRW[c] = Ts;
+    land.w = Ts;
     LandRW[c] = land;
     // ar a 2 m: perfil logarítmico (neutro) entre o chão e o meio da camada de baixo
     float t2m;
@@ -740,13 +741,13 @@ void PhysicsCells(uint3 id : SV_DispatchThreadID)
     if (VegOn > 0.5 && kind > 0.5 && kind < 1.5)
     {
         const float yr = 365.25 * 86400.0;
-        float4 vc = VegClimRW[c];
+        float4 vc = VegRW[NC + c];
         float tC = t2m - 273.15;
         vc.x += Dt / yr * (precip * 86400.0 - vc.x);
         vc.y += Dt / yr * (tC - vc.y);
         vc.z += Dt / (30.0 * 86400.0) * (tC - vc.z);
         vc.w = max(vc.z, vc.w - Dt * 10.0 / yr);
-        VegClimRW[c] = vc;
+        VegRW[NC + c] = vc;
         float pet = max(0.15 * (vc.y + 5.0), 0.1);                 // mm/dia que o ar pediria
         float ai = vc.x / pet;                                    // índice de umidade
         float ftT = saturate((ai - 0.5) / 0.6) * saturate((vc.w - 8.0) / 6.0);
@@ -756,6 +757,12 @@ void PhysicsCells(uint3 id : SV_DispatchThreadID)
         // o clima só mexe na parte natural; lavoura, pasto e cidade ficam
         float nat = max(1 - veg.z, 0.0);
         ftT *= nat; fgT *= nat;
+        if (VegAnchor > 0.5)
+        {
+            float4 vb = VegBaseR[c];
+            ftT = clamp(vb.x + ftT - vb.z, 0.0, nat);
+            fgT = clamp(vb.y + fgT - vb.w, 0.0, nat - ftT);
+        }
         veg.x += min(rt, 1.0) * (ftT - veg.x);
         veg.y += min(rg, 1.0) * (fgT - veg.y);
         veg.x = min(veg.x, nat);
