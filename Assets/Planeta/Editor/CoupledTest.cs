@@ -261,7 +261,7 @@ namespace Planeta
                 // monções: chuva de jun-ago e dez-fev (mm/dia) em regiões, contra a NOAA (GPCP)
                 {
                     var mons = new (string n, float lat, float lon)[] { ("Índia central", 22, 78), ("Bangladesh/Assam", 24, 90), ("Indochina", 15, 102),
-                        ("Sul da China", 25, 112), ("Filipinas", 13, 122), ("Sahel", 13, 0), ("Amazônia", -5, -60), ("Golfo do México (costa)", 30, -92) };
+                        ("Sul da China", 25, 112), ("Filipinas", 13, 122), ("Sahel", 13, 0), ("Amazônia", -5, -60), ("Golfo do México (costa)", 30, -92), ("Tibete", 33, 88), ("Encosta sul do Himalaia", 27, 86) };
                     var mb = new System.Text.StringBuilder("  chuva mm/dia jun-ago e dez-fev, modelo (NOAA):");
                     foreach (var rg in mons)
                     {
