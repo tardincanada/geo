@@ -544,9 +544,9 @@ namespace Planeta
                 VegClim[c] = v;
             }
             UploadVeg();
-            // o solo começa meio cheio pelas raízes de cada célula (senão as florestas levam anos para encher e o clima deriva)
+            // o solo começa a 70% do que as raízes guardam de cada célula (senão as florestas levam anos para encher e o clima deriva)
             _land.GetData(Land);
-            for (int c = 0; c < NC; c++) if (SurfaceKind[c] > 0.5f && SurfaceKind[c] < 1.5f) Land[c].x = 0.5f * SoilCap(c);
+            for (int c = 0; c < NC; c++) if (SurfaceKind[c] > 0.5f && SurfaceKind[c] < 1.5f) Land[c].x = 0.7f * SoilCap(c);
             _land.SetData(Land);
             _vegStart = (Vector4[])Veg.Clone();
         }
