@@ -54,6 +54,7 @@ float StableK, StableMin; // ar estável: turbulência / (1 + StableK * Ri), no 
 float KIce;
 float BmTau, BmRh;
 float WinFrac, WinKappa, WinTauDry;   // janela do infravermelho: fração do espectro, contínuo do vapor (m²/kg a q=0,01), gases
+float VapPresN;       // expoente do alargamento pela pressão na absorção do vapor (0 desliga)
 float ReEvap;         // evaporação da chuva ao cair: fração por 0,1 de sigma de ar seco (0 desliga)
 float DragScale;      // multiplica o arrasto só no vento (o calor e a evaporação usam o coeficiente cheio)
 float ConvCloud;       // nuvens de convecção (cúmulos-nimbos) pela chuva do passo anterior, escala 0..1     // convecção profunda Betts-Miller simplificada: tempo de relaxação (s; 0 = Manabe) e umidade relativa de referência           // condutividade do gelo marinho (W/m/K): calor do mar atravessa o gelo como KIce/espessura
@@ -460,7 +461,9 @@ void PhysicsCells(uint3 id : SV_DispatchThreadID)
     float tr[K], trW[K];
     [unroll] for (int k2 = 0; k2 < K; k2++)
     {
-        tr[k2] = exp(-(TauDry * DSigma[k2] + KappaVap * q[k2] * mass[k2] + CloudTau * cf[k2]));
+        // alargamento pela pressão: as linhas do vapor absorvem menos no ar rarefeito de cima
+        float pb = VapPresN > 0 ? pow(p[k2] / 1e5, VapPresN) : 1.0;
+        tr[k2] = exp(-(TauDry * DSigma[k2] + KappaVap * pb * q[k2] * mass[k2] + CloudTau * cf[k2]));
         trW[k2] = exp(-(WinTauDry * DSigma[k2] + WinKappa * q[k2] * mass[k2] * (q[k2] / 0.01) + CloudTau * cf[k2]));
     }
     float fW = WinFrac, fN = 1 - WinFrac;

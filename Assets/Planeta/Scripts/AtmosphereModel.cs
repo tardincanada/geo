@@ -57,6 +57,8 @@ namespace Planeta
         /// <summary>Evaporação da chuva ao cair (fração por 0,1 de sigma de ar seco); 0 desliga.</summary>
         public float ReEvap = 0f;
         /// <summary>Janela do infravermelho (8-12 µm): fração da emissão nela (0 desliga), contínuo do vapor (m²/kg com q = 0,01) e gases (ozônio).</summary>
+        /// <summary>Expoente do alargamento pela pressão na absorção do vapor fora da janela (0 desliga; 1 é o usual).</summary>
+        public float VapPresN = 0f;
         public float WinFrac = 0f, WinKappa = 0.02f, WinTauDry = 0.05f;
         public float CLand = 1e6f, CIce = 2e6f;
         /// <summary>Capacidade térmica da superfície coberta de neve funda (a neve isola o solo).</summary>
@@ -360,7 +362,7 @@ namespace Planeta
                 AlbSea, AlbSeaIce, AlbLand, AlbSnow, AlbSheet, SeaIceT, BucketCap,
                 PblSigma, PblRatePerDay / day, SpongePerDay / day,
                 HsT0, HsDTy, HsDThz, HsKaPerDay / day, HsKsPerDay / day, HsKfPerDay / day, HsSigmaB,
-                HeldSuarez ? 1f : 0f, CSnow, StableK, StableMin, KIce, BmTau, BmRh, ConvCloud, Visc4, DragScale, ReEvap, WinFrac, WinKappa, WinTauDry
+                HeldSuarez ? 1f : 0f, CSnow, StableK, StableMin, KIce, BmTau, BmRh, ConvCloud, Visc4, DragScale, ReEvap, WinFrac, WinKappa, WinTauDry, VapPresN
             };
         }
 
@@ -373,7 +375,7 @@ namespace Planeta
             "AlbSea", "AlbSeaIce", "AlbLand", "AlbSnow", "AlbSheet", "SeaIceT", "BucketCap",
             "PblSigma", "PblRate", "SpongeRate",
             "HsT0", "HsDTy", "HsDThz", "HsKa", "HsKs", "HsKf", "HsSigmaB",
-            null, "CSnow", "StableK", "StableMin", "KIce", "BmTau", "BmRh", "ConvCloud", "Visc4", "DragScale", "ReEvap", "WinFrac", "WinKappa", "WinTauDry"
+            null, "CSnow", "StableK", "StableMin", "KIce", "BmTau", "BmRh", "ConvCloud", "Visc4", "DragScale", "ReEvap", "WinFrac", "WinKappa", "WinTauDry", "VapPresN"
         };
 
         void RebuildCommands(float[] key)

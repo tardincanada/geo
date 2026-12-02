@@ -78,6 +78,7 @@ namespace Planeta
             atm.ReEvap = Env("PLANETA_ATMOS_REEVAP", atm.ReEvap);
             atm.WinFrac = Env("PLANETA_ATMOS_WIN", atm.WinFrac);
             atm.WinKappa = Env("PLANETA_ATMOS_WINKAPPA", atm.WinKappa);
+            atm.VapPresN = Env("PLANETA_ATMOS_VAPPRES", atm.VapPresN);
             atm.KappaVap = Env("PLANETA_ATMOS_KVAP", atm.KappaVap);
             atm.TauDry = Env("PLANETA_ATMOS_TAUDRY", atm.TauDry);
             atm.Setup();
