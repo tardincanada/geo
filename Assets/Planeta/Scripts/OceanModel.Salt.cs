@@ -312,7 +312,10 @@ namespace Planeta
                 float deep = Bed != null ? Clamp01((-Bed[c] - H0) / SinkDepthRange) : 1f;
                 // gelo marinho o ano todo isola a água do ar frio: sem perda de calor forte, não há convecção funda
                 if (annualOk) deep *= 1f - Clamp01((PerennialIceStartC - ClimateAnnualT[ClimateCell[c]]) / PerennialIceRangeC);
-                float w = SinkMax * Clamp01(x) * Clamp01(thick) * deep;
+                // convecção funda só onde a termoclina está levantada (domo de giro ciclônico, estratificação fraca);
+                // no giro subtropical a camada quente é grossa e estável e a água não afunda (costa leste dos EUA, Biscaia)
+                float dome = ConvDomeM > 0f ? Clamp01(-Hd[c] / ConvDomeM) : 1f;
+                float w = SinkMax * Clamp01(x) * Clamp01(thick) * deep * dome;
                 Sink[c] = w;
                 double q = w * Grid.Area[c] * R * R;
                 if (Grid.Lat[c] >= 0) north += q; else south += q;
@@ -384,6 +387,8 @@ namespace Planeta
         readonly List<Strait> _straits = new List<Strait>();
         readonly List<float> _straitQ = new List<float>();     // m³/s de A para B (último passo)
         public int StraitCount => _straits.Count;
+        /// <summary>Quanto a termoclina precisa subir acima do repouso (m) para a convecção valer por inteiro (0 = desliga a condição).</summary>
+        public float ConvDomeM = 100f;
         /// <summary>Metros abaixo de H0 até o afundamento valer por inteiro.</summary>
         public float SinkDepthRange = 600f;
 

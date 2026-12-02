@@ -45,7 +45,7 @@ namespace Planeta
         /// Onde a camada quente é fina (latitudes altas), a mesma vazão precisa de correntes mais rápidas,
         /// e elas levam mais calor para o norte. Falso = modelo linear antigo.
         /// </summary>
-        public bool NonlinearContinuity = true;
+        public bool NonlinearContinuity = false;
         /// <summary>Espessura mínima da camada de cima (m) no modo não linear.</summary>
         public const float MinThick = 50f;
         /// <summary>Espessura mínima usada para espalhar a tensão do vento (m).</summary>
@@ -263,6 +263,7 @@ namespace Planeta
             Add(HasSaltData ? (byte)1 : (byte)0);
             foreach (var b in BitConverter.GetBytes(DeepSigma)) Add(b);
             foreach (var b in BitConverter.GetBytes(SaltRestoreYears)) Add(b);
+            foreach (var b in BitConverter.GetBytes(ConvDomeM)) Add(b);
             return h;
         }
 

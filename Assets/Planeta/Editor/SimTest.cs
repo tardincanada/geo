@@ -36,7 +36,9 @@ namespace Planeta
             if (float.TryParse(Environment.GetEnvironmentVariable("PLANETA_SINK_MAX"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float sm)) ocean.SinkMax = sm;
             if (float.TryParse(Environment.GetEnvironmentVariable("PLANETA_TAU_H"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float th)) ocean.TauHYears = th;
             if (Environment.GetEnvironmentVariable("PLANETA_UPWELL") == "0") ocean.UniformUpwelling = false;
-            if (Environment.GetEnvironmentVariable("PLANETA_NONLIN") == "0") ocean.NonlinearContinuity = false;
+            if (Environment.GetEnvironmentVariable("PLANETA_NONLIN") == "1") ocean.NonlinearContinuity = true;
+            if (float.TryParse(Environment.GetEnvironmentVariable("PLANETA_CONV_DOME"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float cdm)) ocean.ConvDomeM = cdm;
+            Log($"convecção só com termoclina levantada: {ocean.ConvDomeM} m");
             Log($"continuidade não linear: {ocean.NonlinearContinuity}");
             if (float.TryParse(Environment.GetEnvironmentVariable("PLANETA_SALT_MIN_THICK"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float smt)) ocean.MinThickForSalt = smt;
             if (float.TryParse(Environment.GetEnvironmentVariable("PLANETA_WIND"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float wu)) climate.WindSpeed = wu;
