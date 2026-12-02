@@ -556,6 +556,9 @@ namespace Planeta
             b.EndWrite<float>(data.Length);
         }
 
+        /// <summary>Lê a água no solo e a neve (espera a placa).</summary>
+        public void ReadLand() => _land.GetData(Land);
+
         /// <summary>Lê só os diagnósticos da superfície (leve; para testes que olham todo dia).</summary>
         public void ReadSurface()
         {
