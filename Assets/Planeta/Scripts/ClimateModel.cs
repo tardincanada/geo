@@ -59,10 +59,11 @@ namespace Planeta
         /// <summary>
         /// Canal circumpolar (faixa de latitude só de mar, com terra mais perto do polo, como a Passagem de Drake):
         /// sem costas para apoiar correntes norte-sul, quase não passa calor através dela. Fração da difusão
-        /// norte-sul que o canal bloqueia (0 = nada, 1 = tudo). Calculado da geografia, vale para qualquer planeta.
+        /// que o canal bloqueia (0 = nada, 1 = tudo). Calculado da geografia, vale para qualquer planeta.
         /// </summary>
         public float ChannelBlock = 0.8f;
-        float[] _channel;    // por aresta: (componente norte-sul da normal)² × quanto a faixa é canal aberto
+        float[] _channel;    // por aresta: 1 se toca o canal (em todas as direções: na malha de cubo as arestas
+                             // cortam a latitude na diagonal, e um bloqueio só norte-sul deixava o calor passar em zigue-zague)
 
         // ---------- Constantes calibradas ----------
         const float A0 = 201f;          // W/m² (T em °C) para CO2 = 420 ppm
@@ -201,15 +202,9 @@ namespace Planeta
                 for (int e = 0; e < 4; e++)
                 {
                     int s = 4 * i + e, j = Grid.Nb[s];
-                    // norte no meio da aresta (mesmo valor visto dos dois lados: conserva o calor)
-                    double mx = Grid.CX[i] + Grid.CX[j], my = Grid.CY[i] + Grid.CY[j], mz = Grid.CZ[i] + Grid.CZ[j];
-                    double ml = Math.Sqrt(mx * mx + my * my + mz * mz); mx /= ml; my /= ml; mz /= ml;
-                    double nx = -mz * mx, ny = -mz * my, nz = 1.0 - mz * mz, nl = Math.Sqrt(nx * nx + ny * ny + nz * nz);
-                    if (nl < 1e-9) continue;
-                    double dn = (Grid.ENx[s] * nx + Grid.ENy[s] * ny + Grid.ENz[s] * nz) / nl;
                     int bi = Math.Max(0, Math.Min(nBins - 1, (int)((Grid.Lat[i] + 90f) / 2f)));
                     int bj = Math.Max(0, Math.Min(nBins - 1, (int)((Grid.Lat[j] + 90f) / 2f)));
-                    _channel[s] = (float)(dn * dn) * Math.Max(open[bi], open[bj]);
+                    _channel[s] = Math.Max(open[bi], open[bj]);
                 }
         }
 
