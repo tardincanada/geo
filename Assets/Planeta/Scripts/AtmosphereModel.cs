@@ -68,6 +68,13 @@ namespace Planeta
         /// <summary>A vegetação muda pela diferença do clima desde a âncora (ver AnchorVegetation), não pelo clima absoluto.</summary>
         public bool VegetationAnchored;
         Vector4[] _vegStart;
+        double _vegStartDay = double.NaN;   // dia em que as médias da vegetação começaram (anos contados daqui, em double)
+        float VegYearNo()
+        {
+            if (!VegetationOn) return 0f;
+            if (double.IsNaN(_vegStartDay)) _vegStartDay = Day;
+            return (float)Math.Floor((Day - _vegStartDay) / 365.25);
+        }
         public float VegYears = 25f, VegGrassYears = 5f, VegLossYears = 1.5f;
         public float AlbBare = 0.30f, AlbGrass = 0.20f, AlbForest = 0.13f, AlbSnowOpen = 0.60f, AlbSnowForest = 0.30f;
         /// <summary>Janela do infravermelho (8-12 µm): fração da emissão nela (0 desliga), contínuo do vapor (m²/kg com q = 0,01) e gases (ozônio).</summary>
@@ -382,7 +389,7 @@ namespace Planeta
                 PblSigma, PblRatePerDay / day, SpongePerDay / day,
                 HsT0, HsDTy, HsDThz, HsKaPerDay / day, HsKsPerDay / day, HsKfPerDay / day, HsSigmaB,
                 HeldSuarez ? 1f : 0f, CSnow, StableK, StableMin, KIce, BmTau, BmRh, ConvCloud, Visc4 * Mathf.Pow((float)(RadiusM / 6.371e6), 4f), DragScale, ReEvap, WinFrac, WinKappa, WinTauDry, VapPresN,
-                VegetationOn ? 1f : 0f, VegetationDynamic ? VegYears : 0f, VegGrassYears, VegLossYears, VegetationAnchored ? 1f : 0f, AlbBare, AlbGrass, AlbForest, AlbSnowOpen, AlbSnowForest
+                VegetationOn ? 1f : 0f, VegetationDynamic ? VegYears : 0f, VegGrassYears, VegLossYears, VegYearNo(), VegetationAnchored ? 1f : 0f, AlbBare, AlbGrass, AlbForest, AlbSnowOpen, AlbSnowForest
             };
         }
 
@@ -396,7 +403,7 @@ namespace Planeta
             "PblSigma", "PblRate", "SpongeRate",
             "HsT0", "HsDTy", "HsDThz", "HsKa", "HsKs", "HsKf", "HsSigmaB",
             null, "CSnow", "StableK", "StableMin", "KIce", "BmTau", "BmRh", "ConvCloud", "Visc4", "DragScale", "ReEvap", "WinFrac", "WinKappa", "WinTauDry", "VapPresN",
-            "VegOn", "VegYears", "VegGrassYears", "VegLossYears", "VegAnchor", "AlbBare", "AlbGrass", "AlbForest", "AlbSnowOpen", "AlbSnowForest"
+            "VegOn", "VegYears", "VegGrassYears", "VegLossYears", "VegYearNo", "VegAnchor", "AlbBare", "AlbGrass", "AlbForest", "AlbSnowOpen", "AlbSnowForest"
         };
 
         void RebuildCommands(float[] key)
@@ -581,6 +588,7 @@ namespace Planeta
             var a = new Vector4[3 * NC];
             Array.Copy(Veg, 0, a, 0, NC); Array.Copy(VegClim, 0, a, NC, NC);
             for (int c = 0; c < NC; c++) a[2 * NC + c] = new Vector4(-999f, 0f, 0f, 0f);
+            _vegStartDay = double.NaN;
             _veg.SetData(a);
         }
 

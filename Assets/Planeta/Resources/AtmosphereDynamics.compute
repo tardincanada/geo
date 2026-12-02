@@ -62,9 +62,10 @@ float VegLossYears;   // anos para perder vegetação na seca (e incêndios): be
 float AlbBare, AlbGrass, AlbForest, AlbSnowOpen, AlbSnowForest;
 RWStructuredBuffer<float4> VegRW;    // [c]: (floresta, campo natural, uso humano: lavoura+pasto+cidade, -); o uso humano não muda com o clima
                                      // [NC + c]: médias para a vegetação (chuva mm/dia, T °C, T °C do mês, T do mês mais quente °C)
-                                     // [2NC + c]: (mês mais quente deste ano, -, -, -); veg.w conta os dias de médias
+                                     // [2NC + c]: (mês mais quente deste ano, último ano fechado, -, -); veg.w conta os dias de médias (até 4 anos)
 StructuredBuffer<float4> VegR;
 StructuredBuffer<float4> VegBaseR;   // âncora: (floresta e campo de partida, os que o clima do modelo pedia no primeiro ano)
+float VegYearNo;      // número do ano da vegetação (o C# conta em double; quando sobe, o ano fecha)
 float VegAnchor;      // 1: a vegetação muda pela DIFERENÇA do clima desde o primeiro ano (a Terra fica como a real se nada mudar)
 float ReEvap;         // evaporação da chuva ao cair: fração por 0,1 de sigma de ar seco (0 desliga)
 float DragScale;      // multiplica o arrasto só no vento (o calor e a evaporação usam o coeficiente cheio)
@@ -747,17 +748,16 @@ void PhysicsCells(uint3 id : SV_DispatchThreadID)
         float4 vy = VegRW[2 * NC + c];     // (mês mais quente deste ano, -, -, -)
         float tC = t2m - 273.15;
         const float yd = 365.25;
-        float el = veg.w + Dt / 86400.0;   // dias de médias (em dias, para não perder precisão em jogos longos)
+        float el = min(veg.w + Dt / 86400.0, 4.0 * yd);   // dias de médias (só importa até 3 anos)
         float aL = Dt / (86400.0 * min(el, 3.0 * yd)); // média simples até 3 anos, depois exponencial
         vc.x += aL * (precip * 86400.0 - vc.x);
         vc.y += aL * (tC - vc.y);
         vc.z += min(Dt / (86400.0 * min(el, 30.0)), 1.0) * (tC - vc.z);
         if (el >= 30.0) vy.x = max(vy.x, vc.z);   // o mês mais quente só depois de haver um mês de médias
-        if (floor(el / yd) > floor(veg.w / yd) && vy.x > -900)
+        if (VegYearNo > vy.y)   // o ano fechou (o C# conta os dias em double)
         {
-            float ny = floor(el / yd);
-            vc.w += (vy.x - vc.w) / min(ny, 3.0);   // verão: média dos últimos ~3 anos
-            vy.x = -999;
+            if (vy.x > -900) vc.w += (vy.x - vc.w) / clamp(VegYearNo, 1.0, 3.0);   // verão: média dos últimos ~3 anos
+            vy.x = -999; vy.y = VegYearNo;
         }
         veg.w = el;
         VegRW[NC + c] = vc;

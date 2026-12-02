@@ -332,14 +332,14 @@ namespace Planeta
         /// <summary>Floresta agora / pedida pelo clima e o verão do modelo, por região (para ver a vegetação andar ano a ano).</summary>
         static string VegYearLine(AtmosphereModel atm)
         {
-            atm.ReadVegetation();
+            atm.ReadVegetation(); atm.ReadLand();
             var g = atm.Grid;
             var regs = new (string n, float lat, float lon)[] { ("Amazônia", -4, -62), ("Congo", 0, 22), ("Sahel", 14, 5), ("Sibéria", 60, 100),
                 ("Canadá", 55, -100), ("Leste EUA", 37, -82), ("Europa", 50, 15), ("Tundra", 68, 140) };
-            var sb = new StringBuilder("floresta agora/pedida, verão °C, chuva mm/dia:");
+            var sb = new StringBuilder("floresta agora/pedida, verão °C, chuva mm/dia, água no solo kg/m²:");
             foreach (var r in regs)
             {
-                double a = 0, f = 0, ft = 0, tw = 0, p = 0;
+                double a = 0, f = 0, ft = 0, tw = 0, p = 0, sw = 0;
                 for (int c = 0; c < atm.NC; c++)
                 {
                     if (atm.SurfaceKind[c] < 0.5f || atm.SurfaceKind[c] > 1.5f) continue;
@@ -347,9 +347,9 @@ namespace Planeta
                     if (dlat * dlat + dlon * dlon > 25) continue;
                     AtmosphereModel.VegetationTarget(atm.VegClim[c], out float t, out _);
                     double w = g.Area[c];
-                    a += w; f += atm.Veg[c].x * w; ft += t * w; tw += atm.VegClim[c].w * w; p += atm.VegClim[c].x * w;
+                    a += w; f += atm.Veg[c].x * w; ft += t * w; tw += atm.VegClim[c].w * w; p += atm.VegClim[c].x * w; sw += atm.Land[c].x * w;
                 }
-                if (a > 0) sb.Append($" {r.n} {f / a:0.00}/{ft / a:0.00} {tw / a:0} {p / a:0.0};");
+                if (a > 0) sb.Append($" {r.n} {f / a:0.00}/{ft / a:0.00} {tw / a:0.0} {p / a:0.0} {sw / a:0};");
             }
             return sb.ToString();
         }
