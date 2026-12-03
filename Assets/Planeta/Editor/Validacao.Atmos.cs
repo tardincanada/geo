@@ -7,7 +7,7 @@ namespace Planeta
     /// <summary>
     /// Parte da validação que só vale com a atmosfera nova (PLANETA_VAL_ATMOS=1): pressão ao nível do mar,
     /// temperatura, vento, umidade e altura geopotencial em 850, 500 e 200 hPa, comparadas com a
-    /// climatologia mensal do ERA5 1991-2020 (Tools/fetch_era5.py -> obs_era5_sup e obs_era5_niveis).
+    /// climatologia mensal do ERA5 1990-2019 (Tools/fetch_era5.py -> obs_era5_sup e obs_era5_niveis).
     /// </summary>
     public static partial class Validacao
     {
@@ -127,7 +127,7 @@ namespace Planeta
             var sup = ObsGrid.Load("obs_era5_sup");
             var niv = ObsGrid.Load("obs_era5_niveis");
             if (sup == null || niv == null) { missing.Add("obs_era5_sup / obs_era5_niveis (rode Tools/fetch_era5.py)"); return; }
-            const string src = "ERA5 1991-2020";
+            const string src = "ERA5 1990-2019";
 
             float[][] ObsSup(int k) { var o = new float[12][]; for (int m = 0; m < 12; m++) o[m] = ObsClimatology.Bin(cg, sup, m * Era5SupVars + k); return o; }
             float[][] ObsNiv(int l, int k) { var o = new float[12][]; for (int m = 0; m < 12; m++) o[m] = ObsClimatology.Bin(cg, niv, (m * Era5Levels.Length + l) * Era5NivVars + k); return o; }
@@ -135,7 +135,7 @@ namespace Planeta
             var slpM = acc.SlpMonthly(); var slpO = ObsSup(0);
             {
                 var v = new Variable { Key = "PNM", Name = "Pressão ao nível do mar", Unit = "hPa", Plus = "alta demais", Minus = "baixa demais", Thr = 4f, Grid = cg,
-                    Note = "ERA5 1991-2020 (msl). No modelo, a pressão na superfície levada ao nível do mar com 6,5 K/km a partir do ar a 2 m. Sobre montanhas altas as duas reduções são convenção, compare com cuidado." };
+                    Note = "ERA5 1990-2019 (msl). No modelo, a pressão na superfície levada ao nível do mar com 6,5 K/km a partir do ar a 2 m. Sobre montanhas altas as duas reduções são convenção, compare com cuidado." };
                 FillSeasons(v, slpM, slpO, x => x);
                 vars.Add(v);
             }
@@ -155,7 +155,7 @@ namespace Planeta
                 var mo = acc.LevMonthly(d.level, d.var); var ob = ObsNiv(d.level, d.var);
                 model[d.key] = mo; obs[d.key] = ob;
                 var v = new Variable { Key = d.key, Name = d.name, Unit = d.var == 3 ? "g/kg" : d.var == 4 ? "m" : d.var == 0 ? "°C" : "m/s", Plus = d.plus, Minus = d.minus, Thr = d.thr, Grid = cg, Fmt = d.fmt,
-                    Note = "ERA5 1991-2020 em níveis de pressão. No modelo, interpolado das 8 camadas sigma em ln(p); fica de fora onde o nível está abaixo do chão." };
+                    Note = "ERA5 1990-2019 em níveis de pressão. No modelo, interpolado das 8 camadas sigma em ln(p); fica de fora onde o nível está abaixo do chão." };
                 FillSeasons(v, mo, ob, x => x);
                 vars.Add(v);
             }

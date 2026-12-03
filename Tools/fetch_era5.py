@@ -1,4 +1,4 @@
-"""Climatologia mensal do ERA5 (ECMWF / Copernicus CDS), média 1991-2020, para a validação
+"""Climatologia mensal do ERA5 (ECMWF), para a validação
 da atmosfera (Planeta.Validacao). Grava em Assets/Planeta/Resources/obs_era5_<nome>.bytes no
 mesmo formato "NOAA" de fetch_noaa.py, mas em grade de 2 graus (W=180, H=90; linha 0 = 89N,
 coluna 0 = 179W; centro das células). NaN = sem dado.
@@ -15,7 +15,9 @@ coluna 0 = 179W; centro das células). NaN = sem dado.
 Também escreve Tools/data/era5_resumo.txt: valores de referência em pontos que importam
 (altas e baixas de inverno e de verão, cidades, jato, monções), para ler sem abrir o Unity.
 
-Fonte: ERA5 monthly averaged data (Hersbach et al. 2020), Copernicus Climate Change Service.
+Fonte padrão (--fonte wb2): climatologia ERA5 1990-2019 de 6 em 6 horas do WeatherBench 2
+(gs://weatherbench2, acesso anônimo, sem fila), média por mês. Alternativa (--fonte cds):
+ERA5 monthly averaged data (Hersbach et al. 2020), Copernicus Climate Change Service.
 Precisa de: requests, netCDF4, numpy; chave do CDS em CDSAPI_KEY (ou ~/.cdsapirc) e a licença
 "Licence to use Copernicus Products" aceita no site do CDS.
 
@@ -146,8 +148,16 @@ def write_bytes(name, layers):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--cache', default=os.path.join(ROOT, 'Tools', 'era5_cache'))
-    ap.add_argument('--anos', default='1991-2020')
+    ap.add_argument('--anos', default='1991-2020', help='só para --fonte cds')
+    ap.add_argument('--fonte', default='wb2', choices=['wb2', 'cds'],
+                    help='wb2 = climatologia 1990-2019 pronta do WeatherBench 2 no Google Cloud (rápida, sem fila); '
+                         'cds = médias mensais do Copernicus CDS (precisa de chave e licença; a fila pode levar horas)')
     a = ap.parse_args()
+    os.makedirs(OUT, exist_ok=True)
+    if a.fonte == 'wb2':
+        supC, nivC, oroC = wb2_cells()
+        finish(supC, nivC, oroC)
+        return
     y0, y1 = (int(x) for x in a.anos.split('-'))
     os.makedirs(a.cache, exist_ok=True); os.makedirs(OUT, exist_ok=True)
     blocks = [(s, min(s + 9, y1)) for s in range(y0, y1 + 1, 10)]
@@ -227,9 +237,86 @@ def main():
         under = spC < p * 100.0                            # (12, 90, 180)
         for k in range(len(NIV)):
             nivC[:, li, k][under] = np.nan
+    finish(supC, nivC, oroC)
+
+
+def finish(supC, nivC, oroC):
     write_bytes('era5_sup', np.concatenate([supC.reshape(12 * len(SUP), H, W), oroC[None]], axis=0))
     write_bytes('era5_niveis', nivC.reshape(12 * len(LEVELS) * len(NIV), H, W))
     resumo(supC, nivC, oroC)
+
+
+WB2_CLIM = 'gs://weatherbench2/datasets/era5-hourly-climatology/1990-2019_6h_240x121_equiangular_with_poles_conservative.zarr'
+WB2_STATIC = 'gs://gcp-public-data-arco-era5/ar/1959-2022-6h-240x121_equiangular_with_poles_conservative.zarr'
+
+
+def to_cells_interp(a, lat, lon):
+    """Grade de pontos (lat, lon em graus, lon 0..360) -> centros das células de 2 graus, linear nos dois eixos."""
+    a = np.asarray(a, dtype=np.float64)
+    lat = np.asarray(lat, dtype=np.float64); lon = np.asarray(lon, dtype=np.float64) % 360.0
+    if lat[0] > lat[-1]:
+        lat = lat[::-1]; a = a[..., ::-1, :]
+    o = np.argsort(lon); lon = lon[o]; a = a[..., o]
+    tlat = 89.0 - 2.0 * np.arange(H); tlon = (-179.0 + 2.0 * np.arange(W)) % 360.0
+    # longitude (periódica)
+    lonx = np.concatenate([lon, [lon[0] + 360.0]]); ax = np.concatenate([a, a[..., :1]], axis=-1)
+    j = np.clip(np.searchsorted(lonx, tlon) - 1, 0, len(lon) - 1)
+    f = (tlon - lonx[j]) / (lonx[j + 1] - lonx[j])
+    b = ax[..., j] * (1 - f) + ax[..., j + 1] * f
+    # latitude
+    i = np.clip(np.searchsorted(lat, tlat) - 1, 0, len(lat) - 2)
+    g = ((tlat - lat[i]) / (lat[i + 1] - lat[i]))[:, None]
+    return b[..., i, :] * (1 - g) + b[..., i + 1, :] * g
+
+
+def wb2_cells():
+    """Climatologia ERA5 1990-2019 de 6 em 6 horas por dia do ano (WeatherBench 2, Rasp et al. 2024),
+    em grade de 1,5 grau com polos (média conservativa do ERA5 de 0,25), tirada a média por mês."""
+    import datetime
+    import xarray as xr
+    print('abrindo', WB2_CLIM, flush=True)
+    ds = xr.open_zarr(WB2_CLIM, storage_options={'token': 'anon'}, consolidated=True)
+    st = xr.open_zarr(WB2_STATIC, storage_options={'token': 'anon'}, consolidated=True)
+    lat = ds['latitude'].values; lon = ds['longitude'].values
+    doy = ds['dayofyear'].values
+    mon = np.array([(datetime.date(2001, 1, 1) + datetime.timedelta(days=int(min(d, 365)) - 1)).month - 1 for d in doy])
+
+    def monthly(var, **sel):
+        da = ds[var].sel(**sel) if sel else ds[var]
+        out = []
+        for m in range(12):
+            x = da.isel(dayofyear=np.where(mon == m)[0]).mean(dim=['hour', 'dayofyear']).load()
+            out.append(x.transpose(*([d for d in x.dims if d not in ('latitude', 'longitude')] + ['latitude', 'longitude'])).values)
+            print('  %s mês %d' % (var, m + 1), flush=True)
+        return np.array(out)
+
+    oro = st['geopotential_at_surface'].load().transpose('latitude', 'longitude').values / G
+    S = {}
+    for k, v in (('msl', 'mean_sea_level_pressure'), ('t2m', '2m_temperature'), ('u10', '10m_u_component_of_wind'),
+                 ('v10', '10m_v_component_of_wind'), ('tp', 'total_precipitation_6hr')):
+        S[k] = monthly(v)
+    N = {}
+    for k, v in (('t', 'temperature'), ('u', 'u_component_of_wind'), ('v', 'v_component_of_wind'),
+                 ('q', 'specific_humidity'), ('z', 'geopotential'), ('ag', 'above_ground')):
+        N[k] = monthly(v, level=LEVELS)                    # (12, 3, lat, lon)
+    sup = np.zeros((12, len(SUP)) + oro.shape)
+    sup[:, 0] = S['msl'] / 100.0
+    sup[:, 1] = S['t2m'] - 273.15
+    sup[:, 2] = S['t2m'] - 273.15 + LAPSE * oro[None]
+    sup[:, 3] = S['u10']; sup[:, 4] = S['v10']
+    sup[:, 5] = S['tp'] * 1000.0 * 4.0                     # m em 6 h -> mm/dia
+    niv = np.zeros((12, len(LEVELS), len(NIV)) + oro.shape)
+    niv[:, :, 0] = N['t'] - 273.15
+    niv[:, :, 1] = N['u']; niv[:, :, 2] = N['v']
+    niv[:, :, 3] = N['q'] * 1000.0
+    niv[:, :, 4] = N['z'] / G
+    supC = to_cells_interp(sup, lat, lon); nivC = to_cells_interp(niv, lat, lon); oroC = to_cells_interp(oro, lat, lon)
+    agC = to_cells_interp(N['ag'], lat, lon)               # fração do tempo com o nível acima do chão
+    for li in range(len(LEVELS)):
+        under = agC[:, li] < 0.8
+        for k in range(len(NIV)):
+            nivC[:, li, k][under] = np.nan
+    return supC, nivC, oroC
 
 
 def cell(lat, lon):
@@ -241,7 +328,7 @@ def cell(lat, lon):
 def resumo(sup, niv, oro):
     M = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez']
     L = []
-    L.append('ERA5 1991-2020, médias mensais em células de 2 graus (Tools/fetch_era5.py).')
+    L.append('ERA5, climatologia mensal (WeatherBench 2: 1990-2019; ou CDS) em células de 2 graus (Tools/fetch_era5.py).')
     L.append('')
     L.append('Pressão ao nível do mar (hPa): jan / jul, e o máximo ou mínimo da região')
     regs = [('Alta da Sibéria', 40, 60, 80, 120, 0, max), ('Alta do Canadá/Yukon (inverno)', 50, 70, -140, -90, 0, max),
