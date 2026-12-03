@@ -171,11 +171,25 @@ namespace Planeta
                     break;
                 case 7:
                     Capture(cam, Path.Combine(OutDir(), "relevo_4_visual_normal.png"));
+                    // de perto, na cordilheira, com luz total e depois dia e noite
+                    Set("_lightOverride", 2);
+                    Face(10f, -32f, 0.75f);
+                    _wait = 3;
+                    break;
+                case 8:
+                    Capture(cam, Path.Combine(OutDir(), "relevo_5_cordilheira_perto_luz_total.png"));
+                    Set("_lightOverride", -1);
+                    Call("SetEditMode", true);
+                    Face(10f, -32f, 0.75f);
+                    _wait = 3;
+                    break;
+                case 9:
+                    Capture(cam, Path.Combine(OutDir(), "relevo_6_cordilheira_perto_editando.png"));
                     Call("SetEditMode", true);
                     relief.ClearAll();
                     _wait = 3;
                     break;
-                case 8:
+                case 10:
                     Check(!relief.HasEdits, "relevo original restaurado");
                     relief.Undo();
                     Check(relief.HasEdits, "desfazer o 'relevo original' traz as edições de volta");

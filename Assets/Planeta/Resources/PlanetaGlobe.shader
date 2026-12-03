@@ -57,6 +57,7 @@ Shader "Planeta/Globe"
                 float2 uv : TEXCOORD0;
                 float3 nObj : TEXCOORD1;
                 float3 viewObj : TEXCOORD2;
+                float3 sphereN : TEXCOORD3;   // normal da esfera lisa (sem relevo), para a borda de atmosfera
                 UNITY_VERTEX_OUTPUT_STEREO
             };
 
@@ -70,6 +71,7 @@ Shader "Planeta/Globe"
                 o.uv = v.uv;
                 o.nObj = v.normal;
                 o.viewObj = ObjSpaceViewDir(v.vertex);
+                o.sphereN = v.vertex.xyz;
                 return o;
             }
 
@@ -234,7 +236,8 @@ Shader "Planeta/Globe"
                     shade = 0.2 + 0.8 * daylight;
                 }
 
-                float rim = pow(1.0 - saturate(dot(n, v)), 3.0);
+                // borda pela esfera lisa: encostas íngremes do relevo exagerado não ganham brilho azul
+                float rim = pow(1.0 - saturate(dot(normalize(i.sphereN), v)), 3.0);
                 float3 atmosphere = float3(0.35, 0.6, 1.0) * rim * (0.25 + 0.75 * daylight) * 0.8;
 
                 return fixed4(col * shade + atmosphere, 1);

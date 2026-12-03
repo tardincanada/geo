@@ -238,6 +238,7 @@ namespace Planeta
             get
             {
                 if (_lightOverride >= 0) return _lightOverride;
+                if (_editMode) return 2;   // editando: luz total, para esculpir também no lado da noite
                 return (!_paused && Speeds[_speedIndex] >= 1f) ? 1 : 0;
             }
         }
