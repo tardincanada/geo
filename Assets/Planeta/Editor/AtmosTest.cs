@@ -159,6 +159,11 @@ namespace Planeta
                 ("Gates 14N 74.5E", 14, 74.5f, 3000), ("Decã 17N 77E", 17, 77, 700),
                 ("Noruega 61N 6E", 61, 6, 2000), ("Suécia 61N 16E", 61, 16, 600),
                 ("Himalaia sul 27N 89E", 27, 89, 3000), ("Tibete 32N 88E", 32, 88, 300) };
+            // CERES EBAF (climatologia mensal, na malha do cubo N=48): nuvens %, SW refletido no topo, OLR, sol no topo, SW no chão
+            short[] ceres = null;
+            var ceresTa = Resources.Load<TextAsset>("obs_ceres");
+            if (ceresTa != null && ceresTa.bytes.Length == 5 * 12 * atm.NC * 2) { ceres = new short[5 * 12 * atm.NC]; Buffer.BlockCopy(ceresTa.bytes, 0, ceres, 0, ceresTa.bytes.Length); }
+            var cerM = ceres != null ? new double[5 * 12 * atm.NC] : null;
             var oroCell = new int[oroPts.Length]; var oroP = new double[oroPts.Length]; int oroN = 0;
             for (int k = 0; k < oroPts.Length; k++) oroCell[k] = g.LocateLatLon(oroPts[k].lat, oroPts[k].lon, out _, out _);
             float T2(int c) => atm.SfcDiag[c].w;
@@ -221,6 +226,16 @@ namespace Planeta
                     }
                     if (mo == 0) cityJanN++;
                     for (int k = 0; k < oroPts.Length; k++) oroP[k] += atm.SfcDiag3[oroCell[k]].x * 86400.0 * 365.24;
+                    if (cerM != null)
+                        for (int c = 0; c < atm.NC; c++)
+                        {
+                            int bm = mo * atm.NC + c, st = 12 * atm.NC;
+                            cerM[bm] += atm.SfcDiag3[c].z * 100.0;
+                            cerM[st + bm] += atm.SfcDiag2[c].w;
+                            cerM[2 * st + bm] += atm.SfcDiag[c].y;
+                            cerM[3 * st + bm] += atm.InsolationTop[c];
+                            cerM[4 * st + bm] += atm.SfcDiag2[c].x / Math.Max(0.05, 1.0 - atm.SfcDiag[c].z);
+                        }
                     oroN++;
                 }
                 for (int v = 0; v < atm.NV; v++)
@@ -352,6 +367,7 @@ namespace Planeta
                 var oroLine = new StringBuilder("chuva a barlavento/sotavento, mm/ano (real):");
                 for (int k = 0; k < oroPts.Length; k++) oroLine.Append($" {oroPts[k].n} {oroP[k] / Math.Max(1, oroN):0} ({oroPts[k].mm:0});");
                 Log(oroLine.ToString());
+                if (cerM != null) LogCeres(atm, g, ceres, cerM, modN);
                 var oLand = ObsGrid.Load("obs_t2m_terra");
                 float[][] obsLand = null;
                 if (oLand != null)
@@ -380,6 +396,62 @@ namespace Planeta
         }
 
         /// <summary>Floresta agora / pedida pelo clima e o verão do modelo, por região (para ver a vegetação andar ano a ano).</summary>
+        /// <summary>Compara nuvens e radiação com o CERES EBAF: médias globais, faixas de latitude e regiões (DJF/JJA).</summary>
+        static void LogCeres(AtmosphereModel atm, CubeGrid g, short[] obs, double[] mdl, int[] nMo)
+        {
+            int nc = atm.NC, st = 12 * nc;
+            string[] nm = { "nuvens %", "SW refletido", "OLR", "sol no topo", "SW no chão" };
+            double M(int f, int m, int c) => mdl[f * st + m * nc + c] / Math.Max(1, nMo[m]);
+            double O(int f, int m, int c) => obs[f * st + m * nc + c] / 10.0;
+            var sb = new StringBuilder("CERES, média global anual modelo/real:");
+            for (int f = 0; f < 5; f++)
+            {
+                double a = 0, b = 0, w = 0;
+                for (int c = 0; c < nc; c++) for (int m = 0; m < 12; m++) { if (nMo[m] == 0) continue; a += M(f, m, c) * g.Area[c]; b += O(f, m, c) * g.Area[c]; w += g.Area[c]; }
+                sb.Append($" {nm[f]} {a / w:0.0}/{b / w:0.0};");
+            }
+            Log(sb.ToString());
+            foreach (int f in new[] { 0, 1, 2, 4 })
+            {
+                var zb = new StringBuilder($"CERES {nm[f]} por faixa (ano, modelo/real), 75S..75N:");
+                for (int b = -75; b <= 75; b += 15)
+                {
+                    double a = 0, o = 0, w = 0;
+                    for (int c = 0; c < nc; c++)
+                    {
+                        if (Math.Abs(g.Lat[c] - b) > 7.5f) continue;
+                        for (int m = 0; m < 12; m++) { if (nMo[m] == 0) continue; a += M(f, m, c) * g.Area[c]; o += O(f, m, c) * g.Area[c]; w += g.Area[c]; }
+                    }
+                    zb.Append($" {b}:{a / w:0}/{o / w:0}");
+                }
+                Log(zb.ToString());
+            }
+            var regs = new (string n, float lat0, float lat1, float lon0, float lon1)[] {
+                ("Amazônia", -10, 2, -70, -50), ("Congo", -5, 5, 12, 28), ("Saara", 18, 30, -10, 25), ("Arábia", 18, 28, 40, 55), ("Índia", 15, 28, 72, 88),
+                ("Indonésia", -8, 5, 95, 125), ("estratos Peru", -25, -10, -90, -75), ("estratos Califórnia", 18, 32, -135, -118), ("Pacífico equatorial", -5, 5, -170, -110),
+                ("Oceano Austral", -62, -48, -180, 180), ("Ártico", 70, 90, -180, 180), ("Sibéria", 55, 70, 90, 140), ("Canadá", 55, 70, -120, -80), ("Grandes Planícies", 33, 45, -105, -92), ("China leste", 25, 40, 105, 122) };
+            int[][] seasons = { new[] { 11, 0, 1 }, new[] { 5, 6, 7 } };
+            foreach (var r in regs)
+            {
+                var rb = new StringBuilder($"CERES {r.n} DJF | JJA, modelo/real:");
+                for (int si = 0; si < 2; si++)
+                {
+                    rb.Append(si == 0 ? "" : " |");
+                    foreach (int f in new[] { 0, 1, 4 })
+                    {
+                        double a = 0, o = 0, w = 0;
+                        for (int c = 0; c < nc; c++)
+                        {
+                            if (g.Lat[c] < r.lat0 || g.Lat[c] > r.lat1 || g.Lon[c] < r.lon0 || g.Lon[c] > r.lon1) continue;
+                            foreach (int m in seasons[si]) { if (nMo[m] == 0) continue; a += M(f, m, c) * g.Area[c]; o += O(f, m, c) * g.Area[c]; w += g.Area[c]; }
+                        }
+                        if (w > 0) rb.Append($" {nm[f]} {a / w:0}/{o / w:0};");
+                    }
+                }
+                Log(rb.ToString());
+            }
+        }
+
         static string VegYearLine(AtmosphereModel atm)
         {
             atm.ReadVegetation(); atm.ReadLand();
