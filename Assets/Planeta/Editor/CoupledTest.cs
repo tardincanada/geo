@@ -130,7 +130,6 @@ namespace Planeta
             atm.CloudCold = Env("PLANETA_ATMOS_CLOUDCOLD", atm.CloudCold);
             atm.BlockScale = Env("PLANETA_ATMOS_BLOCK", atm.BlockScale);
             atm.CloudAlb = Env("PLANETA_ATMOS_CLOUDALB", atm.CloudAlb); atm.RhCloud = Env("PLANETA_ATMOS_RHCLOUD", atm.RhCloud); atm.RhCloudHigh = Env("PLANETA_ATMOS_RHCLOUDHIGH", atm.RhCloudHigh);
-            Log($"nuvens: albedo {atm.CloudAlb}, UR baixas {atm.RhCloud} altas {atm.RhCloudHigh}, freeze-dry {atm.FreezeDryQ}, estratos {atm.LtsCloud}, absorção do sol {atm.AbsSwDry}/{atm.AbsSwVap}, montanhas {atm.BlockScale}");
             atm.LtsCloud = Env("PLANETA_ATMOS_LTS", atm.LtsCloud); atm.FreezeDryQ = Env("PLANETA_ATMOS_FREEZEDRY", atm.FreezeDryQ); atm.AbsSwDry = Env("PLANETA_ATMOS_ABSDRY", atm.AbsSwDry); atm.AbsSwVap = Env("PLANETA_ATMOS_ABSVAP", atm.AbsSwVap);
             atm.OroScale = Env("PLANETA_ATMOS_ORO", atm.OroScale); atm.OroLift = Env("PLANETA_ATMOS_OROLIFT", atm.OroLift);
             atm.StableK = Env("PLANETA_ATMOS_STABLEK", atm.StableK);
@@ -138,6 +137,7 @@ namespace Planeta
             atm.TauDry = Env("PLANETA_ATMOS_TAUDRY", atm.TauDry);
             Log($"atmosfera: viscosidade {atm.Visc} m²/s, hiperviscosidade {atm.Visc4} m⁴/s, esponja {atm.SpongePerDay}/dia, arrasto do vento x{atm.DragScale}");
             Log($"atmosfera: convecção Betts-Miller {atm.BmTau} s, nuvens de convecção x{atm.ConvCloud}");
+            Log($"nuvens: albedo {atm.CloudAlb}, UR baixas {atm.RhCloud} altas {atm.RhCloudHigh}, freeze-dry {atm.FreezeDryQ}, estratos {atm.LtsCloud}, absorção do sol {atm.AbsSwDry}/{atm.AbsSwVap}, montanhas {atm.BlockScale}");
             atm.Setup();
             if (Environment.GetEnvironmentVariable("PLANETA_ATMOS_VEG") == "1")
             {
