@@ -14,6 +14,9 @@ Shader "Planeta/Globe"
         _SurfB ("Superfície vista do espaço (mês B)", 2D) = "black" {}
         _SurfBlend ("Mistura A-B", Float) = 0
         _SurfReady ("Imagens carregadas", Float) = 0
+        _EditTex ("Relevo editado (hipsométrico)", 2D) = "black" {}
+        _EditMask ("Onde houve edição", 2D) = "black" {}
+        _EditView ("Modo de edição do relevo", Float) = 0
     }
     SubShader
     {
@@ -36,6 +39,9 @@ Shader "Planeta/Globe"
             sampler2D _SurfB;
             float _SurfBlend;
             float _SurfReady;
+            sampler2D _EditTex;
+            sampler2D _EditMask;
+            float _EditView;
 
             struct appdata
             {
@@ -177,6 +183,10 @@ Shader "Planeta/Globe"
                 float3 sunDir = normalize(_SunDir.xyz);
 
                 float4 baseS = tex2D(_BaseTex, i.uv);   // rgb = relevo, a = terra (1) ou mar (0)
+                // relevo editado pelo jogador: no modo de edição, o mapa hipsométrico no globo todo;
+                // fora dele, só onde houve edição (a imagem de alta resolução não conhece o relevo novo)
+                float editW = max(_EditView, saturate(tex2D(_EditMask, i.uv).r * 3.0));
+                if (editW > 0) baseS = lerp(baseS, tex2D(_EditTex, i.uv), editW);
                 float4 sim = tex2D(_SimTex, i.uv);     // r = camada (0..1), g = neve na terra, b = insolação diária, a = gelo no mar
                 int layer = (int)round(_Layer);
                 // camadas de dados reais fixos: a neve e o gelo simulados não entram

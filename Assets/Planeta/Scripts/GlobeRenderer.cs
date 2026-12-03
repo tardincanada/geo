@@ -8,7 +8,7 @@ namespace Planeta
         KoppenObserved = 13, RealEarth = 14 }
 
     /// <summary>Malha do globo com relevo exagerado, textura do relevo e textura da simulação.</summary>
-    public class GlobeRenderer : MonoBehaviour
+    public partial class GlobeRenderer : MonoBehaviour
     {
         public float ReliefExaggeration = 30f;
         public const float EarthRadiusM = 6371000f;

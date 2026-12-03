@@ -20,6 +20,7 @@ namespace Planeta
             public Quaternion Rotation;
             public bool Grip, GripDown;
             public bool Trigger, TriggerDown;
+            public float TriggerValue;           // 0..1, gatilho analógico
             public bool Primary, PrimaryDown;     // A / X
             public bool Secondary, SecondaryDown; // B / Y
             public bool StickClick, StickClickDown;
@@ -45,13 +46,14 @@ namespace Planeta
             var dev = InputDevices.GetDeviceAtXRNode(node);
             bool prevGrip = h.Grip, prevTrig = h.Trigger, prevA = h.Primary, prevB = h.Secondary, prevS = h.StickClick;
             h.Valid = dev.isValid;
-            if (!h.Valid) { h.Grip = h.Trigger = h.Primary = h.Secondary = h.StickClick = h.AimValid = false; h.Stick = Vector2.zero; }
+            if (!h.Valid) { h.TriggerValue = 0f; h.Grip = h.Trigger = h.Primary = h.Secondary = h.StickClick = h.AimValid = false; h.Stick = Vector2.zero; }
             else
             {
                 dev.TryGetFeatureValue(CommonUsages.devicePosition, out h.Position);
                 dev.TryGetFeatureValue(CommonUsages.deviceRotation, out h.Rotation);
                 dev.TryGetFeatureValue(CommonUsages.gripButton, out h.Grip);
                 dev.TryGetFeatureValue(CommonUsages.triggerButton, out h.Trigger);
+                if (!dev.TryGetFeatureValue(CommonUsages.trigger, out h.TriggerValue)) h.TriggerValue = h.Trigger ? 1f : 0f;
                 dev.TryGetFeatureValue(CommonUsages.primaryButton, out h.Primary);
                 dev.TryGetFeatureValue(CommonUsages.secondaryButton, out h.Secondary);
                 dev.TryGetFeatureValue(CommonUsages.primary2DAxisClick, out h.StickClick);
@@ -81,7 +83,7 @@ namespace Planeta
 
         // ---------- Desktop ----------
 
-        public enum K { Pause, Layer, Faster, Slower, NextParam, PrevParam, Left, Right, Reset, Light, Recenter, Panel, Parallel }
+        public enum K { Pause, Layer, Faster, Slower, NextParam, PrevParam, Left, Right, Reset, Light, Recenter, Panel, Parallel, EditMode, Undo, Redo, ToolNext }
 
         public static bool KeyDown(K k)
         {
@@ -101,6 +103,10 @@ namespace Planeta
                 case K.Recenter: return kb.cKey.wasPressedThisFrame;
                 case K.Panel: return kb.hKey.wasPressedThisFrame;
                 case K.Parallel: return kb.oKey.wasPressedThisFrame;
+                case K.EditMode: return kb.eKey.wasPressedThisFrame;
+                case K.Undo: return CtrlHeld && !ShiftHeld && kb.zKey.wasPressedThisFrame;
+                case K.Redo: return CtrlHeld && (kb.yKey.wasPressedThisFrame || (ShiftHeld && kb.zKey.wasPressedThisFrame));
+                case K.ToolNext: return kb.tKey.wasPressedThisFrame;
             }
             return false;
 #elif ENABLE_LEGACY_INPUT_MANAGER
@@ -117,6 +123,10 @@ namespace Planeta
                 case K.Recenter: return Input.GetKeyDown(KeyCode.C);
                 case K.Panel: return Input.GetKeyDown(KeyCode.H);
                 case K.Parallel: return Input.GetKeyDown(KeyCode.O);
+                case K.EditMode: return Input.GetKeyDown(KeyCode.E);
+                case K.Undo: return CtrlHeld && !ShiftHeld && Input.GetKeyDown(KeyCode.Z);
+                case K.Redo: return CtrlHeld && (Input.GetKeyDown(KeyCode.Y) || (ShiftHeld && Input.GetKeyDown(KeyCode.Z)));
+                case K.ToolNext: return Input.GetKeyDown(KeyCode.T);
             }
             return false;
 #else
@@ -147,6 +157,49 @@ namespace Planeta
             return m.delta.ReadValue();
 #elif ENABLE_LEGACY_INPUT_MANAGER
             if (!Input.GetMouseButton(0)) return Vector2.zero;
+            return new Vector2(Input.GetAxis("Mouse X"), Input.GetAxis("Mouse Y")) * 10f;
+#else
+            return Vector2.zero;
+#endif
+        }
+
+        public static bool CtrlHeld
+        {
+            get
+            {
+#if ENABLE_INPUT_SYSTEM
+                var kb = Keyboard.current; return kb != null && (kb.leftCtrlKey.isPressed || kb.rightCtrlKey.isPressed);
+#elif ENABLE_LEGACY_INPUT_MANAGER
+                return Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl);
+#else
+                return false;
+#endif
+            }
+        }
+
+        public static bool ShiftHeld
+        {
+            get
+            {
+#if ENABLE_INPUT_SYSTEM
+                var kb = Keyboard.current; return kb != null && (kb.leftShiftKey.isPressed || kb.rightShiftKey.isPressed);
+#elif ENABLE_LEGACY_INPUT_MANAGER
+                return Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
+#else
+                return false;
+#endif
+            }
+        }
+
+        /// <summary>Movimento do mouse (pixels) enquanto o botão direito está pressionado.</summary>
+        public static Vector2 MouseDragRight()
+        {
+#if ENABLE_INPUT_SYSTEM
+            var m = Mouse.current;
+            if (m == null || !m.rightButton.isPressed) return Vector2.zero;
+            return m.delta.ReadValue();
+#elif ENABLE_LEGACY_INPUT_MANAGER
+            if (!Input.GetMouseButton(1)) return Vector2.zero;
             return new Vector2(Input.GetAxis("Mouse X"), Input.GetAxis("Mouse Y")) * 10f;
 #else
             return Vector2.zero;
