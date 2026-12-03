@@ -129,7 +129,7 @@ namespace Planeta
             atm.Diurnal = Environment.GetEnvironmentVariable("PLANETA_ATMOS_DIURNAL") == "1";
             atm.CloudCold = Env("PLANETA_ATMOS_CLOUDCOLD", atm.CloudCold);
             atm.BlockScale = Env("PLANETA_ATMOS_BLOCK", atm.BlockScale);
-            atm.LtsCloud = Env("PLANETA_ATMOS_LTS", atm.LtsCloud); atm.AbsSwDry = Env("PLANETA_ATMOS_ABSDRY", atm.AbsSwDry); atm.AbsSwVap = Env("PLANETA_ATMOS_ABSVAP", atm.AbsSwVap);
+            atm.LtsCloud = Env("PLANETA_ATMOS_LTS", atm.LtsCloud); atm.FreezeDryQ = Env("PLANETA_ATMOS_FREEZEDRY", atm.FreezeDryQ); atm.AbsSwDry = Env("PLANETA_ATMOS_ABSDRY", atm.AbsSwDry); atm.AbsSwVap = Env("PLANETA_ATMOS_ABSVAP", atm.AbsSwVap);
             atm.OroScale = Env("PLANETA_ATMOS_ORO", atm.OroScale); atm.OroLift = Env("PLANETA_ATMOS_OROLIFT", atm.OroLift);
             atm.StableK = Env("PLANETA_ATMOS_STABLEK", atm.StableK);
             atm.StableMin = Env("PLANETA_ATMOS_STABLEMIN", atm.StableMin);

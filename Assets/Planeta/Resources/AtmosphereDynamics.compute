@@ -43,6 +43,7 @@ float AbsSwDry, AbsSwVap; // sol absorvido no ar: parte fixa + parte do vapor (c
 float TauDry;         // infravermelho: espessura óptica dos gases bem misturados (CO2 incluído)
 float KappaVap;       // infravermelho: absorção do vapor (m²/kg)
 float CloudTau;       // infravermelho: espessura óptica de uma camada toda nublada
+float FreezeDryQ;     // nuvens baixas/médias x max(0.15, q/FreezeDryQ) no ar seco e frio; 0 desliga
 float LtsCloud;       // estratos pela estabilidade (Klein-Hartmann); 0 desliga
 float OroScale, OroLift;   // chuva orográfica das montanhas dentro da célula (0 desliga)
 StructuredBuffer<float2> OroR;   // [c] desvio-padrão do relevo (m), fração montanhosa / lado da célula (1/m)
@@ -465,6 +466,7 @@ void PhysicsCells(uint3 id : SV_DispatchThreadID)
         float rc = high ? RhCloudHigh : RhCloud;
         cf[k0] = SigmaMid[k0] > 0.15 ? saturate((rh - rc) / (1 - rc)) : 0;
         cf[k0] *= cf[k0];
+        if (FreezeDryQ > 0 && !high) cf[k0] *= clamp(q[k0] / FreezeDryQ, 0.15, 1.0);
         cfLw[k0] = CloudCold > 0 && !high ? cf[k0] * pow(saturate(Qsat(T[k0], p[k0]) / Qsat(273.15, p[k0])), CloudCold) : cf[k0];
         if (high) cHigh = max(cHigh, cf[k0]); else cLow = max(cLow, cf[k0]);
         pw += q[k0] * mass[k0];
@@ -474,12 +476,12 @@ void PhysicsCells(uint3 id : SV_DispatchThreadID)
     float prevP = SfcDiag3W[c].x * 86400.0;
     if (ConvCloud > 0 && prevP > 0.2) cLow = max(cLow, ConvCloud * saturate(0.245 + 0.125 * log(prevP)));
     // estratos a oeste dos continentes: ar quente por cima de ar frio do mar segura a umidade numa camada nublada
-    if (LtsCloud > 0 && kind < 0.5 && SstIn[c] > SeaIceT + 0.05)
+    if (LtsCloud > 0 && kind < 0.5 && SstIn[c] > SeaIceT + 0.05 && prevP < 1.5)   // só onde o ar desce e quase não chove
     {
         int k7 = 0; float dmin = 1;
         [unroll] for (int kq = 0; kq < K; kq++) { float dd = abs(SigmaMid[kq] - 0.7); if (dd < dmin) { dmin = dd; k7 = kq; } }
         float lts = T[k7] / ex[k7] - T[K - 1] / ex[K - 1];
-        cLow = max(cLow, LtsCloud * saturate(0.057 * lts - 0.5573));
+        cLow = max(cLow, LtsCloud * saturate(0.057 * lts - 0.5573) * saturate(1.5 - prevP));
     }
     float cloud = 1 - (1 - cLow) * (1 - cHigh);
 
