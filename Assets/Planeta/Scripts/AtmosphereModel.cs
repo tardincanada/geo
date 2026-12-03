@@ -92,8 +92,14 @@ namespace Planeta
         public float BlockScale = 0f;
         /// <summary>Desvio-padrão do relevo dentro de cada célula (m), da curva de altitudes.</summary>
         public float[] SubgridStdM;
+        /// <summary>
+        /// Chuva orográfica das montanhas menores que a célula: o ar das duas camadas de baixo que cruza o relevo
+        /// (taxa |u| · fração montanhosa / lado da célula) sobe OroLift desvios-padrão e perde o vapor que passa da
+        /// saturação. O ar sai mais seco: a sombra de chuva aparece a sotavento pelo próprio transporte. 0 = desligado.
+        /// </summary>
+        public float OroScale = 0f, OroLift = 1.5f;
         CubeTerrain _terrain;
-        ComputeBuffer _block;
+        ComputeBuffer _block, _oro;
         public float WinFrac = 0.12f, WinKappa = 0.02f, WinTauDry = 0.05f;
         public float CLand = 1e6f, CIce = 2e6f;
         /// <summary>Capacidade térmica da superfície coberta de neve funda (a neve isola o solo).</summary>
@@ -186,7 +192,7 @@ namespace Planeta
 
             SurfaceElevM = new float[NC]; SubgridStdM = new float[NC]; _terrain = terrain;
             for (int c = 0; c < NC; c++) { SurfaceElevM[c] = terrain != null ? terrain.Surface(c) : 0f; SubgridStdM[c] = terrain != null ? terrain.SubgridStd(c) : 0f; }
-            _block = new ComputeBuffer(Layers * grid.VertexCount, 4);
+            _block = new ComputeBuffer(Layers * grid.VertexCount, 4); _oro = new ComputeBuffer(NC, 8);
             Ps = new float[NC]; PT = new float[Layers * NC]; Vel = new Vector3[Layers * NV];
             PQ = new float[Layers * NC]; SfcDiag3 = new Vector4[NC]; Land = new Vector4[NC];
             SfcDiag = new Vector4[NC]; SfcDiag2 = new Vector4[NC]; Stress = new Vector3[NV];
@@ -308,6 +314,17 @@ namespace Planeta
                 }
             _block.SetData(blk);
             Bind(_kPhV, "BlockR", _block);
+            // chuva orográfica: desvio-padrão do relevo e fração montanhosa (acima de média + 1 desvio) / lado da célula
+            var oro = new Vector2[NC];
+            if (_terrain != null)
+                for (int c = 0; c < NC; c++)
+                {
+                    float sd = SubgridStdM[c];
+                    if (sd < 30f) continue;
+                    oro[c] = new Vector2(sd, _terrain.FracAbove(c, SurfaceElevM[c] + sd) / (float)(Math.Sqrt(g.Area[c]) * R));
+                }
+            _oro.SetData(oro);
+            Bind(_kPhC, "OroR", _oro);
             UploadVeg(); _vegBase.SetData(new Vector4[NC]);
             Bind(_kPhV, "VertCells", _vertCells, "SfcKind", _kind, "SstIn", _sst, "StressW", _stress, "StressAccW", _stressAcc);
             _cs.SetBuffer(_kPhC, "AccW", _acc);
@@ -426,7 +443,7 @@ namespace Planeta
                 PblSigma, PblRatePerDay / day, SpongePerDay / day,
                 HsT0, HsDTy, HsDThz, HsKaPerDay / day, HsKsPerDay / day, HsKfPerDay / day, HsSigmaB,
                 HeldSuarez ? 1f : 0f, CSnow, StableK, StableMin, KIce, BmTau, BmRh, ConvCloud, Visc4 * Mathf.Pow((float)(RadiusM / 6.371e6), 4f), DragScale, ReEvap, WinFrac, WinKappa, WinTauDry, VapPresN,
-                VegetationOn ? 1f : 0f, VegetationDynamic ? VegYears : 0f, VegGrassYears, VegLossYears, VegYearNo(), VegetationAnchored ? 1f : 0f, AlbBare, AlbGrass, AlbForest, AlbSnowOpen, AlbSnowForest, CloudCold, BlockScale
+                VegetationOn ? 1f : 0f, VegetationDynamic ? VegYears : 0f, VegGrassYears, VegLossYears, VegYearNo(), VegetationAnchored ? 1f : 0f, AlbBare, AlbGrass, AlbForest, AlbSnowOpen, AlbSnowForest, CloudCold, BlockScale, OroScale, OroLift
             };
         }
 
@@ -440,7 +457,7 @@ namespace Planeta
             "PblSigma", "PblRate", "SpongeRate",
             "HsT0", "HsDTy", "HsDThz", "HsKa", "HsKs", "HsKf", "HsSigmaB",
             null, "CSnow", "StableK", "StableMin", "KIce", "BmTau", "BmRh", "ConvCloud", "Visc4", "DragScale", "ReEvap", "WinFrac", "WinKappa", "WinTauDry", "VapPresN",
-            "VegOn", "VegYears", "VegGrassYears", "VegLossYears", "VegYearNo", "VegAnchor", "AlbBare", "AlbGrass", "AlbForest", "AlbSnowOpen", "AlbSnowForest", "CloudCold", "BlockScale"
+            "VegOn", "VegYears", "VegGrassYears", "VegLossYears", "VegYearNo", "VegAnchor", "AlbBare", "AlbGrass", "AlbForest", "AlbSnowOpen", "AlbSnowForest", "CloudCold", "BlockScale", "OroScale", "OroLift"
         };
 
         void RebuildCommands(float[] key)
@@ -905,7 +922,7 @@ namespace Planeta
                                       _cellVert, _cellNb, _edgeLen, _diffW, _edgeN, _edgeT, _area, _phiS, _cellPos,
                                       _vertCells, _vertNb, _gw, _lapW, _vertPos, _cor, _sigMid, _dSig, _sigInt,
                                       _insol, _kind, _sst, _iceH, _sfcDiag, _sfcDiag2, _stress,
-                                      _pq0, _pqA, _pqB, _pqC, _dpq, _land, _sfcDiag3, _acc, _stressAcc, _veg, _vegBase, _block })
+                                      _pq0, _pqA, _pqB, _pqC, _dpq, _land, _sfcDiag3, _acc, _stressAcc, _veg, _vegBase, _block, _oro })
                 b?.Release();
         }
     }

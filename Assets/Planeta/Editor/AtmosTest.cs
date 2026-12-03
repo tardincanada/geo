@@ -64,6 +64,7 @@ namespace Planeta
             atm.Diurnal = Environment.GetEnvironmentVariable("PLANETA_ATMOS_DIURNAL") == "1";
             atm.CloudCold = Env("PLANETA_ATMOS_CLOUDCOLD", atm.CloudCold);
             atm.BlockScale = Env("PLANETA_ATMOS_BLOCK", atm.BlockScale);
+            atm.OroScale = Env("PLANETA_ATMOS_ORO", atm.OroScale); atm.OroLift = Env("PLANETA_ATMOS_OROLIFT", atm.OroLift);
             {
                 var sbS = new StringBuilder($"montanhas dentro da célula (bloqueio x{atm.BlockScale}): altitude média / desvio-padrão (m):");
                 foreach (var (nm, la, lo) in new (string, float, float)[] { ("Rochosas 40N 106W", 40, -106), ("Rochosas 50N 116W", 50, -116), ("Andes 20S 68W", -20, -68), ("Tibete 32N 88E", 32, 88), ("Himalaia 28N 85E", 28, 85), ("Alpes 46N 9E", 46, 9), ("Planícies 38N 98W", 38, -98) })
@@ -151,6 +152,15 @@ namespace Planeta
                 ("Winnipeg", 49.9f, -97.1f, -16f), ("Pequim", 39.9f, 116.4f, -3f), ("Xangai", 31.2f, 121.5f, 4.5f), ("Almaty", 43.2f, 76.9f, -5f), ("Novosibirsk", 55.0f, 82.9f, -17f) };
             var cityCell = new int[cityPts.Length]; var cityJan = new double[cityPts.Length]; var citySnow = new int[cityPts.Length]; int cityJanN = 0;
             for (int k = 0; k < cityPts.Length; k++) cityCell[k] = g.LocateLatLon(cityPts[k].lat, cityPts[k].lon, out _, out _);
+            // chuva a barlavento e a sotavento (mm/ano, valor real aproximado)
+            var oroPts = new (string n, float lat, float lon, float mm)[] {
+                ("Cascatas oeste 47N 123W", 47, -123, 2000), ("Cascatas leste 46.5N 119W", 46.5f, -119, 250),
+                ("Chile 40S 73W", -40, -73, 2000), ("Patagônia 40S 69W", -40, -69, 250),
+                ("Gates 14N 74.5E", 14, 74.5f, 3000), ("Decã 17N 77E", 17, 77, 700),
+                ("Noruega 61N 6E", 61, 6, 2000), ("Suécia 61N 16E", 61, 16, 600),
+                ("Himalaia sul 27N 89E", 27, 89, 3000), ("Tibete 32N 88E", 32, 88, 300) };
+            var oroCell = new int[oroPts.Length]; var oroP = new double[oroPts.Length]; int oroN = 0;
+            for (int k = 0; k < oroPts.Length; k++) oroCell[k] = g.LocateLatLon(oroPts[k].lat, oroPts[k].lon, out _, out _);
             float T2(int c) => atm.SfcDiag[c].w;
             var sw = Stopwatch.StartNew();
             float maxWind = 0f;
@@ -210,6 +220,8 @@ namespace Planeta
                         if (atm.Land[cc].y > 1f) citySnow[k]++;
                     }
                     if (mo == 0) cityJanN++;
+                    for (int k = 0; k < oroPts.Length; k++) oroP[k] += atm.SfcDiag3[oroCell[k]].x * 86400.0 * 365.24;
+                    oroN++;
                 }
                 for (int v = 0; v < atm.NV; v++)
                 {
@@ -337,6 +349,9 @@ namespace Planeta
                 var cityLine = new StringBuilder($"cidades, janeiro médio °C (real) e dias com neve no chão em {(days - days / 2):0} dias:");
                 for (int k = 0; k < cityPts.Length; k++) cityLine.Append($" {cityPts[k].n} {cityJan[k] / Math.Max(1, cityJanN):0.0} ({cityPts[k].jan:0.0}) neve {citySnow[k]};");
                 Log(cityLine.ToString());
+                var oroLine = new StringBuilder("chuva a barlavento/sotavento, mm/ano (real):");
+                for (int k = 0; k < oroPts.Length; k++) oroLine.Append($" {oroPts[k].n} {oroP[k] / Math.Max(1, oroN):0} ({oroPts[k].mm:0});");
+                Log(oroLine.ToString());
                 var oLand = ObsGrid.Load("obs_t2m_terra");
                 float[][] obsLand = null;
                 if (oLand != null)
