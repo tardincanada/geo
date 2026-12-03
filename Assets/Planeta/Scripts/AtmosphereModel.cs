@@ -103,7 +103,7 @@ namespace Planeta
         public float LtsCloud = 0f;
         /// <summary>"Freeze-dry" (Vavrus e Waliser 2008): no ar muito seco e frio, as nuvens baixas e médias caem como
         /// max(0,15, q / FreezeDryQ). Corrige o céu fechado demais do inverno polar. 0 = desligado (o artigo usa 0,003 kg/kg).</summary>
-        public float FreezeDryQ = 0f;
+        public float FreezeDryQ = 0.003f;   // ligado: inverno polar com céu aberto (AMIP: RMS terra DJF 5,5 → 4,1)
         CubeTerrain _terrain;
         ComputeBuffer _block, _oro;
         public float WinFrac = 0.12f, WinKappa = 0.02f, WinTauDry = 0.05f;

@@ -476,12 +476,13 @@ void PhysicsCells(uint3 id : SV_DispatchThreadID)
     float prevP = SfcDiag3W[c].x * 86400.0;
     if (ConvCloud > 0 && prevP > 0.2) cLow = max(cLow, ConvCloud * saturate(0.245 + 0.125 * log(prevP)));
     // estratos a oeste dos continentes: ar quente por cima de ar frio do mar segura a umidade numa camada nublada
-    if (LtsCloud > 0 && kind < 0.5 && SstIn[c] > SeaIceT + 0.05 && prevP < 1.5)   // só onde o ar desce e quase não chove
+    float pAvg = LandRW[c].x;   // no mar, land.x guarda a chuva média de ~3 dias (mm/dia); a terra usa x para o solo
+    if (LtsCloud > 0 && kind < 0.5 && SstIn[c] > SeaIceT + 0.05 && pAvg < 1.5)   // só onde o ar desce e quase não chove
     {
         int k7 = 0; float dmin = 1;
         [unroll] for (int kq = 0; kq < K; kq++) { float dd = abs(SigmaMid[kq] - 0.7); if (dd < dmin) { dmin = dd; k7 = kq; } }
         float lts = T[k7] / ex[k7] - T[K - 1] / ex[K - 1];
-        cLow = max(cLow, LtsCloud * saturate(0.057 * lts - 0.5573) * saturate(1.5 - prevP));
+        cLow = max(cLow, LtsCloud * saturate(0.057 * lts - 0.5573) * saturate(1.5 - pAvg));
     }
     float cloud = 1 - (1 - cLow) * (1 - cHigh);
 
@@ -766,6 +767,7 @@ void PhysicsCells(uint3 id : SV_DispatchThreadID)
         PTRW[k9 * NC + c] = ps * T[k9] / ex[k9];
         PQRW[k9 * NC + c] = ps * max(q[k9], 0.0);
     }
+    if (kind < 0.5) land.x += (precip * 86400.0 - land.x) * min(Dt / (3.0 * 86400.0), 1.0);
     land.w = Ts;
     LandRW[c] = land;
     // ar a 2 m: perfil logarítmico (neutro) entre o chão e o meio da camada de baixo
