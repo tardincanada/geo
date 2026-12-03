@@ -89,7 +89,7 @@ namespace Planeta
         /// relevo acima delas (pela curva de altitudes do CubeTerrain), taxa = BlockScale · fração · |u| / lado da célula.
         /// Represa o ar frio atrás das cordilheiras e freia o vento. 0 = desligado.
         /// </summary>
-        public float BlockScale = 0f;
+        public float BlockScale = 3f;
         /// <summary>Desvio-padrão do relevo dentro de cada célula (m), da curva de altitudes.</summary>
         public float[] SubgridStdM;
         /// <summary>
