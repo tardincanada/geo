@@ -137,6 +137,12 @@ namespace Planeta
             var swPrep = Stopwatch.StartNew();
             runner.PrepareBlocking(null);
             var climate = runner.Climate; var ocean = runner.Ocean;
+            // teste: camada de mistura sazonal ligada só nos anos medidos (a partida é a de sempre)
+            if (Environment.GetEnvironmentVariable("PLANETA_MLD") == "1") {
+                climate.SeasonalMixedLayer = true;
+                if (float.TryParse(Environment.GetEnvironmentVariable("PLANETA_MLD_MIN"), NumberStyles.Float, Inv, out float mm)) climate.MldMinFrac = mm;
+                Log($"camada de mistura sazonal LIGADA (teste), MldMinFrac {climate.MldMinFrac}");
+            }
             var cg = climate.Grid; var og = ocean.Grid;
             var map = SimulationRunner.ClimateToOceanVertex(runner.Planet);
             string startFrom = runner.LoadedStartFrom;

@@ -26,8 +26,9 @@ namespace Planeta
         static readonly float[] Speeds = { 1f / 24f, 0.25f, 1f, 5f, 15f, 30f, 60f, 120f }; // dias simulados por segundo
         static readonly string[] SpeedNames = { "1 hora/s", "6 horas/s", "1 dia/s", "5 dias/s", "15 dias/s", "1 mês/s", "2 meses/s", "4 meses/s" };
         static readonly string[] LayerNames = { "Natural", "Temperatura agora", "Temperatura média do ano", "Insolação (média do dia)", "Albedo", "Correntes do oceano", "Profundidade da termoclina", "Salinidade do mar", "Densidade e afundamento",
-                                                       "Temperatura do mar", "Temperatura do ar", "Umidade relativa", "Água no ar" };
-        const int LayerCount = 13;
+                                                       "Temperatura do mar", "Temperatura do ar", "Umidade relativa", "Água no ar",
+                                                       "Zonas climáticas (Köppen real)", "Terra vista do espaço (real)" };
+        const int LayerCount = 15;
         static readonly string[] MonthNames = { "jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez" };
         static readonly int[] MonthStart = { 0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334 };
         static readonly string[] ShadeNames = { "dia e noite", "média do dia", "luz total" };
@@ -43,6 +44,9 @@ namespace Planeta
         CurrentParticles _particles;
         bool _errorLogged;
         GlobeRenderer _globe;
+        SurfaceImagery _imagery;
+        int _monthMode = -2;          // camada "Terra vista do espaço": -2 segue a simulação, -1 animação, 0..11 mês fixo
+        float _animMonth;
         Transform _globeT, _rig, _sun;
         Camera _cam;
         Transform _leftMarker, _rightMarker;
@@ -122,6 +126,7 @@ namespace Planeta
             _globeT = go.transform;
             _globe = go.AddComponent<GlobeRenderer>();
             _globe.Build(_earth);
+            _imagery = go.AddComponent<SurfaceImagery>();
             _globe.SetGrids(_runner.Climate.Grid, _runner.Ocean.Grid);
             _globeT.localScale = Vector3.one * GlobeRadius;
             // posição inicial; em VR é recentralizada à frente da cabeça
@@ -249,7 +254,9 @@ namespace Planeta
         void UpdateVisuals()
         {
             var sunLocal = SunDirLocal();
+            _globe.SetLayer(_layer);
             if (Ready) _globe.UpdateFromSnapshot(_snap, _layer, ShadeMode, sunLocal);
+            if (_layer == DataLayer.RealEarth) UpdateSurfaceImages();
             _globe.SetLighting(ShadeMode, sunLocal);
             _particles.gameObject.SetActive(Ready && _layer == DataLayer.Currents);
 
@@ -261,6 +268,25 @@ namespace Planeta
             PlacePanel();
             DrawPanel();
             UpdatePickMarker();
+        }
+
+        /// <summary>Posição no ano em meses (0 a 12) para as imagens da superfície.</summary>
+        float SurfaceMonthPos()
+        {
+            if (_monthMode >= 0) return _monthMode + 0.5f;
+            if (_monthMode == -1) return _animMonth;
+            double day = _snap != null ? _snap.Day : 0.0;
+            double doy = day - Math.Floor(day / ClimateModel.DaysPerYear) * ClimateModel.DaysPerYear;
+            return (float)(doy / ClimateModel.DaysPerYear * 12.0);
+        }
+
+        void UpdateSurfaceImages()
+        {
+            if (_monthMode == -1) _animMonth = Mathf.Repeat(_animMonth + Time.deltaTime, 12f);   // um ano em 12 s
+            float pos = SurfaceMonthPos();
+            _imagery.EnsureLoading(Mathf.FloorToInt(pos));
+            _imagery.Pick(pos, out var a, out var b, out float blend);
+            _globe.SetSurfaceImages(a, b, blend);
         }
 
         string Title()

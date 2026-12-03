@@ -1,0 +1,3 @@
+NASA Blue Marble Next Generation w/ Topography (2004), 5400x2700, um mês por arquivo.
+Crédito: Reto Stöckli, NASA Earth Observatory. Domínio público (NASA).
+Gerado por Tools/fetch_camadas_reais.py.

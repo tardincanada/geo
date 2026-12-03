@@ -100,7 +100,7 @@ namespace Planeta
                 if (area[b] > 0.01)
                 {
                     int c0 = Array.IndexOf(_basin, b);
-                    sb.Append($" ({Grid.Lat[c0]:0},{Grid.Lon[c0]:0}) {area[b] / (4 * Math.PI) * 100:0.0}% água funda {Math.Max(DeepFloor, _basinMinLast[b]):0.0} °C;");
+                    sb.Append($" ({Grid.Lat[c0]:0},{Grid.Lon[c0]:0}) {area[b] / (4 * Math.PI) * 100:0.0}% água funda {(_basinOpen[b] ? DeepFloor : Math.Max(DeepFloor, _basinMinLast[b])):0.0} °C;");
                 }
             return sb.ToString();
         }
@@ -136,6 +136,12 @@ namespace Planeta
                         for (int e = 0; e < 4; e++) { int j = Grid.Nb[4 * i + e]; if (_basin[j] >= 0) { nb[i] = _basin[j]; break; } }
                 _basin = nb;
             }
+            // a bacia maior (e qualquer uma com mais de BasinMaxFrac do planeta) é o oceano aberto: água funda = piso
+            var bArea = new double[_basinCount]; double tot = 0;
+            for (int i = 0; i < Count; i++) { tot += Grid.Area[i]; if (_basin[i] >= 0) bArea[_basin[i]] += Grid.Area[i]; }
+            int big = 0; for (int b = 1; b < _basinCount; b++) if (bArea[b] > bArea[big]) big = b;
+            _basinOpen = new bool[_basinCount];
+            for (int b = 0; b < _basinCount; b++) _basinOpen[b] = b == big || bArea[b] > BasinMaxFrac * tot;
             _basinMinNow = new float[_basinCount]; _basinMinLast = new float[_basinCount];
             for (int b = 0; b < _basinCount; b++) { _basinMinNow[b] = 99f; _basinMinLast[b] = 99f; }
             _basinYear = -1;
@@ -144,7 +150,53 @@ namespace Planeta
         /// <summary>Água funda do oceano aberto: UpwellTAtm com atmosfera, UpwellT no modo simples.</summary>
         float DeepFloor => AtmosphereFluxes ? UpwellTAtm : UpwellT;
 
+        // ---------- Camada de mistura sazonal ----------
+        /// <summary>
+        /// Camada de mistura que muda com a estação: quando o mar ganha calor ela fica rasa (aquece rápido, como no verão
+        /// real), quando perde ela afunda e mistura a água guardada embaixo (o frio do inverno passado). A coluna de
+        /// MixDepth (60 m) guarda o calor total; só a parte de cima troca com o ar. Desligada por padrão.
+        /// </summary>
+        public bool SeasonalMixedLayer = false;
+        /// <summary>Espessura mínima da camada, como fração de MixDepth (0,7 = 42 m; 0,4 aquecia demais os verões do mar).</summary>
+        public float MldMinFrac = 0.7f;
+        /// <summary>Dias para a camada ficar rasa quando o mar aquece e para afundar quando esfria.</summary>
+        public float MldShoalDays = 10f, MldDeepenDays = 30f;
+        float[] _mls;   // espessura da camada de mistura / MixDepth (MldMinFrac..1)
+        float[] _tb;    // temperatura da água guardada embaixo da camada (°C)
+
+        float MixScale(int i) => SeasonalMixedLayer && _mls != null ? _mls[i] : 1f;
+
+        /// <summary>Depois do passo da água aberta: a camada fica rasa ou afunda e troca água com a de baixo (conserva o calor).</summary>
+        float MixLayerStep(int i, float t, float tn, float dt, bool iced)
+        {
+            if (!SeasonalMixedLayer) return tn;
+            if (_mls == null) { _mls = new float[Count]; _tb = new float[Count]; for (int k = 0; k < Count; k++) { _mls[k] = 1f; _tb[k] = T[k]; } }
+            float s = _mls[i];
+            if (iced) { _mls[i] = 1f; _tb[i] = tn; return tn; }
+            bool warming = tn > t;
+            float target = warming ? MldMinFrac : 1f;
+            float tau = (warming ? MldShoalDays : MldDeepenDays) * 86400f;
+            float sn = s + (target - s) * Math.Min(1f, dt / tau);
+            if (sn > s)
+            {
+                // afunda: mistura a água de baixo
+                tn = (s * tn + (sn - s) * _tb[i]) / sn;
+                if (sn >= 0.999f) { sn = 1f; _tb[i] = tn; }
+            }
+            else if (sn < s)
+            {
+                // fica rasa: a água que sai da camada vai para baixo com a temperatura atual
+                float below = 1f - s, add = s - sn;
+                _tb[i] = (_tb[i] * below + tn * add) / (below + add);
+            }
+            _mls[i] = sn;
+            return tn;
+        }
+
         int _basinDay = -1;
+        bool[] _basinOpen;
+        /// <summary>Bacias maiores que esta fração da superfície contam como oceano aberto (só mares fechados têm água funda própria).</summary>
+        public float BasinMaxFrac = 0.05f;
         /// <summary>Fração mais fria da área de cada bacia cuja média dá a água funda (a água densa se forma nos cantos mais frios).</summary>
         public float BasinColdFrac = 0.25f;
 
@@ -192,7 +244,7 @@ namespace Planeta
             {
                 int b = _basin[i];
                 // a água funda vem do inverno mais frio da bacia (média dos cantos mais frios); no oceano aberto isso é o gelo (fica o piso)
-                _deepT[i] = b < 0 ? DeepFloor : Math.Max(DeepFloor, _basinMinLast[b]);
+                _deepT[i] = b < 0 || _basinOpen[b] ? DeepFloor : Math.Max(DeepFloor, _basinMinLast[b]);
             }
         }
         float[] _channel;    // por aresta: 1 se toca o canal (em todas as direções: na malha de cubo as arestas
@@ -459,7 +511,8 @@ namespace Planeta
             void Add(float x) { foreach (var b in BitConverter.GetBytes(x)) { h ^= b; h *= 16777619u; } }
             Add(PhysicsVersion); Add(Grid.N); Add(ObliquityDeg); Add(Eccentricity); Add(PerihelionLonDeg);
             Add(SolarConstant); Add(Co2Ppm); Add((float)RadiusM); Add(WindSpeed); Add(RotationSign); Add(OceanHeatFactor); Add(DeepOceanHeat); Add(UpwellT); Add(UpwellScaleM); Add(StartT != null ? 1f : 0f); Add(InversionDecoupling); Add(CoastDiffFactor); Add(SurfaceInversionK); Add(InversionSunWm2); Add(UpwellFactor);
-            if (BasinSillM > 0f) { Add(2f); Add(BasinSillM); Add(BasinColdFrac); }   // bacias no modo simples (só na chave quando ligado)
+            if (SeasonalMixedLayer) { Add(3f); Add(MldMinFrac); Add(MldShoalDays); Add(MldDeepenDays); }   // só na chave quando ligada
+            if (BasinSillM > 0f) { Add(2f); Add(BasinSillM); Add(BasinColdFrac); Add(BasinMaxFrac); }   // bacias no modo simples (só na chave quando ligado)
             if (AtmosphereFluxes) { Add(1f); Add(OceanDiffusion); Add(ChannelBlock); Add(IceDiffBlock); Add(ChannelWidenDeg); Add(UpwellTAtm); Add(ChannelTaperDeg); Add(BasinSillM); }   // só entra na chave quando ligado: não invalida as partidas salvas sem atmosfera
             for (int i = 0; i < Count; i++) { Add(_lapse[i]); h ^= (byte)((_ocean[i] ? 1 : 0) | (_sheet[i] ? 2 : 0)); h *= 16777619u; }
             return h;
@@ -573,7 +626,7 @@ namespace Planeta
                 if (_sheet[i] && a < AlbedoFrozen) a = AlbedoFrozen;
 
                 // mar aberto guarda calor na camada de mistura; o gelo isola conforme cobre a célula
-                float cOc = COcean * _mixFrac[i];
+                float cOc = COcean * _mixFrac[i] * (ocean ? MixScale(i) : 1f);
                 float cap = ocean ? cOc + frozen * (CLand - cOc) : CLand;
                 float oht = OceanHeatFactor * _carryFrac[i];   // calor levado pelas correntes, limitado pelo fundo
                 float k0 = dt / cap;
@@ -634,6 +687,7 @@ namespace Planeta
                     // mar aberto; abaixo de Tf, o frio extra vira gelo (calor latente), e a água fica em Tf
                     tn = t + net * k0 + diff + dt * (adv * oht + up) * COcean / cap + air;
                     if (tn < Tf) { IceThick[i] = (Tf - tn) * cap / RhoLIce; tn = Tf; }
+                    tn = MixLayerStep(i, t, tn, dt, IceThick[i] > 0f);
                 }
                 else
                 {
@@ -646,6 +700,7 @@ namespace Planeta
                     if (tn > 0f) { ice -= (tn - 0f) * cap / RhoLIce; tn = 0f; }   // derrete por cima
                     if (ice <= 0f) { tn = Tf + (-ice) * RhoLIce / cOc; ice = 0f; }   // sobra aquece a água
                     IceThick[i] = ice;
+                    if (SeasonalMixedLayer && _mls != null) { _mls[i] = 1f; _tb[i] = tn; }
                 }
                 _next[i] = tn;
                 Albedo[i] = a;
@@ -707,7 +762,7 @@ namespace Planeta
                     // calor que chega à água (W/m²): atmosfera (sob o gelo, o que o gelo conduz para cima e o
                     // derretimento por cima), vizinhos, correntes e água que sobe
                     // mar raso: camada de mistura e correntes limitadas pelo fundo (como no modo sem atmosfera)
-                    float cOc = COcean * Math.Max(0.25f, _mixFrac[i]);
+                    float cOc = COcean * Math.Max(0.25f, _mixFrac[i]) * MixScale(i);
                     float oht = OceanHeatFactor * _carryFrac[i];
                     float q = AtmHeat[i] + diff + COcean * (adv * oht + up);
                     if (Budget != null)
@@ -729,6 +784,7 @@ namespace Planeta
                         if (tn < Tf) { ice = (Tf - tn) * cOc / RhoLIce; tn = Tf; }   // o frio extra vira gelo
                     }
                     IceThick[i] = ice;
+                    tn = MixLayerStep(i, t, tn, dt, ice > 0f);
                     _next[i] = tn;
                 }
                 float ts = _next[i] - _lapse[i];
