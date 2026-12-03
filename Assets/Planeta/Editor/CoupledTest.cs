@@ -206,6 +206,10 @@ namespace Planeta
                 double heat = 0, heatIce = 0, prec = 0, evap = 0, area = 0, oceanArea = 0, iceArea = 0, n = 0;
                 double toaIn = 0, toaRefl = 0, toaOlr = 0, landTs = 0, landA = 0;
                 var bandTs = new double[nb]; var bandIce = new double[nb]; var bandA = new double[nb]; var bandOA = new double[nb]; var bandHeat = new double[nb];
+                // balanço de calor do mar por estação: a cada dia, o que o Budget somou entra em DJF ou JJA
+                double[] budPrev = climate.Budget != null ? (double[])climate.Budget.Clone() : null;
+                var budDJF = budPrev != null ? new double[budPrev.Length] : null; var budJJA = budPrev != null ? new double[budPrev.Length] : null;
+                double secDJF = 0, secJJA = 0;
                 for (int h = 0; h < hoursPerYear; h++)
                 {
                     swA.Start();
@@ -228,6 +232,18 @@ namespace Planeta
                     SimulationRunner.SampleOcean(ocean, climate, map);
                     swC.Start(); climate.Step(); swC.Stop();
 
+                    if (budPrev != null && h % 24 == 23)
+                    {
+                        int moB = Month(climate.DayOfYear);
+                        double[] tgt = (moB >= 5 && moB <= 7) ? budJJA : (moB == 11 || moB <= 1) ? budDJF : null;
+                        if (tgt != null) { if (tgt == budJJA) secJJA += 86400; else secDJF += 86400; }
+                        for (int i = 0; i < budPrev.Length; i++)
+                        {
+                            double v = climate.Budget[i];
+                            if (tgt != null) tgt[i] += v - budPrev[i];
+                            budPrev[i] = v;
+                        }
+                    }
                     if (h % 24 == 12)
                     {
                         double dd = climate.DayOfYear;
@@ -407,6 +423,29 @@ namespace Planeta
                         else rb.Append($" {rg.n} sem mar;");
                     }
                     Log(rb.ToString());
+                    // mares fechados por estação (pedido da conversa do oceano)
+                    var regs2 = new (string n, float lat, float lon, float r)[] { ("Mediterrâneo oeste 39N5E", 39, 5, 3), ("Mediterrâneo leste 34N28E", 34, 28, 3), ("Mar Vermelho 20N38E", 20, 38, 3) };
+                    var rs = new System.Text.StringBuilder("  mares fechados, calor da água atm/difusão/correntes/sobe W/m², DJF | JJA | ano:");
+                    foreach (var rg in regs2)
+                    {
+                        double[] tD = new double[4], tJ = new double[4], tY = new double[4]; double ra = 0;
+                        for (int c = 0; c < cg.CellCount; c++)
+                        {
+                            if (!isSea(c)) continue;
+                            double dlat = cg.Lat[c] - rg.lat, dlon = Mathf.DeltaAngle(rg.lon, cg.Lon[c]) * Math.Cos(rg.lat * Math.PI / 180);
+                            if (dlat * dlat + dlon * dlon > rg.r * rg.r) continue;
+                            double a2 = cg.Area[c]; ra += a2;
+                            for (int k = 0; k < 4; k++)
+                            {
+                                tD[k] += budDJF[4 * c + k] / Math.Max(secDJF, 1) * a2;
+                                tJ[k] += budJJA[4 * c + k] / Math.Max(secJJA, 1) * a2;
+                                tY[k] += climate.Budget[4 * c + k] / yrSec * a2;
+                            }
+                        }
+                        if (ra > 0) rs.Append($" {rg.n} {tD[0] / ra:0}/{tD[1] / ra:0}/{tD[2] / ra:0}/{tD[3] / ra:0} | {tJ[0] / ra:0}/{tJ[1] / ra:0}/{tJ[2] / ra:0}/{tJ[3] / ra:0} | {tY[0] / ra:0}/{tY[1] / ra:0}/{tY[2] / ra:0}/{tY[3] / ra:0};");
+                        else rs.Append($" {rg.n} sem mar;");
+                    }
+                    Log(rs.ToString());
                     Array.Clear(climate.Budget, 0, climate.Budget.Length);
                 }
                 Log($"  ano {yr + 1}: T global {climate.GlobalMean(climate.SurfaceT):0.0} C (Terra ~14,5), " +
