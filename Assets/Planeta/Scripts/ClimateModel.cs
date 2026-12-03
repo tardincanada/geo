@@ -100,7 +100,7 @@ namespace Planeta
                 if (area[b] > 0.01)
                 {
                     int c0 = Array.IndexOf(_basin, b);
-                    sb.Append($" ({Grid.Lat[c0]:0},{Grid.Lon[c0]:0}) {area[b] / (4 * Math.PI) * 100:0.0}% água funda {Math.Max(DeepFloor, _basinMinLast[b]):0.0} °C;");
+                    sb.Append($" ({Grid.Lat[c0]:0},{Grid.Lon[c0]:0}) {area[b] / (4 * Math.PI) * 100:0.0}% água funda {(_basinOpen[b] ? DeepFloor : Math.Max(DeepFloor, _basinMinLast[b])):0.0} °C;");
                 }
             return sb.ToString();
         }
@@ -136,6 +136,12 @@ namespace Planeta
                         for (int e = 0; e < 4; e++) { int j = Grid.Nb[4 * i + e]; if (_basin[j] >= 0) { nb[i] = _basin[j]; break; } }
                 _basin = nb;
             }
+            // a bacia maior (e qualquer uma com mais de BasinMaxFrac do planeta) é o oceano aberto: água funda = piso
+            var bArea = new double[_basinCount]; double tot = 0;
+            for (int i = 0; i < Count; i++) { tot += Grid.Area[i]; if (_basin[i] >= 0) bArea[_basin[i]] += Grid.Area[i]; }
+            int big = 0; for (int b = 1; b < _basinCount; b++) if (bArea[b] > bArea[big]) big = b;
+            _basinOpen = new bool[_basinCount];
+            for (int b = 0; b < _basinCount; b++) _basinOpen[b] = b == big || bArea[b] > BasinMaxFrac * tot;
             _basinMinNow = new float[_basinCount]; _basinMinLast = new float[_basinCount];
             for (int b = 0; b < _basinCount; b++) { _basinMinNow[b] = 99f; _basinMinLast[b] = 99f; }
             _basinYear = -1;
@@ -145,6 +151,9 @@ namespace Planeta
         float DeepFloor => AtmosphereFluxes ? UpwellTAtm : UpwellT;
 
         int _basinDay = -1;
+        bool[] _basinOpen;
+        /// <summary>Bacias maiores que esta fração da superfície contam como oceano aberto (só mares fechados têm água funda própria).</summary>
+        public float BasinMaxFrac = 0.05f;
         /// <summary>Fração mais fria da área de cada bacia cuja média dá a água funda (a água densa se forma nos cantos mais frios).</summary>
         public float BasinColdFrac = 0.25f;
 
@@ -192,7 +201,7 @@ namespace Planeta
             {
                 int b = _basin[i];
                 // a água funda vem do inverno mais frio da bacia (média dos cantos mais frios); no oceano aberto isso é o gelo (fica o piso)
-                _deepT[i] = b < 0 ? DeepFloor : Math.Max(DeepFloor, _basinMinLast[b]);
+                _deepT[i] = b < 0 || _basinOpen[b] ? DeepFloor : Math.Max(DeepFloor, _basinMinLast[b]);
             }
         }
         float[] _channel;    // por aresta: 1 se toca o canal (em todas as direções: na malha de cubo as arestas
@@ -459,7 +468,7 @@ namespace Planeta
             void Add(float x) { foreach (var b in BitConverter.GetBytes(x)) { h ^= b; h *= 16777619u; } }
             Add(PhysicsVersion); Add(Grid.N); Add(ObliquityDeg); Add(Eccentricity); Add(PerihelionLonDeg);
             Add(SolarConstant); Add(Co2Ppm); Add((float)RadiusM); Add(WindSpeed); Add(RotationSign); Add(OceanHeatFactor); Add(DeepOceanHeat); Add(UpwellT); Add(UpwellScaleM); Add(StartT != null ? 1f : 0f); Add(InversionDecoupling); Add(CoastDiffFactor); Add(SurfaceInversionK); Add(InversionSunWm2); Add(UpwellFactor);
-            if (BasinSillM > 0f) { Add(2f); Add(BasinSillM); Add(BasinColdFrac); }   // bacias no modo simples (só na chave quando ligado)
+            if (BasinSillM > 0f) { Add(2f); Add(BasinSillM); Add(BasinColdFrac); Add(BasinMaxFrac); }   // bacias no modo simples (só na chave quando ligado)
             if (AtmosphereFluxes) { Add(1f); Add(OceanDiffusion); Add(ChannelBlock); Add(IceDiffBlock); Add(ChannelWidenDeg); Add(UpwellTAtm); Add(ChannelTaperDeg); Add(BasinSillM); }   // só entra na chave quando ligado: não invalida as partidas salvas sem atmosfera
             for (int i = 0; i < Count; i++) { Add(_lapse[i]); h ^= (byte)((_ocean[i] ? 1 : 0) | (_sheet[i] ? 2 : 0)); h *= 16777619u; }
             return h;
