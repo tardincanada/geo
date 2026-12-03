@@ -43,6 +43,7 @@ float AbsSwDry, AbsSwVap; // sol absorvido no ar: parte fixa + parte do vapor (c
 float TauDry;         // infravermelho: espessura óptica dos gases bem misturados (CO2 incluído)
 float KappaVap;       // infravermelho: absorção do vapor (m²/kg)
 float CloudTau;       // infravermelho: espessura óptica de uma camada toda nublada
+float SeaZ0;          // rugosidade do mar (m): leva o CdSea de 10 m para a altura da camada de baixo; 0 desliga
 float FreezeDryQ;     // nuvens baixas/médias x max(0.15, q/FreezeDryQ) no ar seco e frio; 0 desliga
 float LtsCloud;       // estratos pela estabilidade (Klein-Hartmann); 0 desliga
 float OroScale, OroLift;   // chuva orográfica das montanhas dentro da célula (0 desliga)
@@ -838,7 +839,7 @@ void PhysicsVerts(uint3 id : SV_DispatchThreadID)
     int v = (int)id.x;
     if (v >= NV) return;
     int4 vc = VertCells[v];
-    float ps = 0, cd = 0, m = 0;
+    float ps = 0, cd = 0, m = 0, mSea = 0;
     [unroll] for (int j = 0; j < 4; j++)
     {
         int c = CompI(vc, j);
@@ -850,10 +851,20 @@ void PhysicsVerts(uint3 id : SV_DispatchThreadID)
             float4 vg = VegR[c];
             cdl *= 0.5 * max(1 - vg.x - vg.y - vg.z, 0.0) + 0.9 * (vg.y + vg.z) + 1.5 * vg.x;
         }
-        cd += SfcKind[c] < 0.5 && SstIn[c] > SeaIceT + 0.05 ? CdSea : cdl;
+        bool openSea = SfcKind[c] < 0.5 && SstIn[c] > SeaIceT + 0.05;
+        cd += openSea ? CdSea : cdl;
+        mSea += openSea ? 1 : 0;
         m += 1;
     }
-    ps /= m; cd /= m;
+    ps /= m;
+    if (SeaZ0 > 0 && mSea > 0)
+    {
+        // CdSea é o de 10 m; a camada de baixo fica bem mais alta (perfil logarítmico neutro)
+        float zA = Rd * 285.0 / Grav * log(1.0 / SigmaMid[K - 1]);
+        float rz = log(10.0 / SeaZ0) / log(max(zA, 20.0) / SeaZ0);
+        cd += mSea * CdSea * (rz * rz - 1);
+    }
+    cd /= m;
     cd *= DragScale;
     float rho = ps / (Rd * 285.0);
     float3 ub = VRW[(K - 1) * NV + v];

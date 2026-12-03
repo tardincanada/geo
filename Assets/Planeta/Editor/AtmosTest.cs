@@ -89,6 +89,7 @@ namespace Planeta
             atm.CdSea = Env("PLANETA_ATMOS_CDSEA", atm.CdSea);
             atm.Gust = Env("PLANETA_ATMOS_GUST", atm.Gust);
             atm.DragScale = Env("PLANETA_ATMOS_DRAG", atm.DragScale);
+            atm.SeaZ0 = Env("PLANETA_ATMOS_SEAZ0", atm.SeaZ0);
             atm.ReEvap = Env("PLANETA_ATMOS_REEVAP", atm.ReEvap);
             atm.WinFrac = Env("PLANETA_ATMOS_WIN", atm.WinFrac);
             atm.WinKappa = Env("PLANETA_ATMOS_WINKAPPA", atm.WinKappa);

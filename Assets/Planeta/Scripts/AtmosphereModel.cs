@@ -103,6 +103,11 @@ namespace Planeta
         public float LtsCloud = 1f;
         /// <summary>"Freeze-dry" (Vavrus e Waliser 2008): no ar muito seco e frio, as nuvens baixas e médias caem como
         /// max(0,15, q / FreezeDryQ). Corrige o céu fechado demais do inverno polar. 0 = desligado (o artigo usa 0,003 kg/kg).</summary>
+        /// <summary>Rugosidade do mar (m) para o atrito do vento. O CdSea vale para o vento a 10 m; a camada de baixo do
+        /// modelo fica a centenas de metros, onde o vento é mais forte e o coeficiente certo é menor:
+        /// Cd(z) = CdSea · [ln(10/z0) / ln(z/z0)]² (perfil logarítmico, neutro). A altura z vem de Rd, gravidade e sigma,
+        /// então vale para outros planetas. 0 = usa CdSea direto (antigo: ventos de oeste do sul com ~40% do real).</summary>
+        public float SeaZ0 = 2e-4f;
         public float FreezeDryQ = 0.003f;   // ligado: inverno polar com céu aberto (AMIP: RMS terra DJF 5,5 → 4,1)
         CubeTerrain _terrain;
         ComputeBuffer _block, _oro;
@@ -449,7 +454,7 @@ namespace Planeta
                 PblSigma, PblRatePerDay / day, SpongePerDay / day,
                 HsT0, HsDTy, HsDThz, HsKaPerDay / day, HsKsPerDay / day, HsKfPerDay / day, HsSigmaB,
                 HeldSuarez ? 1f : 0f, CSnow, StableK, StableMin, KIce, BmTau, BmRh, ConvCloud, Visc4 * Mathf.Pow((float)(RadiusM / 6.371e6), 4f), DragScale, ReEvap, WinFrac, WinKappa, WinTauDry, VapPresN,
-                VegetationOn ? 1f : 0f, VegetationDynamic ? VegYears : 0f, VegGrassYears, VegLossYears, VegYearNo(), VegetationAnchored ? 1f : 0f, AlbBare, AlbGrass, AlbForest, AlbSnowOpen, AlbSnowForest, CloudCold, BlockScale, OroScale, OroLift, LtsCloud, FreezeDryQ
+                VegetationOn ? 1f : 0f, VegetationDynamic ? VegYears : 0f, VegGrassYears, VegLossYears, VegYearNo(), VegetationAnchored ? 1f : 0f, AlbBare, AlbGrass, AlbForest, AlbSnowOpen, AlbSnowForest, CloudCold, BlockScale, OroScale, OroLift, LtsCloud, FreezeDryQ, SeaZ0
             };
         }
 
@@ -463,7 +468,7 @@ namespace Planeta
             "PblSigma", "PblRate", "SpongeRate",
             "HsT0", "HsDTy", "HsDThz", "HsKa", "HsKs", "HsKf", "HsSigmaB",
             null, "CSnow", "StableK", "StableMin", "KIce", "BmTau", "BmRh", "ConvCloud", "Visc4", "DragScale", "ReEvap", "WinFrac", "WinKappa", "WinTauDry", "VapPresN",
-            "VegOn", "VegYears", "VegGrassYears", "VegLossYears", "VegYearNo", "VegAnchor", "AlbBare", "AlbGrass", "AlbForest", "AlbSnowOpen", "AlbSnowForest", "CloudCold", "BlockScale", "OroScale", "OroLift", "LtsCloud", "FreezeDryQ"
+            "VegOn", "VegYears", "VegGrassYears", "VegLossYears", "VegYearNo", "VegAnchor", "AlbBare", "AlbGrass", "AlbForest", "AlbSnowOpen", "AlbSnowForest", "CloudCold", "BlockScale", "OroScale", "OroLift", "LtsCloud", "FreezeDryQ", "SeaZ0"
         };
 
         void RebuildCommands(float[] key)

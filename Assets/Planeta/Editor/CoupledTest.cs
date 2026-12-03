@@ -123,6 +123,7 @@ namespace Planeta
             atm.Visc4 = Env("PLANETA_ATMOS_VISC4", atm.Visc4);
             atm.SpongePerDay = Env("PLANETA_ATMOS_SPONGE", atm.SpongePerDay);
             atm.DragScale = Env("PLANETA_ATMOS_DRAG", atm.DragScale);
+            atm.SeaZ0 = Env("PLANETA_ATMOS_SEAZ0", atm.SeaZ0);
             atm.ReEvap = Env("PLANETA_ATMOS_REEVAP", atm.ReEvap);
             atm.WinFrac = Env("PLANETA_ATMOS_WIN", atm.WinFrac);
             atm.WinKappa = Env("PLANETA_ATMOS_WINKAPPA", atm.WinKappa);
