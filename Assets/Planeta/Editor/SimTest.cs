@@ -53,6 +53,8 @@ namespace Planeta
             if (float.TryParse(Environment.GetEnvironmentVariable("PLANETA_INVERSION"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float inv)) climate.InversionDecoupling = inv;
             if (float.TryParse(Environment.GetEnvironmentVariable("PLANETA_SURF_INV"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float sinv)) climate.SurfaceInversionK = sinv;
             if (float.TryParse(Environment.GetEnvironmentVariable("PLANETA_INV_SUN"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float isun)) climate.InversionSunWm2 = isun;
+            if (Environment.GetEnvironmentVariable("PLANETA_MLD") == "1") climate.SeasonalMixedLayer = true;
+            if (float.TryParse(Environment.GetEnvironmentVariable("PLANETA_MLD_MIN"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float mldm)) climate.MldMinFrac = mldm;
             if (float.TryParse(Environment.GetEnvironmentVariable("PLANETA_COAST"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float coast)) climate.CoastDiffFactor = coast;
             Log($"difusão terra-mar x{climate.CoastDiffFactor}");
             Log($"inversão: sol que a desfaz {climate.InversionSunWm2} W/m²");
