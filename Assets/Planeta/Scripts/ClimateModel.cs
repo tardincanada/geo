@@ -154,9 +154,9 @@ namespace Planeta
         /// <summary>
         /// Camada de mistura que muda com a estação: quando o mar ganha calor ela fica rasa (aquece rápido, como no verão
         /// real), quando perde ela afunda e mistura a água guardada embaixo (o frio do inverno passado). A coluna de
-        /// MixDepth (60 m) guarda o calor total; só a parte de cima troca com o ar. Desligada por padrão.
+        /// MixDepth (60 m) guarda o calor total; só a parte de cima troca com o ar. Ligada por padrão (validada nos dois modos).
         /// </summary>
-        public bool SeasonalMixedLayer = false;
+        public bool SeasonalMixedLayer = true;
         /// <summary>Espessura mínima da camada, como fração de MixDepth (0,7 = 42 m; 0,4 aquecia demais os verões do mar).</summary>
         public float MldMinFrac = 0.7f;
         /// <summary>Dias para a camada ficar rasa quando o mar aquece e para afundar quando esfria.</summary>
