@@ -29,7 +29,7 @@ namespace Planeta
     /// anos (padrão 1) sem medir, e mede como no modo normal. Saída em Validacao/ultimo-atmos/.
     /// </summary>
     [InitializeOnLoad]
-    public static class Validacao
+    public static partial class Validacao
     {
         const string PlayKey = "Planeta.Validacao.Atmos";
         static IEnumerator<int> _co;
@@ -216,6 +216,7 @@ namespace Planeta
             var trSum = new double[transportNames.Length, 12]; var trN = new int[12];
             int stepsPerYear = (int)(ClimateModel.DaysPerYear * 86400.0 / ClimateModel.StepSeconds);
             int total = years * stepsPerYear;
+            var cor = new Correntes(ocean, climate, OceanH0());   // correntes para comparar com o ECCO
             var swRun = Stopwatch.StartNew();
             for (int s = 0; s < total; s++)
             {
@@ -259,6 +260,7 @@ namespace Planeta
                     trSum[2, m] += ocean.StraitFlowSv(64.5f, 67.5f, -172f, -164f) + ocean.NorthwardTransportSv(66f, -172f, -164f);
                     trSum[3, m] += ocean.NorthwardTransportSv(-9f, 114f, 135f);
                     trN[m]++;
+                    cor.Sample(m);
                 }
                 if (s % 2000 == 0) Log($"  medindo {100 * s / total}%");
             }
@@ -353,6 +355,10 @@ namespace Planeta
                 v.Model[4] = modD; v.Obs[4] = obsD; v.Err[4] = Sub(modD, obsD);
                 vars.Add(v);
             }
+            // correntes contra o ECCO (mapas de velocidade, seções, AMOC por latitude, calor)
+            var eccoScalars = new List<(string key, string name, float model, float obs, float tol, string unit, string src)>();
+            string eccoMd = EccoCompare(cor, ocean, vars, eccoScalars, missing);
+
             // ruído de malha (serrilhado): |valor - média dos 4 vizinhos|, média no tempo
             var noiseVars = new List<Variable>();
             foreach (var (key, name, unit, arr, floor) in new[] { ("Ruido_h", "Serrilhado na termoclina (ruído de célula em h)", "m", roughH, 5f), ("Ruido_sal", "Serrilhado na salinidade (ruído de célula)", "g/kg", roughS, 0.15f) })
@@ -390,6 +396,7 @@ namespace Planeta
             scalars.Add(("Florida", "Corrente da Flórida a 27 N", tr[1], 31f, 6f, "Sv", "cabo da Flórida, Meinen et al. 2010"));
             scalars.Add(("Bering", "Vazão no estreito de Bering (para o norte)", tr[2], 0.9f, 0.35f, "Sv", "Woodgate 2018"));
             scalars.Add(("Indonesia", "Passagem da Indonésia a 9 S (negativo = para o Índico)", tr[3], -15f, 5f, "Sv", "INSTANT, Gordon et al. 2010"));
+            scalars.AddRange(eccoScalars);
             float tGlob = 0; { double s = 0, w = 0; for (int m = 0; m < 12; m++) for (int c = 0; c < C; c++) { if (float.IsNaN(modelT[m][c])) continue; s += (modelT[m][c] - lapse[c]) * cg.Area[c]; w += cg.Area[c]; } tGlob = w > 0 ? (float)(s / w) : float.NaN; }
             scalars.Add(("T_global", "Temperatura média global da superfície", tGlob, 14.5f, 1f, "°C", "NOAA 1991-2020 (aprox.)"));
             if (obsIce != null)
@@ -477,7 +484,7 @@ namespace Planeta
             var maps = WriteMaps(outDir, vars.Concat(noiseVars).ToList(), climate);
 
             string commit = Git(projectRoot, "rev-parse --short HEAD");
-            var md = Report(stamp, commit, startFrom, runner.StartKey(), years, runSec, findings, vars, noiseVars, scalars, passages, metrics, prev, maps, missing, climate);
+            var md = Report(stamp, commit, startFrom, runner.StartKey(), years, runSec, findings, vars, noiseVars, scalars, passages, metrics, prev, maps, missing, climate, eccoMd);
             File.WriteAllText(Path.Combine(outDir, "relatorio.md"), md, new UTF8Encoding(false));
             File.WriteAllText(Path.Combine(outDir, "relatorio.json"), Json(stamp, commit, years, findings, metrics, scalars), new UTF8Encoding(false));
             File.WriteAllText(Path.Combine(outDir, "metricas.tsv"), string.Join("\n", metrics.Select(m => m.key + "\t" + m.val.ToString("R", Inv))) + "\n", new UTF8Encoding(false));
@@ -832,7 +839,7 @@ namespace Planeta
                              List<Variable> vars, List<Variable> noiseVars,
                              List<(string key, string name, float model, float obs, float tol, string unit, string src)> scalars,
                              (string name, bool open, string res)[] passages, List<(string key, float val)> metrics,
-                             Dictionary<string, float> prev, List<string> maps, List<string> missing, ClimateModel climate)
+                             Dictionary<string, float> prev, List<string> maps, List<string> missing, ClimateModel climate, string eccoMd)
         {
             var sb = new StringBuilder();
             sb.AppendLine("# Validação do modelo contra o clima real");
@@ -917,6 +924,8 @@ namespace Planeta
                 sb.AppendLine($"- {p.name}: modelo {(got ? "aberta" : "fechada")}, real {(p.open ? "aberta" : "fechada")} {(got == p.open ? "(ok)" : "**(ERRADO)**")}");
             }
             sb.AppendLine();
+
+            if (eccoMd != null) sb.Append(eccoMd);
 
             sb.AppendLine("## Mapas de erro");
             sb.AppendLine();

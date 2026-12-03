@@ -39,6 +39,7 @@ O Unity fica em `C:\Program Files\Unity\Hub\Editor\6000.3.29f1\Editor\Unity.exe`
 
 Em `C:\experimentos\geo-val\Validacao\ultimo\`:
 - `relatorio.md`: ranking, mudanças desde a última validação, erro médio no globo, números globais (AMOC, Corrente da Flórida, Bering, Indonésia, extensão do gelo, temperatura global), passagens.
+- Seção "Correntes contra o ECCO" do `relatorio.md`: transportes nas seções (Flórida, Golfo a 70W e 60W, Deriva do Atlântico Norte, Kuroshio, Indonésia, Drake, Agulhas) contra o ECCO V4r4 de 0 a 400 m, AMOC por latitude e calor levado pelo oceano para o norte. Mapas `corrente_*.png` (velocidade) e `corrente_sentido_ANO.png` (corrente fraca ou no sentido errado). Dados de `python Tools/fetch_ecco.py` (precisa de EARTHDATA_TOKEN; já estão no repositório).
 - `relatorio.json`: o mesmo, completo (todas as discrepâncias, com lat/lon).
 - `temperatura_DJF.png` etc.: mapas de erro (vermelho = modelo quente/alto demais, azul = frio/baixo demais). Abra com Read os mapas das 2 ou 3 piores variáveis e descreva o que se vê (forma, posição).
 - Pastas com data guardam as validações anteriores; compare com a anterior quando fizer sentido.

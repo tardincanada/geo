@@ -36,6 +36,9 @@ namespace Planeta
             if (float.TryParse(Environment.GetEnvironmentVariable("PLANETA_SINK_MAX"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float sm)) ocean.SinkMax = sm;
             if (float.TryParse(Environment.GetEnvironmentVariable("PLANETA_TAU_H"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float th)) ocean.TauHYears = th;
             if (Environment.GetEnvironmentVariable("PLANETA_UPWELL") == "0") ocean.UniformUpwelling = false;
+            if (float.TryParse(Environment.GetEnvironmentVariable("PLANETA_SALT_RESTORE"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float sry)) ocean.SaltRestoreYears = sry;
+            if (Environment.GetEnvironmentVariable("PLANETA_MOM_ADV") == "1") ocean.MomentumAdvection = true;
+            if (float.TryParse(Environment.GetEnvironmentVariable("PLANETA_VISC"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float vsc)) ocean.Visc = vsc;
             if (Environment.GetEnvironmentVariable("PLANETA_NONLIN") == "1") ocean.NonlinearContinuity = true;
             if (float.TryParse(Environment.GetEnvironmentVariable("PLANETA_CONV_DOME"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float cdm)) ocean.ConvDomeM = cdm;
             Log($"convecção só com termoclina levantada: {ocean.ConvDomeM} m");
@@ -143,13 +146,18 @@ namespace Planeta
             {
                 ("Labrador", 50f, 66f, -66f, -45f), ("Irminger/Islândia", 55f, 68f, -45f, -13f), ("Nórdicos", 62f, 80f, -13f, 25f),
                 ("Ártico", 80f, 90f, -180f, 180f), ("Mediterrâneo", 30f, 46f, -6f, 37f), ("Mar Vermelho", 12f, 30f, 32f, 44f),
-                ("Atlântico N 35-50N", 35f, 50f, -80f, -6f), ("Costa leste EUA", 30f, 45f, -80f, -60f),
+                ("Costa leste EUA", 30f, 45f, -80f, -60f), ("Atlântico N 35-50N", 35f, 50f, -80f, -6f),
             };
             var sinkSum = new double[sinkBoxes.Length + 1];
+            // por célula (35-50N, 80-6W): afundamento, T do mar, sal, densidade e termoclina médios do ano, para achar a causa
+            var cSink = new double[ocean.Cells]; var cT = new double[ocean.Cells]; var cS = new double[ocean.Cells]; var cSig = new double[ocean.Cells]; var cHd = new double[ocean.Cells];
+            var cTmin = new float[ocean.Cells];
             for (int yr = 0; yr < years; yr++)
             {
                 Array.Clear(pSum, 0, pSum.Length); Array.Clear(pN, 0, 3);
                 Array.Clear(trSum, 0, trSum.Length); Array.Clear(sinkSum, 0, sinkSum.Length); trN = 0;
+                Array.Clear(cSink, 0, cSink.Length); Array.Clear(cT, 0, cT.Length); Array.Clear(cS, 0, cS.Length); Array.Clear(cSig, 0, cSig.Length); Array.Clear(cHd, 0, cHd.Length);
+                for (int c = 0; c < cTmin.Length; c++) cTmin[c] = 99f;
                 Array.Clear(janSum, 0, janSum.Length); Array.Clear(julSum, 0, julSum.Length); janN = julN = 0;
                 double iceNmax = 0, iceNmin = 1e9, iceSmax = 0, iceSmin = 1e9; float drakeSep = 0;
                 for (int s = 0; s < stepsPerYear; s++)
@@ -176,6 +184,12 @@ namespace Planeta
                             double R2s = ocean.RadiusM * ocean.RadiusM / 1e6;
                             for (int c = 0; c < ocean.Cells; c++)
                             {
+                                if (ocean.Ocean[c] && ocean.Grid.Lat[c] >= 35f && ocean.Grid.Lat[c] < 50f && ocean.Grid.Lon[c] >= -80f && ocean.Grid.Lon[c] < -6f)
+                                {
+                                    float tc = ocean.ClimateT != null ? Math.Max(-1.8f, ocean.ClimateT[ocean.ClimateCell[c]]) : 10f;
+                                    cSink[c] += ocean.Sink[c] * ocean.Grid.Area[c] * R2s; cT[c] += tc; cS[c] += ocean.S[c]; cSig[c] += ocean.Sigma[c]; cHd[c] += ocean.Hd[c];
+                                    if (tc < cTmin[c]) cTmin[c] = tc;
+                                }
                                 if (!ocean.Ocean[c] || ocean.Sink[c] <= 0f) continue;
                                 double sv = ocean.Sink[c] * ocean.Grid.Area[c] * R2s;
                                 float la = ocean.Grid.Lat[c], lo = ocean.Grid.Lon[c];
@@ -263,6 +277,25 @@ namespace Planeta
                     for (int q = 0; q < sinkBoxes.Length; q++) sk.Append($" {sinkBoxes[q].name} {sinkSum[q] / n:0.0};");
                     sk.Append($" resto {sinkSum[sinkBoxes.Length] / n:0.0}");
                     Log(sk.ToString());
+                    var top = new System.Collections.Generic.List<int>();
+                    for (int c = 0; c < ocean.Cells; c++) if (cSink[c] > 0) top.Add(c);
+                    top.Sort((a, b) => cSink[b].CompareTo(cSink[a]));
+                    var tp = new System.Text.StringBuilder("  maiores afundamentos 35-50N 80-6W (Sv; T média/mín °C; sal modelo/WOA; sigma; Hd m; fundo m):");
+                    for (int i = 0; i < Math.Min(8, top.Count); i++)
+                    {
+                        int c = top[i];
+                        tp.Append($" [{ocean.Grid.Lat[c]:0.0}N {-ocean.Grid.Lon[c]:0.0}W {cSink[c] / n:0.00}; {cT[c] / n:0.0}/{cTmin[c]:0.0}; {cS[c] / n:0.00}/{ocean.ObservedSalt(c):0.00}; {cSig[c] / n:0.00}; {cHd[c] / n:0}; {(ocean.Bed != null ? -ocean.Bed[c] : 0):0}{(climate.IsOcean(ocean.ClimateCell[c]) ? "" : "; clima=TERRA")}]");
+                    }
+                    Log(tp.ToString());
+                    int landPar = 0, landParBox = 0, oc = 0;
+                    for (int c = 0; c < ocean.Cells; c++)
+                    {
+                        if (!ocean.Ocean[c]) continue; oc++;
+                        if (climate.IsOcean(ocean.ClimateCell[c])) continue;
+                        landPar++;
+                        if (ocean.Sink[c] > 0f || cSink[c] > 0) landParBox++;
+                    }
+                    Log($"  células do oceano que leem T de célula de TERRA do clima: {landPar} de {oc}; com afundamento no ano (35-50N): {landParBox}");
                 }
                 Log("  balanço de calor (W/m²: radiação, difusão, vento, correntes, água que sobe; T °C; gelo 0..1; corrente leste/norte cm/s) em DJF | JJA | ano:");
                 for (int k = 0; k < probes.Length; k++)
