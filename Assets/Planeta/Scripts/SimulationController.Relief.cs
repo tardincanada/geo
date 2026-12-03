@@ -3,14 +3,17 @@ using UnityEngine;
 namespace Planeta
 {
     /// <summary>
-    /// Editor de relevo (etapa 1: esculpir e ver; a física ainda não usa o relevo novo).
+    /// Editor de relevo. Enquanto se edita o tempo para; ao aplicar (botão, X no Quest ou ao sair do modo
+    /// de edição) a física passa a usar o relevo novo e o clima segue do estado atual. "Acelerar até o
+    /// equilíbrio" recalcula a partida do planeta editado (e a guarda no PC).
     /// As ferramentas ficam no ReliefMap e não sabem de onde vem a entrada: o mouse e os controles
     /// do Quest só dizem onde, com que força e por quanto tempo.
     ///
     /// Monitor: E liga/desliga · botão esquerdo esculpe · botão direito gira · roda: tamanho ·
     /// Shift+roda: intensidade · Ctrl+roda: zoom · Ctrl+Z / Ctrl+Y · T troca a ferramenta.
     /// Quest: gatilho direito esculpe (analógico = intensidade) · grip direito inverte ·
-    /// grip esquerdo gira o globo · stick direito: tamanho (lados) e altura alvo (cima/baixo) · A desfaz · B refaz.
+    /// grip esquerdo gira o globo · stick direito: tamanho (lados) e altura alvo (cima/baixo) · A desfaz · B refaz ·
+    /// X aplica · clique no stick esquerdo troca a ferramenta.
     /// </summary>
     public partial class SimulationController
     {
@@ -21,6 +24,10 @@ namespace Planeta
         float _brushLat, _brushLon;
         float _meshTimer;
         bool _strokeHasTarget;   // aplainar: a altura alvo é a do ponto onde a pincelada começou
+        bool _brushPinned;       // testes: o pincel fica onde foi posto (sem mouse)
+        int _appliedVersion;     // versão do relevo que a física está usando
+        int _atmRestartAt = -1;  // religa a atmosfera quando o relevo novo entrar na física
+        bool ReliefDirty => _relief != null && _relief.Version != _appliedVersion;
 
         static readonly string[] ToolNames = { "Elevar", "Rebaixar", "Aplainar", "Suavizar" };
         static readonly string[] ToolHelp =
@@ -36,6 +43,7 @@ namespace Planeta
             _relief = ReliefMap.LoadEarth();
             if (_relief == null) { Debug.LogWarning("Planeta: noaa_etopo não encontrado; editor de relevo desligado."); return; }
             _relief.PlanetRadiusM = GlobeRenderer.EarthRadiusM;
+            _appliedVersion = _relief.Version;
             _globe.AttachRelief(_relief);
         }
 
@@ -57,8 +65,30 @@ namespace Planeta
                 _relief.EndStroke();
                 _globe.RefreshRelief(true);
                 _globe.ShowBrush(false);
+                if (ReliefDirty) ApplyRelief();
                 _paused = _pausedBeforeEdit;
             }
+        }
+
+        /// <summary>A física passa a usar o relevo do mapa mestre; o clima segue do estado atual.</summary>
+        void ApplyRelief()
+        {
+            if (_relief == null) return;
+            _relief.EndStroke();
+            _runner.RequestTerrain(_relief);
+            _appliedVersion = _relief.Version;
+            // a atmosfera guarda o relevo na placa de vídeo: desliga e religa depois que o relevo entrar
+            if (UseAtmosphere) { UseAtmosphere = false; StopAtmosphere(); _atmRestartAt = _runner.TerrainApplied + 1; }
+        }
+
+        /// <summary>Recalcula o equilíbrio do planeta como está (aplica o relevo antes, se preciso).</summary>
+        void EquilibrateEdited()
+        {
+            if (ReliefDirty) ApplyRelief();
+            SetEditMode(false);
+            _snap = null;
+            _history.Clear();
+            _runner.RequestReset();
         }
 
         void NextTool() => _brush.Tool = (ReliefMap.Tool)(((int)_brush.Tool + 1) % ToolNames.Length);
@@ -79,6 +109,7 @@ namespace Planeta
         /// <summary>Um quadro de pincel. strength = 0 só mostra o círculo.</summary>
         void BrushFrame(Ray ray, bool overPanel, float strength, bool invert)
         {
+            if (_brushPinned) return;
             _brushOnGlobe = !overPanel && RayToLatLon(ray, out _brushLat, out _brushLon);
             if (!_brushOnGlobe || strength <= 0f)
             {
@@ -103,6 +134,7 @@ namespace Planeta
         void UpdateReliefVisuals()
         {
             if (_relief == null) return;
+            if (_atmRestartAt >= 0 && _runner.TerrainApplied >= _atmRestartAt && _runner.Ready) { UseAtmosphere = true; _atmRestartAt = -1; }
             _meshTimer -= Time.deltaTime;
             bool mesh = !_relief.InStroke || _meshTimer <= 0f;
             if (mesh) _meshTimer = 0.15f;
@@ -144,7 +176,8 @@ namespace Planeta
         {
             if (R.PrimaryDown) _relief.Undo();
             if (R.SecondaryDown) _relief.Redo();
-            if (L.PrimaryDown) NextTool();
+            if (L.PrimaryDown) ApplyRelief();
+            if (L.StickClickDown) NextTool();
             // stick direito: lados = tamanho (contínuo), cima/baixo = altura alvo do aplainar
             if (Mathf.Abs(R.Stick.x) > 0.2f) ResizeBrush(R.Stick.x * Time.deltaTime * 4f);
             if (Mathf.Abs(R.Stick.y) > 0.2f) { _brush.TargetHeight = Mathf.Clamp(_brush.TargetHeight + R.Stick.y * 2000f * Time.deltaTime, -11000f, 9000f); _strokeHasTarget = true; }
@@ -160,9 +193,9 @@ namespace Planeta
                 ui.Text(new Rect(a.x, y, a.width, 12f), "Mapa de relevo (noaa_etopo) não encontrado.", 3.3f, UiPanel.TextCol, TextAnchor.UpperLeft);
                 return;
             }
-            if (ui.Button(new Rect(a.x, y, a.width, 11f), _editMode ? "Editando o relevo (tempo parado) · sair (E)" : "Editar o relevo (E)", _editMode, 3.8f))
+            if (ui.Button(new Rect(a.x, y, a.width, 9f), _editMode ? "Editando o relevo (tempo parado) · sair (E)" : "Editar o relevo (E)", _editMode, 3.8f))
                 SetEditMode(!_editMode);
-            y += 13f;
+            y += 11f;
 
             ui.Text(new Rect(a.x, y, a.width, 5f), "Ferramenta (T troca)", 3.1f, UiPanel.TextDim);
             y += 6f;
@@ -170,8 +203,8 @@ namespace Planeta
             for (int i = 0; i < ToolNames.Length; i++)
                 if (ui.Button(new Rect(a.x + i * (bw + 1f), y, bw, 9f), ToolNames[i], (int)_brush.Tool == i, 3.1f)) { _brush.Tool = (ReliefMap.Tool)i; _strokeHasTarget = false; }
             y += 10.5f;
-            ui.Text(new Rect(a.x, y, a.width, 9f), ToolHelp[(int)_brush.Tool], 2.8f, UiPanel.TextDim, TextAnchor.UpperLeft);
-            y += 10f;
+            ui.Text(new Rect(a.x, y, a.width, 8f), ToolHelp[(int)_brush.Tool], 2.7f, UiPanel.TextDim, TextAnchor.UpperLeft);
+            y += 8f;
 
             y = Slider(ui, a, y, "Tamanho do pincel", F(_brush.RadiusKm, "0") + " km de raio", d => ResizeBrush(d * 2f));
             y = Slider(ui, a, y, "Intensidade", F(_brush.Strength * 100f, "0") + " %", d => ChangeStrength(d * 0.6f));
@@ -184,6 +217,12 @@ namespace Planeta
             if (ui.Button(new Rect(a.x, y, hw, 9f), "Desfazer", false, 3.2f)) _relief.Undo();
             if (ui.Button(new Rect(a.x + hw + 1f, y, hw, 9f), "Refazer", false, 3.2f)) _relief.Redo();
             if (ui.Button(new Rect(a.x + 2f * (hw + 1f), y, hw, 9f), "Relevo original", false, 3.0f)) _relief.ClearAll();
+            y += 10f;
+            float hw2 = (a.width - 1f) * 0.5f;
+            bool pending = _runner.TerrainPending;
+            if (ui.Button(new Rect(a.x, y, hw2, 9f), pending ? "Aplicando..." : ReliefDirty ? "Aplicar ao clima" + (_vr ? " (X)" : "") : "Clima já usa este relevo", ReliefDirty, 2.9f) && ReliefDirty)
+                ApplyRelief();
+            if (ui.Button(new Rect(a.x + hw2 + 1f, y, hw2, 9f), "Acelerar até o equilíbrio", false, 2.9f)) EquilibrateEdited();
             y += 11f;
 
             string under = "";
@@ -197,21 +236,22 @@ namespace Planeta
             }
             ui.Text(new Rect(a.x, y, a.width, 5f), under, 3.0f, UiPanel.Accent);
             y += 6f;
+            string rep = _runner.TerrainReport;
             ui.Text(new Rect(a.x, y, a.width, 14f),
-                "Por enquanto só o desenho muda: ligar o relevo\nnovo ao oceano e ao clima é a próxima etapa.\n" +
+                (string.IsNullOrEmpty(rep) ? "Ao aplicar (ou sair da edição), o clima segue do\nestado atual com o relevo novo.\n" : "Último relevo aplicado: " + rep + ".\n") +
                 (_vr ? "Gatilho: esculpe · grip direito: inverte · A/B: desfazer/refazer" : "Esquerdo: esculpe · direito: gira · roda: tamanho\nShift+roda: intensidade · Ctrl+roda: zoom · Ctrl+Z/Y"),
                 2.7f, UiPanel.TextDim, TextAnchor.UpperLeft);
         }
 
         float Slider(UiPanel ui, Rect a, float y, string label, string value, System.Action<float> change)
         {
-            ui.Box(new Rect(a.x, y, a.width, 13f), UiPanel.BgLight, -0.05f);
-            ui.Text(new Rect(a.x + 2f, y + 0.5f, a.width - 34f, 5f), label, 2.9f, UiPanel.TextDim);
-            ui.Text(new Rect(a.x + 2f, y + 6f, a.width - 34f, 6f), value, 4f, UiPanel.Accent);
+            ui.Box(new Rect(a.x, y, a.width, 11f), UiPanel.BgLight, -0.05f);
+            ui.Text(new Rect(a.x + 2f, y + 0.3f, a.width - 34f, 4.5f), label, 2.8f, UiPanel.TextDim);
+            ui.Text(new Rect(a.x + 2f, y + 5f, a.width - 34f, 5.5f), value, 3.8f, UiPanel.Accent);
             float bx = a.xMax - 2f - 2f * 14f - 2f;
-            if (ui.HoldButton(new Rect(bx, y + 1.5f, 14f, 10f), "-")) change(-Time.deltaTime * 10f);
-            if (ui.HoldButton(new Rect(bx + 16f, y + 1.5f, 14f, 10f), "+")) change(Time.deltaTime * 10f);
-            return y + 14.5f;
+            if (ui.HoldButton(new Rect(bx, y + 1f, 14f, 9f), "-")) change(-Time.deltaTime * 10f);
+            if (ui.HoldButton(new Rect(bx + 16f, y + 1f, 14f, 9f), "+")) change(Time.deltaTime * 10f);
+            return y + 12f;
         }
     }
 }

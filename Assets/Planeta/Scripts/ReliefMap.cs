@@ -119,8 +119,12 @@ namespace Planeta
             _current = null;
         }
 
+        /// <summary>Aumenta a cada mudança no relevo (para saber se há edição ainda não aplicada à física).</summary>
+        public int Version;
+
         void Set(int i, float v)
         {
+            Version++;
             if (_current != null && !_current.Before.ContainsKey(i)) _current.Before[i] = Delta[i];
             Delta[i] = v;
         }
@@ -131,6 +135,7 @@ namespace Planeta
         void Restore(Dictionary<int, float> values)
         {
             int r0 = int.MaxValue, r1 = -1;
+            Version++;
             foreach (var kv in values) { Delta[kv.Key] = kv.Value; int r = kv.Key / W; if (r < r0) r0 = r; if (r > r1) r1 = r; }
             if (r1 >= r0) MarkDirty(r0, r1);
         }

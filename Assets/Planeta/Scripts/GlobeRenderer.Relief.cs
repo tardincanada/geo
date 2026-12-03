@@ -12,8 +12,14 @@ namespace Planeta
     public partial class GlobeRenderer
     {
         ReliefMap _relief;
-        Texture2D _editTex, _editMask;
-        Color32[] _editPx; byte[] _maskPx;
+        Texture2D _editTex, _natTex, _editMask;
+        Color32[] _editPx, _natPx; byte[] _maskPx;
+
+        // imagem de alta resolução lida no início: dela sai a cor média por altitude (fora do modo de edição,
+        // o relevo editado usa essas cores para não destoar da imagem em volta)
+        static Color32[] _hiResPixels; static int _hiResW, _hiResH;
+        const float LutMin = -11000f, LutStep = 100f; const int LutN = 201;
+        Color[] _lutLand, _lutSea; Color _lutIce = new Color(0.92f, 0.94f, 0.97f);
         Vector3[] _verts;
         const int MeshLon = 720, MeshLat = 360;   // mesma malha de BuildMesh (passo de 0,5°)
 
@@ -26,7 +32,12 @@ namespace Planeta
             _relief = map;
             int w = map.W, h = map.H;
             _editPx = new Color32[w * h];
+            _natPx = new Color32[w * h];
             _maskPx = new byte[w * h];
+            BuildLut(map);
+            _natTex = new Texture2D(w, h, TextureFormat.RGBA32, true)
+            { wrapModeU = TextureWrapMode.Repeat, wrapModeV = TextureWrapMode.Clamp, filterMode = FilterMode.Trilinear, anisoLevel = 8 };
+            _mat.SetTexture("_NatTex", _natTex);
             _editTex = new Texture2D(w, h, TextureFormat.RGBA32, true)
             { wrapModeU = TextureWrapMode.Repeat, wrapModeV = TextureWrapMode.Clamp, filterMode = FilterMode.Trilinear, anisoLevel = 8 };
             _editMask = new Texture2D(w, h, TextureFormat.R8, false, true)
@@ -52,12 +63,17 @@ namespace Planeta
                 for (int c = 0; c < w; c++)
                 {
                     int i = r * w + c;
-                    _editPx[ty * w + c] = Hypsometric(m, r, c, i);
-                    _maskPx[ty * w + c] = m.Delta[i] != 0f ? (byte)255 : (byte)0;
+                    float shade = HillShade(m, r, c, out bool isSea);
+                    _editPx[ty * w + c] = Hypsometric(m, r, c, i, isSea, shade);
+                    _natPx[ty * w + c] = Natural(m, i, isSea, shade);
+                    // peso da edição: cresce com o tamanho da mudança, para a borda do pincel sumir suave na imagem
+                    _maskPx[ty * w + c] = (byte)Mathf.Clamp(Mathf.Abs(m.Delta[i]) / 300f * 255f, 0f, 255f);
                 }
             }
             _editTex.SetPixelData(_editPx, 0);
             _editTex.Apply(true);
+            _natTex.SetPixelData(_natPx, 0);
+            _natTex.Apply(true);
             _editMask.SetPixelData(_maskPx, 0);
             _editMask.Apply(false);
             _meshRowMin = Mathf.Min(_meshRowMin, r0); _meshRowMax = Mathf.Max(_meshRowMax, r1);
@@ -95,10 +111,77 @@ namespace Planeta
 
         // ---------- Cores ----------
 
-        static Color32 Hypsometric(ReliefMap m, int r, int c, int i)
+        /// <summary>Sombra do relevo, luz do noroeste; no mar, mais fraca (relevo do fundo).</summary>
+        static float HillShade(ReliefMap m, int r, int c, out bool isSea)
+        {
+            int i = r * m.W + c;
+            isSea = m.IsSea(i);
+            float hW, hE, hN, hS;
+            if (isSea) { hW = m.Rock(m.Index(r, c - 1)); hE = m.Rock(m.Index(r, c + 1)); hN = m.Rock(m.Index(r - 1, c)); hS = m.Rock(m.Index(r + 1, c)); }
+            else { hW = m.Surface(m.Index(r, c - 1)); hE = m.Surface(m.Index(r, c + 1)); hN = m.Surface(m.Index(r - 1, c)); hS = m.Surface(m.Index(r + 1, c)); }
+            float slope = ((hW - hE) + (hN - hS)) / (isSea ? 8000f : 3000f);
+            return Mathf.Clamp(1f + slope, 0.6f, 1.4f);
+        }
+
+        /// <summary>Cor média da imagem real para esta altitude (combina com o globo fora do modo de edição).</summary>
+        Color32 Natural(ReliefMap m, int i, bool isSea, float shade)
+        {
+            if (_lutLand == null) return Hypsometric(m, i / m.W, i % m.W, i, isSea, shade);
+            Color col = isSea ? _lutSea[LutBin(m.Rock(i) - m.SeaLevel)] : m.Ice(i) > 100f ? _lutIce : _lutLand[LutBin(m.Surface(i) - m.SeaLevel)];
+            col *= Mathf.Lerp(1f, shade, 0.6f);
+            col.a = isSea ? 0f : 1f;
+            return col;
+        }
+
+        static int LutBin(float e) => Mathf.Clamp(Mathf.RoundToInt((e - LutMin) / LutStep), 0, LutN - 1);
+
+        /// <summary>Cor média da imagem de alta resolução por faixa de altitude (terra e mar separados).</summary>
+        void BuildLut(ReliefMap m)
+        {
+            if (_hiResPixels == null) return;
+            var land = new Vector4[LutN]; var sea = new Vector4[LutN]; var ice = Vector4.zero;
+            for (int r = 0; r < m.H; r++)
+            {
+                int py = _hiResH - 1 - Mathf.Min(_hiResH - 1, (int)((r + 0.5) * _hiResH / m.H));
+                for (int c = 0; c < m.W; c++)
+                {
+                    int px = Mathf.Min(_hiResW - 1, (int)((c + 0.5) * _hiResW / m.W));
+                    var p = _hiResPixels[py * _hiResW + px];
+                    int i = r * m.W + c;
+                    bool imgLand = p.a > 127, isSea = m.IsSea(i);
+                    if (imgLand == isSea) continue;   // imagem e mapa discordam (costa): fora da média
+                    var v = new Vector4(p.r / 255f, p.g / 255f, p.b / 255f, 1f);
+                    if (isSea) sea[LutBin(m.Rock(i) - m.SeaLevel)] += v;
+                    else if (m.Ice(i) > 100f) ice += v;
+                    else land[LutBin(m.Surface(i) - m.SeaLevel)] += v;
+                }
+            }
+            _lutLand = Finish(land); _lutSea = Finish(sea);
+            if (ice.w > 0) _lutIce = new Color(ice.x / ice.w, ice.y / ice.w, ice.z / ice.w);
+            _hiResPixels = null;   // libera a memória
+
+            static Color[] Finish(Vector4[] acc)
+            {
+                var o = new Color[LutN];
+                for (int b = 0; b < LutN; b++)
+                {
+                    // faixas com poucos pixels: usa a mais próxima com dados suficientes
+                    int best = -1;
+                    for (int d = 0; d < LutN && best < 0; d++)
+                    {
+                        if (b - d >= 0 && acc[b - d].w >= 20) best = b - d;
+                        else if (b + d < LutN && acc[b + d].w >= 20) best = b + d;
+                    }
+                    var a = best >= 0 ? acc[best] : new Vector4(0.5f, 0.5f, 0.5f, 1f);
+                    o[b] = new Color(a.x / a.w, a.y / a.w, a.z / a.w, 1f);
+                }
+                return o;
+            }
+        }
+
+        static Color32 Hypsometric(ReliefMap m, int r, int c, int i, bool isSea, float shade)
         {
             float s = m.Surface(i), sea = m.SeaLevel;
-            bool isSea = m.IsSea(i);
             Color col;
             if (isSea)
             {
@@ -115,12 +198,7 @@ namespace Planeta
                 else if (e < 4500f) col = Color.Lerp(new Color(0.58f, 0.40f, 0.25f), new Color(0.62f, 0.60f, 0.58f), (e - 2500f) / 2000f);
                 else col = Color.Lerp(new Color(0.62f, 0.60f, 0.58f), Color.white, Mathf.Clamp01((e - 4500f) / 2500f));
             }
-            // sombra do relevo, luz do noroeste; no mar, mais fraca (relevo do fundo)
-            float hW = m.Surface(m.Index(r, c - 1)), hE = m.Surface(m.Index(r, c + 1));
-            float hN = m.Surface(m.Index(r - 1, c)), hS = m.Surface(m.Index(r + 1, c));
-            if (isSea) { hW = m.Rock(m.Index(r, c - 1)); hE = m.Rock(m.Index(r, c + 1)); hN = m.Rock(m.Index(r - 1, c)); hS = m.Rock(m.Index(r + 1, c)); }
-            float slope = ((hW - hE) + (hN - hS)) / (isSea ? 8000f : 3000f);
-            col *= Mathf.Clamp(1f + slope, 0.6f, 1.4f);
+            col *= shade;
             // linha de costa: pixel de terra com mar ao lado
             if (!isSea && (m.IsSea(m.Index(r, c - 1)) || m.IsSea(m.Index(r, c + 1)) || m.IsSea(m.Index(r - 1, c)) || m.IsSea(m.Index(r + 1, c))))
                 col = Color.Lerp(col, new Color(0.12f, 0.10f, 0.08f), 0.45f);

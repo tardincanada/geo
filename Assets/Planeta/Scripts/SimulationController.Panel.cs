@@ -261,7 +261,7 @@ namespace Planeta
             }
 
             string hint = _editMode
-                ? (_vr ? "Editando o relevo · gatilho direito: esculpe · grip direito: inverte\nGrip esquerdo: gira o globo · A/B: desfazer/refazer · X: ferramenta"
+                ? (_vr ? "Editando o relevo · gatilho direito: esculpe · grip direito: inverte\nGrip esquerdo: gira o globo · A/B: desfazer/refazer · X: aplica"
                        : "Editando o relevo · esquerdo: esculpe · direito: gira · roda: tamanho\nShift+roda: intensidade · Ctrl+roda: zoom · Ctrl+Z/Y · T: ferramenta · E: sair")
                 : _vr
                 ? "Gatilho direito: aponta e clica (no painel ou no globo)\nGrip: gira o globo · os dois grips: tamanho · Y: centraliza"

@@ -379,7 +379,7 @@ namespace Planeta
                 if (L.PrimaryDown) NextParam(1);
             }
             if (L.SecondaryDown) Recenter();
-            if (L.StickClickDown) ResetEarth();
+            if (L.StickClickDown && !_editMode) ResetEarth();
             if (R.StickClickDown) CycleLight();
 
             // velocidade: empurrar o stick direito para os lados (editando, o stick muda o pincel)

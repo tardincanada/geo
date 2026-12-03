@@ -115,6 +115,7 @@ namespace Planeta
             var cp = color.GetPixels32();
             var mp = mask.GetPixels32();
             for (int i = 0; i < cp.Length; i++) cp[i].a = mp[i].r;   // 255 = terra
+            _hiResPixels = cp; _hiResW = w; _hiResH = h;   // para as cores do relevo editado combinarem com a imagem (AttachRelief)
             Destroy(mask);
             Destroy(color);
 
