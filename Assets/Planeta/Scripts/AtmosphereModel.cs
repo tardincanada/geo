@@ -46,13 +46,13 @@ namespace Planeta
         // ---------- Radiação, superfície, água, convecção ----------
         public float Lv = 2.501e6f, Ls = 2.834e6f, Lf = 3.34e5f, Rv = 461.5f;
         public float RefClear = 0.08f;        // sol refletido pelo ar limpo
-        public float CloudAlb = 0.40f;        // refletividade de uma cobertura total de nuvens
+        public float CloudAlb = 0.32f;        // refletividade de uma cobertura total de nuvens (CERES: refletido 102 contra 99 W/m²)
         public float AbsSwDry = 0.08f, AbsSwVap = 0.28f;   // calibrado contra o CERES (sol no chão 181 contra 187 W/m²)
         public float TauDry = 0.5f;           // infravermelho dos gases bem misturados com CO2 de 280 ppm
         public float TauCo2PerLn = 0.2f;      // acréscimo por ln(CO2/280)
         public float KappaVap = 0.045f;       // m²/kg de vapor
         public float CloudTau = 1.5f;
-        public float RhCloud = 0.85f, RhCloudHigh = 0.9f, RhConv = 0.8f;
+        public float RhCloud = 0.85f, RhCloudHigh = 0.95f, RhConv = 0.8f;   // altas 0,95: OLR 237 contra 240 do CERES
         public float CdSea = 1.3e-3f, CdLand = 3e-3f, Gust = 2f;
         /// <summary>Multiplica o arrasto só no vento de baixo (calor e evaporação ficam com o coeficiente cheio).</summary>
         public float DragScale = 1f;
@@ -100,7 +100,7 @@ namespace Planeta
         public float OroScale = 0f, OroLift = 1.5f;
         /// <summary>Estratos sobre o mar frio pela estabilidade da baixa troposfera (Klein e Hartmann 1993):
         /// nuvem baixa = LtsCloud · (0,057 · (θ700 − θ do ar de baixo) − 0,5573). 0 = desligado.</summary>
-        public float LtsCloud = 0f;
+        public float LtsCloud = 1f;
         /// <summary>"Freeze-dry" (Vavrus e Waliser 2008): no ar muito seco e frio, as nuvens baixas e médias caem como
         /// max(0,15, q / FreezeDryQ). Corrige o céu fechado demais do inverno polar. 0 = desligado (o artigo usa 0,003 kg/kg).</summary>
         public float FreezeDryQ = 0.003f;   // ligado: inverno polar com céu aberto (AMIP: RMS terra DJF 5,5 → 4,1)
