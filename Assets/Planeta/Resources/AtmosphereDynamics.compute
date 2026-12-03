@@ -43,6 +43,7 @@ float AbsSwDry, AbsSwVap; // sol absorvido no ar: parte fixa + parte do vapor (c
 float TauDry;         // infravermelho: espessura óptica dos gases bem misturados (CO2 incluído)
 float KappaVap;       // infravermelho: absorção do vapor (m²/kg)
 float CloudTau;       // infravermelho: espessura óptica de uma camada toda nublada
+float PblHeat;        // mistura de calor na camada limite convectiva (x PblRate); 0 desliga
 float SeaZ0;          // rugosidade do mar (m): leva o CdSea de 10 m para a altura da camada de baixo; 0 desliga
 float FreezeDryQ;     // nuvens baixas/médias x max(0.15, q/FreezeDryQ) no ar seco e frio; 0 desliga
 float LtsCloud;       // estratos pela estabilidade (Klein-Hartmann); 0 desliga
@@ -566,6 +567,21 @@ void PhysicsCells(uint3 id : SV_DispatchThreadID)
         float d = (q[kb + 1] - q[kb]) * r;
         q[kb] += d * mb / (ma + mb);
         q[kb + 1] -= d * ma / (ma + mb);
+        // calor também: onde o ar de baixo tem mais energia estática úmida que o de cima (camada limite
+        // convectiva e cúmulos rasos), a turbulência leva o calor junto com o vapor; no ar estável não
+        if (PblHeat > 0)
+        {
+            float dz = Rd * 0.5 * (T[kb] + T[kb + 1]) / Grav * log(p[kb + 1] / p[kb]);
+            float hb = Cpd * T[kb + 1] + Lv * q[kb + 1], ha = Cpd * T[kb] + Grav * dz + Lv * q[kb];
+            if (hb > ha)
+            {
+                float rt = min(PblHeat * PblRate * Dt, 0.5);
+                float tha = T[kb] / ex[kb], thb = T[kb + 1] / ex[kb + 1];
+                float dth = (thb - tha) * rt;
+                T[kb] = (tha + dth * mb / (ma + mb)) * ex[kb];
+                T[kb + 1] = (thb - dth * ma / (ma + mb)) * ex[kb + 1];
+            }
+        }
     }
 
     // condensação em grande escala

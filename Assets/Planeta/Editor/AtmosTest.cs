@@ -90,6 +90,7 @@ namespace Planeta
             atm.Gust = Env("PLANETA_ATMOS_GUST", atm.Gust);
             atm.DragScale = Env("PLANETA_ATMOS_DRAG", atm.DragScale);
             atm.SeaZ0 = Env("PLANETA_ATMOS_SEAZ0", atm.SeaZ0);
+            atm.PblHeat = Env("PLANETA_ATMOS_PBLHEAT", atm.PblHeat);
             atm.ReEvap = Env("PLANETA_ATMOS_REEVAP", atm.ReEvap);
             atm.WinFrac = Env("PLANETA_ATMOS_WIN", atm.WinFrac);
             atm.WinKappa = Env("PLANETA_ATMOS_WINKAPPA", atm.WinKappa);
@@ -129,7 +130,7 @@ namespace Planeta
             var uTop = new double[3, nb]; var nV = new double[3, nb];
             var uSfc = new double[nb]; var vSfc = new double[nb];
             var ts = new double[3, nb]; var tair = new double[nb]; var olr = new double[nb]; var refl = new double[nb]; var ins = new double[nb]; var nC = new double[3, nb];
-            var uAll = new double[L, nb]; var rhAll = new double[L, nb];
+            var uAll = new double[L, nb]; var rhAll = new double[L, nb]; var tAll = new double[L, nb]; var qAll = new double[L, nb];
             var pr = new double[nb]; var evap = new double[nb]; var cld = new double[nb]; var pwb = new double[nb];
             double gTs = 0, gOlr = 0, gIns = 0, gRef = 0, gArea = 0, gNet = 0, gP = 0, gE = 0, gC = 0, gPw = 0;
             int stepsPerDay = Mathf.RoundToInt(86400f / dt);
@@ -265,6 +266,7 @@ namespace Planeta
                         float tk = atm.Temperature(k, c), pk = AtmosphereModel.SigmaMid(k) * atm.Ps[c];
                         float es = 610.78f * Mathf.Exp(17.27f * (tk - 273.15f) / (tk - 35.86f));
                         rhAll[k, b] += atm.PQ[k * atm.NC + c] / atm.Ps[c] / (0.622f * es / (pk - 0.378f * es));
+                        tAll[k, b] += tk - 273.15f; qAll[k, b] += atm.PQ[k * atm.NC + c] / atm.Ps[c] * 1000f;
                     }
                     olr[b] += d1.y; refl[b] += d2.w; ins[b] += atm.InsolationTop[c];
                     var d3 = atm.SfcDiag3[c];
@@ -304,6 +306,21 @@ namespace Planeta
                     sb.AppendLine();
                 }
                 Log(sb.ToString());
+                foreach (var (nm, arr, fmt) in new[] { ("temperatura média por camada, °C", tAll, "0.0"), ("umidade específica média por camada, g/kg", qAll, "0.00") })
+                {
+                    sb.Clear();
+                    sb.AppendLine(nm + " (colunas: sigma de cima para o chão)");
+                    sb.Append("  lat ");
+                    for (int k = 0; k < L; k++) sb.Append($"{AtmosphereModel.SigmaMid(k),7:0.000}");
+                    sb.AppendLine();
+                    for (int b = 0; b < nb; b++)
+                    {
+                        sb.Append($"{-85 + 10 * b,+5} ");
+                        for (int k = 0; k < L; k++) sb.Append((arr[k, b] / Math.Max(1, nC[0, b])).ToString(fmt).PadLeft(7));
+                        sb.AppendLine();
+                    }
+                    Log(sb.ToString());
+                }
                 sb.Clear();
                 sb.AppendLine("por latitude (segunda metade): u a 200 hPa no ano / dez-fev / jun-ago; vento no chão leste e norte; Ts ano / dez-fev / jun-ago (°C); ar no chão (°C); OLR e albedo planetário");
                 sb.AppendLine("  lat  u200  u_DJF  u_JJA   u_chão  v_chão     Ts   Ts_DJF  Ts_JJA  T_ar    OLR  albedo  chuva  evap  nuvens  água");
