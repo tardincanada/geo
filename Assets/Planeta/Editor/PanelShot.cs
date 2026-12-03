@@ -59,6 +59,17 @@ namespace Planeta
                 Debug.Log($"[PanelShot] simulação pronta em {now - _start:0} s");
             }
             if (now - _readyAt < 12) return;   // junta dados para os gráficos
+            // camada "Terra vista do espaço": espera as 12 imagens carregarem (no máximo 60 s)
+            var img = (SurfaceImagery)t.GetField("_imagery", bf).GetValue(ctrl);
+            if (_stage <= 1 && img != null && img.Available && img.Loaded < SurfaceImagery.Months && !img.Failed && now - _readyAt < 60)
+            {
+                var ls0 = Environment.GetEnvironmentVariable("PLANETA_SHOT_LAYER");
+                if (!string.IsNullOrEmpty(ls0) && Enum.TryParse(ls0, true, out DataLayer l0) && l0 == DataLayer.RealEarth)
+                {
+                    t.GetField("_layer", bf).SetValue(ctrl, DataLayer.RealEarth);
+                    return;
+                }
+            }
 
             var cam = Camera.main;
             if (cam == null) return;

@@ -9,6 +9,11 @@ Shader "Planeta/Globe"
         _Layer ("Camada", Float) = 0
         _ShadeMode ("Iluminação (0 instantânea, 1 média diária, 2 total)", Float) = 0
         _SunDir ("Direção do Sol (espaço do objeto)", Vector) = (1,0,0,0)
+        _KoppenTex ("Zonas de Köppen", 2D) = "black" {}
+        _SurfA ("Superfície vista do espaço (mês A)", 2D) = "black" {}
+        _SurfB ("Superfície vista do espaço (mês B)", 2D) = "black" {}
+        _SurfBlend ("Mistura A-B", Float) = 0
+        _SurfReady ("Imagens carregadas", Float) = 0
     }
     SubShader
     {
@@ -26,6 +31,11 @@ Shader "Planeta/Globe"
             float _Layer;
             float _ShadeMode;
             float4 _SunDir;
+            sampler2D _KoppenTex;
+            sampler2D _SurfA;
+            sampler2D _SurfB;
+            float _SurfBlend;
+            float _SurfReady;
 
             struct appdata
             {
@@ -168,11 +178,12 @@ Shader "Planeta/Globe"
 
                 float4 baseS = tex2D(_BaseTex, i.uv);   // rgb = relevo, a = terra (1) ou mar (0)
                 float4 sim = tex2D(_SimTex, i.uv);     // r = camada (0..1), g = neve na terra, b = insolação diária, a = gelo no mar
-                float frozen = lerp(sim.a, sim.g, baseS.a);
+                int layer = (int)round(_Layer);
+                // camadas de dados reais fixos: a neve e o gelo simulados não entram
+                float frozen = (layer == 13 || layer == 14) ? 0 : lerp(sim.a, sim.g, baseS.a);
 
                 float3 col = lerp(baseS.rgb, float3(0.93, 0.95, 0.98), saturate(frozen) * 0.9);
 
-                int layer = (int)round(_Layer);
                 float ocean = 1 - baseS.a;
                 if (layer == 1 || layer == 2) col = lerp(col, rampTemperature(sim.r), 0.85);
                 else if (layer == 3) col = lerp(col, rampSun(sim.r), 0.9);
@@ -184,6 +195,15 @@ Shader "Planeta/Globe"
                 else if (layer == 10) col = lerp(col, rampTemperature(sim.r), 0.85);
                 else if (layer == 11 && sim.r >= 0) col = lerp(col, rampHumidity(sim.r), 0.85);
                 else if (layer == 12 && sim.r >= 0) col = lerp(col, rampWater(sim.r), 0.85);
+                else if (layer == 13)
+                {
+                    float4 k = tex2D(_KoppenTex, i.uv);   // a = 1 em terra classificada
+                    col = lerp(col * 0.55, k.rgb / max(k.a, 1e-3), 0.95 * saturate(k.a));
+                }
+                else if (layer == 14 && _SurfReady > 0.5)
+                {
+                    col = lerp(tex2D(_SurfA, i.uv).rgb, tex2D(_SurfB, i.uv).rgb, _SurfBlend);
+                }
                 else if (layer == 8)
                 {
                     float3 d = sim.r > 1.0 ? lerp(float3(1.0, 0.3, 0.8), float3(1.0, 1.0, 1.0), saturate(sim.r - 1.05)) : rampDensity(sim.r);

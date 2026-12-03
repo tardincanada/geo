@@ -4,7 +4,8 @@ using UnityEngine.Rendering;
 namespace Planeta
 {
     public enum DataLayer { Natural = 0, Temperature = 1, AnnualTemperature = 2, Insolation = 3, Albedo = 4, Currents = 5, Thermocline = 6, Salinity = 7, Density = 8,
-        SeaTemperature = 9, AirTemperature = 10, RelativeHumidity = 11, ColumnWater = 12 }
+        SeaTemperature = 9, AirTemperature = 10, RelativeHumidity = 11, ColumnWater = 12,
+        KoppenObserved = 13, RealEarth = 14 }
 
     /// <summary>Malha do globo com relevo exagerado, textura do relevo e textura da simulação.</summary>
     public class GlobeRenderer : MonoBehaviour
@@ -204,9 +205,48 @@ namespace Planeta
             _lastDay = -1;
         }
 
-        public void UpdateFromSnapshot(Snapshot m, DataLayer layer, int shadeMode, Vector3 sunDirLocal)
+        // ---------- Camadas fixas (não dependem da simulação) ----------
+
+        Texture2D _koppenTex;
+        bool _koppenTried;
+
+        /// <summary>Escolhe a camada; vale também antes de a simulação estar pronta.</summary>
+        public void SetLayer(DataLayer layer)
         {
             _mat.SetFloat("_Layer", (float)layer);
+            if (layer == DataLayer.KoppenObserved && !_koppenTried)
+            {
+                _koppenTried = true;
+                var map = KoppenGeiger.Observed;
+                if (map != null) SetKoppen(map);
+            }
+        }
+
+        /// <summary>
+        /// Mapa de zonas de Köppen no globo. Hoje: o mapa real; no futuro, o mapa calculado do modelo
+        /// (KoppenGeiger.Classify por célula, rasterizado em lat-lon) passa por aqui com as mesmas cores.
+        /// </summary>
+        public void SetKoppen(KoppenGeiger.Map map)
+        {
+            if (_koppenTex != null) Destroy(_koppenTex);
+            _koppenTex = map.ToTexture();
+            _mat.SetTexture("_KoppenTex", _koppenTex);
+        }
+
+        public bool HasKoppen => _koppenTex != null;
+
+        /// <summary>Superfície vista do espaço: mistura de duas imagens (meses vizinhos).</summary>
+        public void SetSurfaceImages(Texture a, Texture b, float blend)
+        {
+            _mat.SetTexture("_SurfA", a);
+            _mat.SetTexture("_SurfB", b != null ? b : a);
+            _mat.SetFloat("_SurfBlend", b != null ? blend : 0f);
+            _mat.SetFloat("_SurfReady", a != null ? 1f : 0f);
+        }
+
+        public void UpdateFromSnapshot(Snapshot m, DataLayer layer, int shadeMode, Vector3 sunDirLocal)
+        {
+            SetLayer(layer);
             if (_texClimate == null) return;
             if (m.Day == _lastDay && layer == _lastLayer && m.HasAnnualMean == _lastAnnual) return;
             _lastDay = m.Day; _lastLayer = layer; _lastAnnual = m.HasAnnualMean;
