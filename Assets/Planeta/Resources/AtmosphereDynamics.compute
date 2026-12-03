@@ -43,6 +43,7 @@ float AbsSwDry, AbsSwVap; // sol absorvido no ar: parte fixa + parte do vapor (c
 float TauDry;         // infravermelho: espessura óptica dos gases bem misturados (CO2 incluído)
 float KappaVap;       // infravermelho: absorção do vapor (m²/kg)
 float CloudTau;       // infravermelho: espessura óptica de uma camada toda nublada
+float LtsCloud;       // estratos pela estabilidade (Klein-Hartmann); 0 desliga
 float OroScale, OroLift;   // chuva orográfica das montanhas dentro da célula (0 desliga)
 StructuredBuffer<float2> OroR;   // [c] desvio-padrão do relevo (m), fração montanhosa / lado da célula (1/m)
 float BlockScale;     // montanhas dentro da célula: taxa = BlockScale * BlockR * |u|
@@ -472,6 +473,14 @@ void PhysicsCells(uint3 id : SV_DispatchThreadID)
     // de chuva refletem muito sol (Slingo 1987: 0,245 + 0,125 ln(chuva em mm/dia))
     float prevP = SfcDiag3W[c].x * 86400.0;
     if (ConvCloud > 0 && prevP > 0.2) cLow = max(cLow, ConvCloud * saturate(0.245 + 0.125 * log(prevP)));
+    // estratos a oeste dos continentes: ar quente por cima de ar frio do mar segura a umidade numa camada nublada
+    if (LtsCloud > 0 && kind < 0.5 && SstIn[c] > SeaIceT + 0.05)
+    {
+        int k7 = 0; float dmin = 1;
+        [unroll] for (int kq = 0; kq < K; kq++) { float dd = abs(SigmaMid[kq] - 0.7); if (dd < dmin) { dmin = dd; k7 = kq; } }
+        float lts = T[k7] / ex[k7] - T[K - 1] / ex[K - 1];
+        cLow = max(cLow, LtsCloud * saturate(0.057 * lts - 0.5573));
+    }
     float cloud = 1 - (1 - cLow) * (1 - cHigh);
 
     // sol
