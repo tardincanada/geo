@@ -43,7 +43,8 @@ float AbsSwDry, AbsSwVap; // sol absorvido no ar: parte fixa + parte do vapor (c
 float TauDry;         // infravermelho: espessura óptica dos gases bem misturados (CO2 incluído)
 float KappaVap;       // infravermelho: absorção do vapor (m²/kg)
 float CloudTau;       // infravermelho: espessura óptica de uma camada toda nublada
-float BmEntrain;      // entranhamento da parcela da convecção (1/m); 0 = parcela pura
+float BmEntrain;
+float BmTopPure;      // 1 = topo da convecção pela parcela pura quando há entranhamento      // entranhamento da parcela da convecção (1/m); 0 = parcela pura
 float PblHeat;        // mistura de calor na camada limite convectiva (x PblRate); 0 desliga
 float SeaZ0;          // rugosidade do mar (m): leva o CdSea de 10 m para a altura da camada de baixo; 0 desliga
 float FreezeDryQ;     // nuvens baixas/médias x max(0.15, q/FreezeDryQ) no ar seco e frio; 0 desliga
@@ -646,12 +647,21 @@ void PhysicsCells(uint3 id : SV_DispatchThreadID)
     {
         float Tp[K];
         float tp = T[K - 1], qp = q[K - 1];
+        float tu = tp, qu = qp;   // parcela pura, só para achar o topo da nuvem (BmTopPure)
+        bool satU = false;
         Tp[K - 1] = tp;
         int top = K;   // camada mais alta em que a parcela ainda flutua (K = nenhuma)
         bool sat = false, started = false, ended = false;
         [unroll] for (int kp = K - 2; kp >= 1; kp--)
         {
-            tp *= pow(max(p[kp] / p[kp + 1], 1e-6), Kappa);
+            float pr = pow(max(p[kp] / p[kp + 1], 1e-6), Kappa);
+            tp *= pr; tu *= pr;
+            [unroll] for (int itu = 0; itu < 3; itu++)
+            {
+                float qsu = Qsat(tu, p[kp]);
+                float dqu = (qu - qsu) / (1 + Lv * Lv * qsu / (Cpd * Rv * tu * tu));
+                if (dqu > 0) { qu -= dqu; tu += Lv * dqu / Cpd; satU = true; }
+            }
             if (BmEntrain > 0)
             {
                 // entranhamento: a parcela mistura com o ar de fora ao subir (nuvens reais não sobem puras);
@@ -669,6 +679,9 @@ void PhysicsCells(uint3 id : SV_DispatchThreadID)
             Tp[kp] = tp;
             // do primeiro nível em que flutua (acima da base da nuvem) até onde deixa de flutuar
             bool buoy = sat && tp * (1 + 0.608 * qp) > T[kp] * (1 + 0.608 * q[kp]);
+            // com entranhamento, o topo vem da parcela pura (o núcleo das torres sobe quase sem misturar)
+            // e o perfil de referência da misturada; senão a convecção para no meio e a umidade sobra lá
+            if (BmTopPure > 0 && BmEntrain > 0) buoy = satU && tu * (1 + 0.608 * qu) > T[kp] * (1 + 0.608 * q[kp]);
             if (!ended) { if (buoy) { top = kp; started = true; } else if (started) ended = true; }
         }
         if (top < K - 1)
