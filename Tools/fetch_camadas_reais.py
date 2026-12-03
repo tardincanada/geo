@@ -6,7 +6,8 @@ Baixa e prepara as camadas de dados reais da Terra (rodar no PC, na raiz do proj
 1) Zonas climáticas de Köppen-Geiger, 1991-2020, de
    Beck, H.E. et al. (2023) High-resolution (1 km) Köppen-Geiger maps for 1901-2099 based on
    constrained CMIP6 projections. Scientific Data 10, 724. doi:10.1038/s41597-023-02549-6
-   Dados: figshare 21789074, licença CC BY 4.0 (exige citar a fonte; o jogo cita no painel).
+   Dados: figshare 21789074 (CC BY 4.0, segundo o artigo; a legend.txt pede a citação acima,
+   que o jogo mostra no painel). Usa o mapa de 0,1 grau (3600 x 1800, ~11 km).
    Saída: Assets/Planeta/Resources/koppen_beck.bytes
           (gzip de b"KG01" + largura + altura (int32) + 1 byte de classe por pixel, norte primeiro)
 
@@ -122,7 +123,17 @@ def bmng_urls():
     pat = re.compile(r'https?://[^"\'\s<>]*world\.topo\.2004(\d\d)\.3x5400x2700\.jpg')
     rec = re.compile(r'href="(/images/\d+/[a-z]+-blue-marble-next-generation-w-topography)"')
     pages = set()
+    # o Visible Earth passou a redirecionar para science.nasa.gov; a página nova lista os 12 links
+    # (assets.science.nasa.gov/content/dam/...; os de /dynamicimage/ são versões redimensionadas)
+    try:
+        html = get('https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/base-topography/',
+                   binary=False, tries=2)
+        for m in pat.finditer(html):
+            if '/dynamicimage/' not in m.group(0): found.setdefault(int(m.group(1)), m.group(0))
+    except Exception:
+        pass
     for page in range(1, 9):
+        if len(found) == 12: break
         try:
             html = get(f'https://visibleearth.nasa.gov/collection/1484/blue?page={page}', binary=False, tries=2)
         except Exception:
@@ -197,7 +208,7 @@ def preview(kg, imgs):
     over = Image.composite(k, jan, mask)
     out = Image.new('RGB', (1350, 675 * 3))
     out.paste(over, (0, 0)); out.paste(jan, (0, 675)); out.paste(jul, (0, 1350))
-    ImageDraw.Draw(out).text((10, 10), 'Köppen sobre janeiro / janeiro / julho', fill=(255, 255, 255))
+    ImageDraw.Draw(out).text((10, 10), 'Koppen sobre janeiro / janeiro / julho', fill=(255, 255, 255))
     os.makedirs(os.path.join(ROOT, 'Capturas'), exist_ok=True)
     out.save(os.path.join(ROOT, 'Capturas', 'camadas_reais_previa.jpg'), quality=85)
 
