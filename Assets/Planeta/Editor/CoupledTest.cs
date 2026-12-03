@@ -127,6 +127,7 @@ namespace Planeta
             atm.PblHeat = Env("PLANETA_ATMOS_PBLHEAT", atm.PblHeat);
             atm.BmEntrain = Env("PLANETA_ATMOS_BMENTRAIN", atm.BmEntrain);
             atm.BmTopPure = Env("PLANETA_ATMOS_BMTOPPURE", atm.BmTopPure);
+            atm.BmOffFree = Env("PLANETA_ATMOS_BMOFFFREE", atm.BmOffFree);
             atm.ReEvap = Env("PLANETA_ATMOS_REEVAP", atm.ReEvap);
             atm.WinFrac = Env("PLANETA_ATMOS_WIN", atm.WinFrac);
             atm.WinKappa = Env("PLANETA_ATMOS_WINKAPPA", atm.WinKappa);

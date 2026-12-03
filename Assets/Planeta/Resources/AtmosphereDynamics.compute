@@ -44,7 +44,8 @@ float TauDry;         // infravermelho: espessura óptica dos gases bem misturad
 float KappaVap;       // infravermelho: absorção do vapor (m²/kg)
 float CloudTau;       // infravermelho: espessura óptica de uma camada toda nublada
 float BmEntrain;
-float BmTopPure;      // 1 = topo da convecção pela parcela pura quando há entranhamento      // entranhamento da parcela da convecção (1/m); 0 = parcela pura
+float BmTopPure;
+float BmOffFree;      // 1 = a correção de energia da convecção não aquece a camada de baixo (fonte da parcela)      // 1 = topo da convecção pela parcela pura quando há entranhamento      // entranhamento da parcela da convecção (1/m); 0 = parcela pura
 float PblHeat;        // mistura de calor na camada limite convectiva (x PblRate); 0 desliga
 float SeaZ0;          // rugosidade do mar (m): leva o CdSea de 10 m para a altura da camada de baixo; 0 desliga
 float FreezeDryQ;     // nuvens baixas/médias x max(0.15, q/FreezeDryQ) no ar seco e frio; 0 desliga
@@ -697,7 +698,7 @@ void PhysicsCells(uint3 id : SV_DispatchThreadID)
                     Qr[kr] = min(q[kr], BmRh * Qsat(Tp[kr], p[kr]));
                     hT += Cpd * mass[kr] * (Tr[kr] - T[kr]);
                     hQ += Lv * mass[kr] * (q[kr] - Qr[kr]);
-                    mT += Cpd * mass[kr];
+                    if (BmOffFree <= 0 || kr < K - 1) mT += Cpd * mass[kr];
                 }
             }
             if (hQ > 0)
@@ -709,7 +710,8 @@ void PhysicsCells(uint3 id : SV_DispatchThreadID)
                 [unroll] for (int ka = 0; ka < K; ka++)
                 {
                     if (ka < top) continue;
-                    T[ka] += f * (Tr[ka] + off - T[ka]);
+                    // BmOffFree: a camada de onde a parcela sai só perde vapor; o calor vai para a nuvem acima dela
+                    if (BmOffFree <= 0 || ka < K - 1) T[ka] += f * (Tr[ka] + off - T[ka]);
                     float dqa = f * (q[ka] - Qr[ka]);
                     q[ka] -= dqa; wet += dqa * mass[ka];
                 }
