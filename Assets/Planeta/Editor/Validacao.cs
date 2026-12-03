@@ -205,6 +205,7 @@ namespace Planeta
             var lapse = new float[C];
             var transportNames = new[] { "AMOC", "Florida", "Bering", "Indonesia" };
             var trSum = new double[transportNames.Length, 12]; var trN = new int[12];
+            var atmAcc = coupler != null ? new AtmosAccum(C) : null;
             int stepsPerYear = (int)(ClimateModel.DaysPerYear * 86400.0 / ClimateModel.StepSeconds);
             int total = years * stepsPerYear;
             var cor = new Correntes(ocean, climate, OceanH0());   // correntes para comparar com o ECCO
@@ -234,6 +235,7 @@ namespace Planeta
                     var st = sumT[m]; var si = sumIce[m];
                     for (int c = 0; c < C; c++) { st[c] += climate.AirT[c]; si[c] += climate.IceSea[c]; }
                     nM[m]++;
+                    atmAcc?.Sample(coupler.Atm, m);
                 }
                 if (s % 24 == 12)
                 {
@@ -363,6 +365,10 @@ namespace Planeta
                 noiseVars.Add(v);
             }
 
+            // 5a) atmosfera contra o ERA5 (só com a atmosfera nova)
+            var scalars = new List<(string key, string name, float model, float obs, float tol, string unit, string src)>();
+            if (atmAcc != null) AddAtmosVariables(atmAcc, cg, vars, scalars, missing);
+
             // 4) manchas de erro, agrupadas por região
             var findings = new List<Finding>();
             var allBlobs = new List<Blob>();
@@ -375,7 +381,6 @@ namespace Planeta
             }
 
             // 5) números globais (transportes, extensão do gelo, média global)
-            var scalars = new List<(string key, string name, float model, float obs, float tol, string unit, string src)>();
             float[] tr = new float[transportNames.Length];
             for (int k = 0; k < tr.Length; k++)
             {
