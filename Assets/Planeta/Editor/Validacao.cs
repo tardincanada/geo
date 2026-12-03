@@ -258,6 +258,7 @@ namespace Planeta
             double runSec = swRun.Elapsed.TotalSeconds;
             Log($"{years} ano(s) medidos em {runSec:0} s");
 
+            var seasonalLines = new List<string>();
             var modelT = new float[12][]; var modelIce = new float[12][]; var badT = new bool[C];
             for (int m = 0; m < 12; m++)
             {
@@ -302,6 +303,35 @@ namespace Planeta
                 for (int m = 0; m < 12; m++) { obsM[m] = ObsClimatology.Bin(cg, obsSst, m, sea); }
                 FillSeasons(v, modelT, obsM, x => Math.Max(x, -1.8f));
                 vars.Add(v);
+                // mares fechados: ciclo do ano da TSM, modelo / real, por mês (média da caixa)
+                var boxes = new (string name, float la0, float la1, float lo0, float lo1)[]
+                {
+                    ("Mediterrâneo oeste", 36f, 44f, -5f, 10f), ("Mediterrâneo central", 33f, 42f, 10f, 20f), ("Mediterrâneo leste", 31f, 38f, 20f, 36f),
+                    ("Mar Negro", 41f, 47f, 27f, 42f), ("Mar Vermelho", 13f, 28f, 33f, 43f),
+                };
+                foreach (var bx in boxes)
+                {
+                    var sbm = new StringBuilder($"TSM por mês, modelo/real (°C), {bx.name}:");
+                    int nCells = 0;
+                    for (int m = 0; m < 12; m++)
+                    {
+                        double sm = 0, so = 0, w = 0;
+                        for (int c = 0; c < C; c++)
+                        {
+                            if (!sea(c)) continue;
+                            float la = cg.Lat[c], lo = cg.Lon[c];
+                            if (la < bx.la0 || la >= bx.la1 || lo < bx.lo0 || lo >= bx.lo1) continue;
+                            float mt = modelT[m][c], ot = obsM[m] != null ? obsM[m][c] : float.NaN;
+                            if (float.IsNaN(mt) || float.IsNaN(ot)) continue;
+                            sm += Math.Max(mt, -1.8f) * cg.Area[c]; so += ot * cg.Area[c]; w += cg.Area[c];
+                            if (m == 0) nCells++;
+                        }
+                        sbm.Append(w > 0 ? $" {MonthName[m]} {(sm / w).ToString("0.0", Inv)}/{(so / w).ToString("0.0", Inv)}" : $" {MonthName[m]} ?");
+                    }
+                    sbm.Append($" ({nCells} células)");
+                    Log(sbm.ToString());
+                    seasonalLines.Add(sbm.ToString());
+                }
             }
             if (obsIce != null)
             {
@@ -469,6 +499,7 @@ namespace Planeta
 
             string commit = Git(projectRoot, "rev-parse --short HEAD");
             var md = Report(stamp, commit, startFrom, runner.StartKey(), years, runSec, findings, vars, noiseVars, scalars, passages, metrics, prev, maps, missing, climate);
+            if (seasonalLines.Count > 0) md += "\n## Mares fechados: TSM por mês (modelo/real)\n\n" + string.Join("\n", seasonalLines.Select(l => "- " + l)) + "\n";
             File.WriteAllText(Path.Combine(outDir, "relatorio.md"), md, new UTF8Encoding(false));
             File.WriteAllText(Path.Combine(outDir, "relatorio.json"), Json(stamp, commit, years, findings, metrics, scalars), new UTF8Encoding(false));
             File.WriteAllText(Path.Combine(outDir, "metricas.tsv"), string.Join("\n", metrics.Select(m => m.key + "\t" + m.val.ToString("R", Inv))) + "\n", new UTF8Encoding(false));
