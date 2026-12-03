@@ -19,6 +19,8 @@ namespace Planeta
         /// Lida do relevo fino uma vez, ao montar a malha; vale para qualquer planeta.
         /// </summary>
         public float[] Hyps;
+        /// <summary>Média e média do quadrado da altitude da superfície dentro da célula (m, m²), do relevo fino; dão o desvio-padrão exato.</summary>
+        public double[] ZMean, Z2Mean;
         public static readonly float[] HypsEdges = { 0, 100, 250, 500, 750, 1000, 1250, 1500, 2000, 2500, 3000, 3500, 4000, 4500, 5000, 6000, 9000 };
         public static int HypsBins => HypsEdges.Length - 1;
 
@@ -47,6 +49,7 @@ namespace Planeta
         /// <summary>Desvio-padrão das altitudes dentro da célula (m), pela hipsometria.</summary>
         public float SubgridStd(int c)
         {
+            if (ZMean != null) return (float)Math.Sqrt(Math.Max(0.0, Z2Mean[c] - ZMean[c] * ZMean[c]));
             if (Hyps == null) return 0f;
             int nb = HypsBins; double m = 0, m2 = 0;
             for (int b = 0; b < nb; b++)
@@ -69,7 +72,7 @@ namespace Planeta
         {
             int n = g.CellCount;
             var sb = new double[n]; var si = new double[n]; var ss = new double[n]; var sw = new double[n];
-            int nbH = HypsBins; var hy = new double[n * nbH];
+            int nbH = HypsBins; var hy = new double[n * nbH]; var zm = new double[n]; var z2 = new double[n];
             for (int r = 0; r < h; r++)
             {
                 double lat = 90.0 - (r + 0.5) * 180.0 / h;
@@ -83,16 +86,18 @@ namespace Planeta
                     sb[cell] += b * wt; si[cell] += ic * wt; sw[cell] += wt;
                     bool isSea = sea != null ? sea(i) : (b < 0f && ic < 100f);
                     if (isSea) ss[cell] += wt;
-                    hy[cell * nbH + HypsBin(isSea ? 0f : Math.Max(b, 0f) + ic)] += wt;
+                    float zs = isSea ? 0f : Math.Max(b, 0f) + ic;
+                    hy[cell * nbH + HypsBin(zs)] += wt; zm[cell] += zs * wt; z2[cell] += (double)zs * zs * wt;
                 }
             }
-            var t = new CubeTerrain { Bed = new float[n], Ice = new float[n], SeaFrac = new float[n], Hyps = new float[n * nbH] };
+            var t = new CubeTerrain { Bed = new float[n], Ice = new float[n], SeaFrac = new float[n], Hyps = new float[n * nbH], ZMean = new double[n], Z2Mean = new double[n] };
             for (int c = 0; c < n; c++)
             {
                 if (sw[c] > 0)
                 {
                     t.Bed[c] = (float)(sb[c] / sw[c]); t.Ice[c] = (float)(si[c] / sw[c]); t.SeaFrac[c] = (float)(ss[c] / sw[c]);
                     for (int b = 0; b < nbH; b++) t.Hyps[c * nbH + b] = (float)(hy[c * nbH + b] / sw[c]);
+                    t.ZMean[c] = zm[c] / sw[c]; t.Z2Mean[c] = z2[c] / sw[c];
                 }
                 else
                 {
@@ -102,7 +107,8 @@ namespace Planeta
                     int i = r * w + col;
                     t.Bed[c] = bed(i); t.Ice[c] = ice(i);
                     t.SeaFrac[c] = (sea != null ? sea(i) : (t.Bed[c] < 0f && t.Ice[c] < 100f)) ? 1f : 0f;
-                    t.Hyps[c * nbH + HypsBin(t.SeaFrac[c] > 0.5f ? 0f : t.Surface(c))] = 1f;
+                    float zc = t.SeaFrac[c] > 0.5f ? 0f : t.Surface(c);
+                    t.Hyps[c * nbH + HypsBin(zc)] = 1f; t.ZMean[c] = zc; t.Z2Mean[c] = (double)zc * zc;
                 }
             }
             return t;
@@ -113,19 +119,22 @@ namespace Planeta
         {
             int n = coarse.CellCount;
             var sb = new double[n]; var si = new double[n]; var ss = new double[n]; var sw = new double[n];
-            int nbH = HypsBins; var hy = new double[n * nbH];
+            int nbH = HypsBins; var hy = new double[n * nbH]; var zm = new double[n]; var z2 = new double[n];
             for (int c = 0; c < fine.CellCount; c++)
             {
                 int p = coarse.Parent(fine, c);
                 double a = fine.Area[c];
                 sb[p] += Bed[c] * a; si[p] += Ice[c] * a; ss[p] += SeaFrac[c] * a; sw[p] += a;
                 if (Hyps != null) for (int b = 0; b < nbH; b++) hy[p * nbH + b] += Hyps[c * nbH + b] * a;
+                if (ZMean != null) { zm[p] += ZMean[c] * a; z2[p] += Z2Mean[c] * a; }
             }
-            var t = new CubeTerrain { Bed = new float[n], Ice = new float[n], SeaFrac = new float[n], Hyps = Hyps != null ? new float[n * nbH] : null };
+            var t = new CubeTerrain { Bed = new float[n], Ice = new float[n], SeaFrac = new float[n], Hyps = Hyps != null ? new float[n * nbH] : null,
+                                     ZMean = ZMean != null ? new double[n] : null, Z2Mean = ZMean != null ? new double[n] : null };
             for (int c = 0; c < n; c++)
             {
                 t.Bed[c] = (float)(sb[c] / sw[c]); t.Ice[c] = (float)(si[c] / sw[c]); t.SeaFrac[c] = (float)(ss[c] / sw[c]);
                 if (Hyps != null) for (int b = 0; b < nbH; b++) t.Hyps[c * nbH + b] = (float)(hy[c * nbH + b] / sw[c]);
+                if (ZMean != null) { t.ZMean[c] = zm[c] / sw[c]; t.Z2Mean[c] = z2[c] / sw[c]; }
             }
             return t;
         }
