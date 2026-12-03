@@ -157,8 +157,8 @@ namespace Planeta
         /// MixDepth (60 m) guarda o calor total; só a parte de cima troca com o ar. Desligada por padrão.
         /// </summary>
         public bool SeasonalMixedLayer = false;
-        /// <summary>Espessura mínima da camada, como fração de MixDepth (0,4 = 24 m).</summary>
-        public float MldMinFrac = 0.4f;
+        /// <summary>Espessura mínima da camada, como fração de MixDepth (0,7 = 42 m; 0,4 aquecia demais os verões do mar).</summary>
+        public float MldMinFrac = 0.7f;
         /// <summary>Dias para a camada ficar rasa quando o mar aquece e para afundar quando esfria.</summary>
         public float MldShoalDays = 10f, MldDeepenDays = 30f;
         float[] _mls;   // espessura da camada de mistura / MixDepth (MldMinFrac..1)
