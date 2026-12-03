@@ -100,7 +100,7 @@ namespace Planeta
                 if (area[b] > 0.01)
                 {
                     int c0 = Array.IndexOf(_basin, b);
-                    sb.Append($" ({Grid.Lat[c0]:0},{Grid.Lon[c0]:0}) {area[b] / (4 * Math.PI) * 100:0.0}% água funda {Math.Max(UpwellTAtm, _basinMinLast[b]):0.0} °C;");
+                    sb.Append($" ({Grid.Lat[c0]:0},{Grid.Lon[c0]:0}) {area[b] / (4 * Math.PI) * 100:0.0}% água funda {Math.Max(DeepFloor, _basinMinLast[b]):0.0} °C;");
                 }
             return sb.ToString();
         }
@@ -108,7 +108,7 @@ namespace Planeta
         void BuildBasins()
         {
             _basin = new int[Count]; _deepT = new float[Count];
-            for (int i = 0; i < Count; i++) { _basin[i] = -1; _deepT[i] = UpwellTAtm; }
+            for (int i = 0; i < Count; i++) { _basin[i] = -1; _deepT[i] = DeepFloor; }
             _basinCount = 0;
             if (BasinSillM <= 0f) return;
             var stack = new System.Collections.Generic.Stack<int>();
@@ -141,6 +141,9 @@ namespace Planeta
             _basinYear = -1;
         }
 
+        /// <summary>Água funda do oceano aberto: UpwellTAtm com atmosfera, UpwellT no modo simples.</summary>
+        float DeepFloor => AtmosphereFluxes ? UpwellTAtm : UpwellT;
+
         void UpdateBasinDeepT()
         {
             if (_basin == null) BuildBasins();
@@ -159,10 +162,10 @@ namespace Planeta
             for (int i = 0; i < Count; i++)
             {
                 int b = _basin[i];
-                if (b < 0) { _deepT[i] = UpwellTAtm; continue; }
+                if (b < 0) { _deepT[i] = DeepFloor; continue; }
                 if (T[i] < _basinMinNow[b]) _basinMinNow[b] = T[i];
                 // a água funda vem do inverno mais frio da bacia; no oceano aberto isso é o gelo (fica UpwellTAtm)
-                _deepT[i] = Math.Max(UpwellTAtm, _basinMinLast[b]);
+                _deepT[i] = Math.Max(DeepFloor, _basinMinLast[b]);
             }
         }
         float[] _channel;    // por aresta: 1 se toca o canal (em todas as direções: na malha de cubo as arestas
@@ -429,6 +432,7 @@ namespace Planeta
             void Add(float x) { foreach (var b in BitConverter.GetBytes(x)) { h ^= b; h *= 16777619u; } }
             Add(PhysicsVersion); Add(Grid.N); Add(ObliquityDeg); Add(Eccentricity); Add(PerihelionLonDeg);
             Add(SolarConstant); Add(Co2Ppm); Add((float)RadiusM); Add(WindSpeed); Add(RotationSign); Add(OceanHeatFactor); Add(DeepOceanHeat); Add(UpwellT); Add(UpwellScaleM); Add(StartT != null ? 1f : 0f); Add(InversionDecoupling); Add(CoastDiffFactor); Add(SurfaceInversionK); Add(InversionSunWm2); Add(UpwellFactor);
+            if (!AtmosphereFluxes && BasinSillM > 0f) { Add(2f); Add(BasinSillM); }   // bacias no modo simples (só na chave quando ligado)
             if (AtmosphereFluxes) { Add(1f); Add(OceanDiffusion); Add(ChannelBlock); Add(IceDiffBlock); Add(ChannelWidenDeg); Add(UpwellTAtm); Add(ChannelTaperDeg); Add(BasinSillM); }   // só entra na chave quando ligado: não invalida as partidas salvas sem atmosfera
             for (int i = 0; i < Count; i++) { Add(_lapse[i]); h ^= (byte)((_ocean[i] ? 1 : 0) | (_sheet[i] ? 2 : 0)); h *= 16777619u; }
             return h;
@@ -521,6 +525,7 @@ namespace Planeta
             var nb = Grid.Nb;
             float windU = WindSpeed * (RotationSign < 0f ? -1f : 1f);
             if (AtmosphereFluxes && AtmHeat != null && AtmSurfaceTK != null) { StepWithAtmosphere(dt); return; }
+            if (BasinSillM > 0f) UpdateBasinDeepT();
             // neve na terra (do estado atual, antes do passo), para a inversão nas arestas
             for (int i = 0; i < Count; i++)
             {
@@ -581,7 +586,7 @@ namespace Planeta
                     if (wu > 0f && _deepFrac[i] > 0f)
                     {
                         float dep = Math.Max(50f, ThermoclineDepth[i]);
-                        up = _deepFrac[i] * wu / MixDepth * (float)Math.Exp(-dep / UpwellScaleM) * (UpwellT - tw);   // K/s numa camada de 60 m
+                        up = _deepFrac[i] * wu / MixDepth * (float)Math.Exp(-dep / UpwellScaleM) * ((BasinSillM > 0f ? _deepT[i] : UpwellT) - tw);   // K/s numa camada de 60 m
                     }
                 }
                 // passo explícito: a soma dos pesos dos vizinhos precisa ficar abaixo de 1 (senão vira xadrez
