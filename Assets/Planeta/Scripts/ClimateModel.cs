@@ -161,6 +161,8 @@ namespace Planeta
         public float MldMinFrac = 0.7f;
         /// <summary>Dias para a camada ficar rasa quando o mar aquece e para afundar quando esfria.</summary>
         public float MldShoalDays = 10f, MldDeepenDays = 30f;
+        /// <summary>Temperatura (°C) a partir da qual o aquecimento estratifica por inteiro (em água mais fria a camada fica mais funda).</summary>
+        public float MldStratT = 10f;
         float[] _mls;   // espessura da camada de mistura / MixDepth (MldMinFrac..1)
         float[] _tb;    // temperatura da água guardada embaixo da camada (°C)
 
@@ -174,7 +176,10 @@ namespace Planeta
             float s = _mls[i];
             if (iced) { _mls[i] = 1f; _tb[i] = tn; return tn; }
             bool warming = tn > t;
-            float target = warming ? MldMinFrac : 1f;
+            // água fria quase não muda de densidade com o calor (expansão térmica ~0 perto de 0 °C): o aquecimento
+            // não estratifica e a camada não fica rasa; o efeito cresce até MldStratT
+            float strat = Clamp01(tn / MldStratT);
+            float target = warming ? 1f - (1f - MldMinFrac) * strat : 1f;
             float tau = (warming ? MldShoalDays : MldDeepenDays) * 86400f;
             float sn = s + (target - s) * Math.Min(1f, dt / tau);
             if (sn > s)
@@ -511,7 +516,7 @@ namespace Planeta
             void Add(float x) { foreach (var b in BitConverter.GetBytes(x)) { h ^= b; h *= 16777619u; } }
             Add(PhysicsVersion); Add(Grid.N); Add(ObliquityDeg); Add(Eccentricity); Add(PerihelionLonDeg);
             Add(SolarConstant); Add(Co2Ppm); Add((float)RadiusM); Add(WindSpeed); Add(RotationSign); Add(OceanHeatFactor); Add(DeepOceanHeat); Add(UpwellT); Add(UpwellScaleM); Add(StartT != null ? 1f : 0f); Add(InversionDecoupling); Add(CoastDiffFactor); Add(SurfaceInversionK); Add(InversionSunWm2); Add(UpwellFactor);
-            if (SeasonalMixedLayer) { Add(3f); Add(MldMinFrac); Add(MldShoalDays); Add(MldDeepenDays); }   // só na chave quando ligada
+            if (SeasonalMixedLayer) { Add(3f); Add(MldMinFrac); Add(MldShoalDays); Add(MldDeepenDays); Add(MldStratT); }   // só na chave quando ligada
             if (BasinSillM > 0f) { Add(2f); Add(BasinSillM); Add(BasinColdFrac); Add(BasinMaxFrac); }   // bacias no modo simples (só na chave quando ligado)
             if (AtmosphereFluxes) { Add(1f); Add(OceanDiffusion); Add(ChannelBlock); Add(IceDiffBlock); Add(ChannelWidenDeg); Add(UpwellTAtm); Add(ChannelTaperDeg); Add(BasinSillM); }   // só entra na chave quando ligado: não invalida as partidas salvas sem atmosfera
             for (int i = 0; i < Count; i++) { Add(_lapse[i]); h ^= (byte)((_ocean[i] ? 1 : 0) | (_sheet[i] ? 2 : 0)); h *= 16777619u; }
