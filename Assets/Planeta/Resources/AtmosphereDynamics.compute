@@ -43,6 +43,7 @@ float AbsSwDry, AbsSwVap; // sol absorvido no ar: parte fixa + parte do vapor (c
 float TauDry;         // infravermelho: espessura óptica dos gases bem misturados (CO2 incluído)
 float KappaVap;       // infravermelho: absorção do vapor (m²/kg)
 float CloudTau;       // infravermelho: espessura óptica de uma camada toda nublada
+float BmEntrain;      // entranhamento da parcela da convecção (1/m); 0 = parcela pura
 float PblHeat;        // mistura de calor na camada limite convectiva (x PblRate); 0 desliga
 float SeaZ0;          // rugosidade do mar (m): leva o CdSea de 10 m para a altura da camada de baixo; 0 desliga
 float FreezeDryQ;     // nuvens baixas/médias x max(0.15, q/FreezeDryQ) no ar seco e frio; 0 desliga
@@ -630,6 +631,14 @@ void PhysicsCells(uint3 id : SV_DispatchThreadID)
         [unroll] for (int kp = K - 2; kp >= 1; kp--)
         {
             tp *= pow(max(p[kp] / p[kp + 1], 1e-6), Kappa);
+            if (BmEntrain > 0)
+            {
+                // entranhamento: a parcela mistura com o ar de fora ao subir (nuvens reais não sobem puras);
+                // sem isso a média troposfera tropical fica 4-5 °C quente
+                float dzp = Rd * 0.5 * (T[kp] + T[kp + 1]) / Grav * log(p[kp + 1] / p[kp]);
+                float mu = 1 - exp(-BmEntrain * dzp);
+                tp += mu * (T[kp] - tp); qp += mu * (q[kp] - qp);
+            }
             [unroll] for (int itp = 0; itp < 3; itp++)
             {
                 float qsp = Qsat(tp, p[kp]);
