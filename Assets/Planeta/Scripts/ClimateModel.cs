@@ -100,7 +100,7 @@ namespace Planeta
                 if (area[b] > 0.01)
                 {
                     int c0 = Array.IndexOf(_basin, b);
-                    sb.Append($" ({Grid.Lat[c0]:0},{Grid.Lon[c0]:0}) {area[b] / (4 * Math.PI) * 100:0.0}% água funda {Math.Max(UpwellTAtm, _basinMinLast[b]):0.0} °C;");
+                    sb.Append($" ({Grid.Lat[c0]:0},{Grid.Lon[c0]:0}) {area[b] / (4 * Math.PI) * 100:0.0}% água funda {Math.Max(DeepFloor, _basinMinLast[b]):0.0} °C;");
                 }
             return sb.ToString();
         }
@@ -108,7 +108,7 @@ namespace Planeta
         void BuildBasins()
         {
             _basin = new int[Count]; _deepT = new float[Count];
-            for (int i = 0; i < Count; i++) { _basin[i] = -1; _deepT[i] = UpwellTAtm; }
+            for (int i = 0; i < Count; i++) { _basin[i] = -1; _deepT[i] = DeepFloor; }
             _basinCount = 0;
             if (BasinSillM <= 0f) return;
             var stack = new System.Collections.Generic.Stack<int>();
@@ -141,28 +141,58 @@ namespace Planeta
             _basinYear = -1;
         }
 
+        /// <summary>Água funda do oceano aberto: UpwellTAtm com atmosfera, UpwellT no modo simples.</summary>
+        float DeepFloor => AtmosphereFluxes ? UpwellTAtm : UpwellT;
+
+        int _basinDay = -1;
+        /// <summary>Fração mais fria da área de cada bacia cuja média dá a água funda (a água densa se forma nos cantos mais frios).</summary>
+        public float BasinColdFrac = 0.25f;
+
+        /// <summary>Média da área mais fria (BasinColdFrac) de cada bacia agora.</summary>
+        void BasinColdMean(float[] result)
+        {
+            var lists = new System.Collections.Generic.List<(float t, double a)>[_basinCount];
+            for (int b = 0; b < _basinCount; b++) lists[b] = new System.Collections.Generic.List<(float, double)>();
+            for (int i = 0; i < Count; i++) if (_basin[i] >= 0) lists[_basin[i]].Add((Math.Max(Tf, T[i]), Grid.Area[i]));
+            for (int b = 0; b < _basinCount; b++)
+            {
+                var l = lists[b]; l.Sort((x, y) => x.t.CompareTo(y.t));
+                double tot = 0; foreach (var x in l) tot += x.a;
+                double want = Math.Max(1e-12, tot * BasinColdFrac), acc = 0, sum = 0;
+                foreach (var x in l) { double a = Math.Min(x.a, want - acc); if (a <= 0) break; sum += x.t * a; acc += a; }
+                result[b] = acc > 0 ? (float)(sum / acc) : 99f;
+            }
+        }
+
         void UpdateBasinDeepT()
         {
             if (_basin == null) BuildBasins();
             if (_basinCount == 0) return;
             int year = (int)Math.Floor(Day / DaysPerYear);
+            int day = (int)Math.Floor(Day);
+            var now = new float[_basinCount];
             if (_basinYear < 0)
             {
-                for (int i = 0; i < Count; i++) if (_basin[i] >= 0) _basinMinLast[_basin[i]] = Math.Min(_basinMinLast[_basin[i]], T[i]);
-                _basinYear = year;
+                BasinColdMean(now);
+                for (int b = 0; b < _basinCount; b++) _basinMinLast[b] = Math.Min(_basinMinLast[b], now[b]);
+                _basinYear = year; _basinDay = day;
             }
             else if (year != _basinYear)
             {
                 for (int b = 0; b < _basinCount; b++) { _basinMinLast[b] = _basinMinNow[b]; _basinMinNow[b] = 99f; }
                 _basinYear = year;
             }
+            if (day != _basinDay)
+            {
+                _basinDay = day;
+                BasinColdMean(now);
+                for (int b = 0; b < _basinCount; b++) if (now[b] < _basinMinNow[b]) _basinMinNow[b] = now[b];
+            }
             for (int i = 0; i < Count; i++)
             {
                 int b = _basin[i];
-                if (b < 0) { _deepT[i] = UpwellTAtm; continue; }
-                if (T[i] < _basinMinNow[b]) _basinMinNow[b] = T[i];
-                // a água funda vem do inverno mais frio da bacia; no oceano aberto isso é o gelo (fica UpwellTAtm)
-                _deepT[i] = Math.Max(UpwellTAtm, _basinMinLast[b]);
+                // a água funda vem do inverno mais frio da bacia (média dos cantos mais frios); no oceano aberto isso é o gelo (fica o piso)
+                _deepT[i] = b < 0 ? DeepFloor : Math.Max(DeepFloor, _basinMinLast[b]);
             }
         }
         float[] _channel;    // por aresta: 1 se toca o canal (em todas as direções: na malha de cubo as arestas
@@ -429,6 +459,7 @@ namespace Planeta
             void Add(float x) { foreach (var b in BitConverter.GetBytes(x)) { h ^= b; h *= 16777619u; } }
             Add(PhysicsVersion); Add(Grid.N); Add(ObliquityDeg); Add(Eccentricity); Add(PerihelionLonDeg);
             Add(SolarConstant); Add(Co2Ppm); Add((float)RadiusM); Add(WindSpeed); Add(RotationSign); Add(OceanHeatFactor); Add(DeepOceanHeat); Add(UpwellT); Add(UpwellScaleM); Add(StartT != null ? 1f : 0f); Add(InversionDecoupling); Add(CoastDiffFactor); Add(SurfaceInversionK); Add(InversionSunWm2); Add(UpwellFactor);
+            if (BasinSillM > 0f) { Add(2f); Add(BasinSillM); Add(BasinColdFrac); }   // bacias no modo simples (só na chave quando ligado)
             if (AtmosphereFluxes) { Add(1f); Add(OceanDiffusion); Add(ChannelBlock); Add(IceDiffBlock); Add(ChannelWidenDeg); Add(UpwellTAtm); Add(ChannelTaperDeg); Add(BasinSillM); }   // só entra na chave quando ligado: não invalida as partidas salvas sem atmosfera
             for (int i = 0; i < Count; i++) { Add(_lapse[i]); h ^= (byte)((_ocean[i] ? 1 : 0) | (_sheet[i] ? 2 : 0)); h *= 16777619u; }
             return h;
@@ -521,6 +552,7 @@ namespace Planeta
             var nb = Grid.Nb;
             float windU = WindSpeed * (RotationSign < 0f ? -1f : 1f);
             if (AtmosphereFluxes && AtmHeat != null && AtmSurfaceTK != null) { StepWithAtmosphere(dt); return; }
+            if (BasinSillM > 0f) UpdateBasinDeepT();
             // neve na terra (do estado atual, antes do passo), para a inversão nas arestas
             for (int i = 0; i < Count; i++)
             {
@@ -581,7 +613,7 @@ namespace Planeta
                     if (wu > 0f && _deepFrac[i] > 0f)
                     {
                         float dep = Math.Max(50f, ThermoclineDepth[i]);
-                        up = _deepFrac[i] * wu / MixDepth * (float)Math.Exp(-dep / UpwellScaleM) * (UpwellT - tw);   // K/s numa camada de 60 m
+                        up = _deepFrac[i] * wu / MixDepth * (float)Math.Exp(-dep / UpwellScaleM) * ((BasinSillM > 0f ? _deepT[i] : UpwellT) - tw);   // K/s numa camada de 60 m
                     }
                 }
                 // passo explícito: a soma dos pesos dos vizinhos precisa ficar abaixo de 1 (senão vira xadrez

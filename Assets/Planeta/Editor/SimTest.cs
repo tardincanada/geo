@@ -37,6 +37,7 @@ namespace Planeta
             if (float.TryParse(Environment.GetEnvironmentVariable("PLANETA_TAU_H"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float th)) ocean.TauHYears = th;
             if (Environment.GetEnvironmentVariable("PLANETA_UPWELL") == "0") ocean.UniformUpwelling = false;
             if (float.TryParse(Environment.GetEnvironmentVariable("PLANETA_SALT_RESTORE"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float sry)) ocean.SaltRestoreYears = sry;
+            if (float.TryParse(Environment.GetEnvironmentVariable("PLANETA_BASIN_SILL"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float bsl)) { climate.BasinSillM = bsl; climate.ResetBasins(); }
             if (Environment.GetEnvironmentVariable("PLANETA_MOM_ADV") == "1") ocean.MomentumAdvection = true;
             if (float.TryParse(Environment.GetEnvironmentVariable("PLANETA_VISC"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float vsc)) ocean.Visc = vsc;
             if (Environment.GetEnvironmentVariable("PLANETA_NONLIN") == "1") ocean.NonlinearContinuity = true;
@@ -134,6 +135,7 @@ namespace Planeta
             {
                 ("Baía de Hudson", 60f, -86f), ("Mar do Labrador", 57f, -55f), ("Baía de Baffin", 68f, -62f), ("Irminger", 63f, -25f),
                 ("Atlântico N 45N30W", 45f, -30f), ("Mar da Noruega", 68f, 5f), ("Corrente do Golfo", 38f, -65f),
+                ("Mediterrâneo oeste 39N5E", 39f, 5f), ("Mar Jônico 36N18E", 36f, 18f), ("Levante 34N28E", 34f, 28f),
             };
             climate.RecordTerms = true;
             var pc = new int[probes.Length];
@@ -277,6 +279,7 @@ namespace Planeta
                     for (int q = 0; q < sinkBoxes.Length; q++) sk.Append($" {sinkBoxes[q].name} {sinkSum[q] / n:0.0};");
                     sk.Append($" resto {sinkSum[sinkBoxes.Length] / n:0.0}");
                     Log(sk.ToString());
+                    if (climate.BasinSillM > 0f) Log("  bacias: " + climate.BasinReport());
                     var top = new System.Collections.Generic.List<int>();
                     for (int c = 0; c < ocean.Cells; c++) if (cSink[c] > 0) top.Add(c);
                     top.Sort((a, b) => cSink[b].CompareTo(cSink[a]));
