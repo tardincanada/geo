@@ -134,6 +134,7 @@ namespace Planeta
             {
                 ("Baía de Hudson", 60f, -86f), ("Mar do Labrador", 57f, -55f), ("Baía de Baffin", 68f, -62f), ("Irminger", 63f, -25f),
                 ("Atlântico N 45N30W", 45f, -30f), ("Mar da Noruega", 68f, 5f), ("Corrente do Golfo", 38f, -65f),
+                ("Mediterrâneo oeste 39N5E", 39f, 5f), ("Mar Jônico 36N18E", 36f, 18f), ("Levante 34N28E", 34f, 28f),
             };
             climate.RecordTerms = true;
             var pc = new int[probes.Length];
