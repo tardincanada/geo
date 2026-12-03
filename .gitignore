@@ -19,5 +19,6 @@
 .vscode/
 .idea/
 /Tools/noaa_cache/
+/Tools/era5_cache/
 /Capturas/
 /Validacao/
