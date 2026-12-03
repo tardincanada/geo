@@ -16,7 +16,7 @@ Também escreve Tools/data/era5_resumo.txt: valores de referência em pontos que
 (altas e baixas de inverno e de verão, cidades, jato, monções), para ler sem abrir o Unity.
 
 Fonte: ERA5 monthly averaged data (Hersbach et al. 2020), Copernicus Climate Change Service.
-Precisa de: cdsapi, netCDF4, numpy; chave do CDS em CDSAPI_KEY (ou ~/.cdsapirc) e a licença
+Precisa de: requests, netCDF4, numpy; chave do CDS em CDSAPI_KEY (ou ~/.cdsapirc) e a licença
 "Licence to use Copernicus Products" aceita no site do CDS.
 
 Uso: python Tools/fetch_era5.py [--cache PASTA] [--anos 1991-2020]
@@ -26,6 +26,7 @@ import concurrent.futures as cf
 import glob
 import os
 import sys
+import time
 import zipfile
 
 import numpy as np
@@ -40,19 +41,61 @@ NIV = ['t', 'u', 'v', 'q', 'z']
 W, H = 180, 90
 
 
-def client():
-    import cdsapi
-    url = os.environ.get('CDSAPI_URL', 'https://cds.climate.copernicus.eu/api')
+def _api():
+    url = os.environ.get('CDSAPI_URL', 'https://cds.climate.copernicus.eu/api').rstrip('/')
     key = os.environ.get('CDSAPI_KEY')
-    return cdsapi.Client(url=url, key=key, quiet=True) if key else cdsapi.Client(quiet=True)
+    if not key:
+        rc = os.path.expanduser('~/.cdsapirc')
+        for line in open(rc):
+            if line.startswith('key:'):
+                key = line.split(':', 1)[1].strip()
+    return url + '/retrieve/v1', {'PRIVATE-TOKEN': key}
 
 
 def retrieve(dataset, req, path):
+    """Pede ao CDS e baixa. O número do pedido fica em <path>.job, então se o script for
+    interrompido, rodar de novo continua esperando o mesmo pedido (a fila do CDS pode levar horas)."""
+    import requests
     if os.path.exists(path) and os.path.getsize(path) > 0:
         return path
-    print('pedindo', dataset, req.get('year', [''])[0], '...', flush=True)
+    base, hdr = _api()
+    jobf = path + '.job'
+    jid = open(jobf).read().strip() if os.path.exists(jobf) else None
+    if jid:
+        st = requests.get('%s/jobs/%s' % (base, jid), headers=hdr, timeout=120).json().get('status')
+        if st not in ('accepted', 'running', 'successful'):
+            jid = None
+    if not jid:
+        while True:
+            r = requests.post('%s/processes/%s/execution' % (base, dataset), json={'inputs': req}, headers=hdr, timeout=120)
+            if r.status_code < 300:
+                break
+            msg = r.text[:300]
+            if 'licen' in msg.lower():
+                sys.exit('licença do CDS não aceita: ' + msg)
+            print('  CDS recusou (%d), tento de novo em 5 min: %s' % (r.status_code, msg), flush=True)
+            time.sleep(300)
+        jid = r.json()['jobID']
+        with open(jobf, 'w') as f:
+            f.write(jid)
+        print('pedido', os.path.basename(path), jid, flush=True)
+    t0 = time.time(); last = None
+    while True:
+        st = requests.get('%s/jobs/%s' % (base, jid), headers=hdr, timeout=120).json().get('status')
+        if st != last:
+            print('  %s: %s' % (os.path.basename(path), st), flush=True); last = st
+        if st == 'successful':
+            break
+        if st in ('failed', 'rejected', 'dismissed'):
+            os.remove(jobf)
+            raise RuntimeError('pedido %s %s' % (jid, st))
+        time.sleep(60 if time.time() - t0 < 600 else 180)
+    href = requests.get('%s/jobs/%s/results' % (base, jid), headers=hdr, timeout=120).json()['asset']['value']['href']
     tmp = path + '.part'
-    client().retrieve(dataset, req, tmp)
+    with requests.get(href, stream=True, timeout=600) as r, open(tmp, 'wb') as f:
+        r.raise_for_status()
+        for b in r.iter_content(1 << 20):
+            f.write(b)
     os.replace(tmp, path)
     print('  pronto', os.path.basename(path), '%.0f MB' % (os.path.getsize(path) / 1e6), flush=True)
     return path
