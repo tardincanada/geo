@@ -63,6 +63,16 @@ namespace Planeta
             atm.StableMin = Env("PLANETA_ATMOS_STABLEMIN", atm.StableMin);
             atm.Diurnal = Environment.GetEnvironmentVariable("PLANETA_ATMOS_DIURNAL") == "1";
             atm.CloudCold = Env("PLANETA_ATMOS_CLOUDCOLD", atm.CloudCold);
+            atm.BlockScale = Env("PLANETA_ATMOS_BLOCK", atm.BlockScale);
+            {
+                var sbS = new StringBuilder($"montanhas dentro da célula (bloqueio x{atm.BlockScale}): altitude média / desvio-padrão (m):");
+                foreach (var (nm, la, lo) in new (string, float, float)[] { ("Rochosas 40N 106W", 40, -106), ("Rochosas 50N 116W", 50, -116), ("Andes 20S 68W", -20, -68), ("Tibete 32N 88E", 32, 88), ("Himalaia 28N 85E", 28, 85), ("Alpes 46N 9E", 46, 9), ("Planícies 38N 98W", 38, -98) })
+                {
+                    int cS = atm.Grid.LocateLatLon(la, lo, out _, out _);
+                    sbS.Append($" {nm} {atm.SurfaceElevM[cS]:0}/{atm.SubgridStdM[cS]:0};");
+                }
+                Log(sbS.ToString());
+            }
             atm.CSnow = Env("PLANETA_ATMOS_CSNOW", atm.CSnow);
             atm.ConvCloud = Env("PLANETA_ATMOS_CONVCLOUD", atm.ConvCloud);
             atm.BmTau = Env("PLANETA_ATMOS_BMTAU", atm.BmTau);

@@ -13,6 +13,50 @@ namespace Planeta
         public float[] Ice;        // gelo continental (m)
         public float[] SeaFrac;    // fração da célula abaixo do nível do mar e sem gelo (0..1)
 
+        /// <summary>
+        /// Curva de altitudes dentro da célula (hipsometria): Hyps[c * HypsBins + b] é a fração da área da célula
+        /// cuja superfície (rocha acima do mar + gelo) cai na faixa HypsEdges[b]..HypsEdges[b+1]. O mar conta como 0 m.
+        /// Lida do relevo fino uma vez, ao montar a malha; vale para qualquer planeta.
+        /// </summary>
+        public float[] Hyps;
+        public static readonly float[] HypsEdges = { 0, 100, 250, 500, 750, 1000, 1250, 1500, 2000, 2500, 3000, 3500, 4000, 4500, 5000, 6000, 9000 };
+        public static int HypsBins => HypsEdges.Length - 1;
+
+        static int HypsBin(float z)
+        {
+            int nb = HypsEdges.Length - 1;
+            for (int b = 0; b < nb; b++) if (z < HypsEdges[b + 1]) return b;
+            return nb - 1;
+        }
+
+        /// <summary>Fração da área da célula com superfície acima da altitude z (m), interpolando dentro das faixas.</summary>
+        public float FracAbove(int c, float z)
+        {
+            if (Hyps == null) return z < Surface(c) ? 1f : 0f;
+            int nb = HypsBins; float f = 0f;
+            for (int b = nb - 1; b >= 0; b--)
+            {
+                float lo = HypsEdges[b], hi = HypsEdges[b + 1], h = Hyps[c * nb + b];
+                if (z <= lo) f += h;
+                else if (z < hi) { f += h * (hi - z) / (hi - lo); break; }
+                else break;
+            }
+            return Math.Min(1f, f);
+        }
+
+        /// <summary>Desvio-padrão das altitudes dentro da célula (m), pela hipsometria.</summary>
+        public float SubgridStd(int c)
+        {
+            if (Hyps == null) return 0f;
+            int nb = HypsBins; double m = 0, m2 = 0;
+            for (int b = 0; b < nb; b++)
+            {
+                double z = 0.5 * (HypsEdges[b] + HypsEdges[b + 1]), h = Hyps[c * nb + b];
+                m += h * z; m2 += h * z * z;
+            }
+            return (float)Math.Sqrt(Math.Max(0.0, m2 - m * m));
+        }
+
         public bool IsOcean(int c) => SeaFrac[c] >= 0.5f && Ice[c] < 100f;
         public float Surface(int c) => Math.Max(Bed[c], 0f) + Ice[c];
 
@@ -25,6 +69,7 @@ namespace Planeta
         {
             int n = g.CellCount;
             var sb = new double[n]; var si = new double[n]; var ss = new double[n]; var sw = new double[n];
+            int nbH = HypsBins; var hy = new double[n * nbH];
             for (int r = 0; r < h; r++)
             {
                 double lat = 90.0 - (r + 0.5) * 180.0 / h;
@@ -36,15 +81,18 @@ namespace Planeta
                     int i = r * w + c;
                     float b = bed(i), ic = ice(i);
                     sb[cell] += b * wt; si[cell] += ic * wt; sw[cell] += wt;
-                    if (sea != null ? sea(i) : (b < 0f && ic < 100f)) ss[cell] += wt;
+                    bool isSea = sea != null ? sea(i) : (b < 0f && ic < 100f);
+                    if (isSea) ss[cell] += wt;
+                    hy[cell * nbH + HypsBin(isSea ? 0f : Math.Max(b, 0f) + ic)] += wt;
                 }
             }
-            var t = new CubeTerrain { Bed = new float[n], Ice = new float[n], SeaFrac = new float[n] };
+            var t = new CubeTerrain { Bed = new float[n], Ice = new float[n], SeaFrac = new float[n], Hyps = new float[n * nbH] };
             for (int c = 0; c < n; c++)
             {
                 if (sw[c] > 0)
                 {
                     t.Bed[c] = (float)(sb[c] / sw[c]); t.Ice[c] = (float)(si[c] / sw[c]); t.SeaFrac[c] = (float)(ss[c] / sw[c]);
+                    for (int b = 0; b < nbH; b++) t.Hyps[c * nbH + b] = (float)(hy[c * nbH + b] / sw[c]);
                 }
                 else
                 {
@@ -54,6 +102,7 @@ namespace Planeta
                     int i = r * w + col;
                     t.Bed[c] = bed(i); t.Ice[c] = ice(i);
                     t.SeaFrac[c] = (sea != null ? sea(i) : (t.Bed[c] < 0f && t.Ice[c] < 100f)) ? 1f : 0f;
+                    t.Hyps[c * nbH + HypsBin(t.SeaFrac[c] > 0.5f ? 0f : t.Surface(c))] = 1f;
                 }
             }
             return t;
@@ -64,16 +113,19 @@ namespace Planeta
         {
             int n = coarse.CellCount;
             var sb = new double[n]; var si = new double[n]; var ss = new double[n]; var sw = new double[n];
+            int nbH = HypsBins; var hy = new double[n * nbH];
             for (int c = 0; c < fine.CellCount; c++)
             {
                 int p = coarse.Parent(fine, c);
                 double a = fine.Area[c];
                 sb[p] += Bed[c] * a; si[p] += Ice[c] * a; ss[p] += SeaFrac[c] * a; sw[p] += a;
+                if (Hyps != null) for (int b = 0; b < nbH; b++) hy[p * nbH + b] += Hyps[c * nbH + b] * a;
             }
-            var t = new CubeTerrain { Bed = new float[n], Ice = new float[n], SeaFrac = new float[n] };
+            var t = new CubeTerrain { Bed = new float[n], Ice = new float[n], SeaFrac = new float[n], Hyps = Hyps != null ? new float[n * nbH] : null };
             for (int c = 0; c < n; c++)
             {
                 t.Bed[c] = (float)(sb[c] / sw[c]); t.Ice[c] = (float)(si[c] / sw[c]); t.SeaFrac[c] = (float)(ss[c] / sw[c]);
+                if (Hyps != null) for (int b = 0; b < nbH; b++) t.Hyps[c * nbH + b] = (float)(hy[c * nbH + b] / sw[c]);
             }
             return t;
         }

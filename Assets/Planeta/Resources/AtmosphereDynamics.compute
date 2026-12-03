@@ -43,6 +43,8 @@ float AbsSwDry, AbsSwVap; // sol absorvido no ar: parte fixa + parte do vapor (c
 float TauDry;         // infravermelho: espessura óptica dos gases bem misturados (CO2 incluído)
 float KappaVap;       // infravermelho: absorção do vapor (m²/kg)
 float CloudTau;       // infravermelho: espessura óptica de uma camada toda nublada
+float BlockScale;     // montanhas dentro da célula: taxa = BlockScale * BlockR * |u|
+StructuredBuffer<float> BlockR;   // [k*NV+v] fração da área com relevo acima da camada / lado da célula (1/m)
 float CloudCold;      // nuvens baixas e médias frias têm pouca água: espessura x (qsat(T)/qsat(0 °C))^CloudCold (os cirros já são calibrados à parte)
 float RhCloud;        // umidade relativa onde começam as nuvens baixas e médias (sigma >= 0,5)
 float RhCloudHigh;    // idem para as nuvens altas (cirros), mais finas
@@ -827,6 +829,18 @@ void PhysicsVerts(uint3 id : SV_DispatchThreadID)
     VRW[(K - 1) * NV + v] = ub;
     StressW[v] = rho * cd * spd * ub;
     StressAccW[v] += rho * cd * spd * ub;
+
+    // montanhas menores que a célula: o ar das camadas abaixo dos picos é freado (implícito); não vai para o mar
+    if (BlockScale > 0)
+    {
+        [unroll] for (int kb = 0; kb < K; kb++)
+        {
+            float bf = BlockR[kb * NV + v];
+            if (bf <= 0) continue;
+            float3 uk = VRW[kb * NV + v];
+            VRW[kb * NV + v] = uk / (1 + Dt * BlockScale * bf * length(uk));
+        }
+    }
 
     // esponja no topo: segura os jatos da estratosfera (o modelo não tem ondas de gravidade que fazem isso)
     VRW[v] *= exp(-SpongeRate * Dt);
