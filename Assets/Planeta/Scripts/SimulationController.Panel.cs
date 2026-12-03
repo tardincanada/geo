@@ -319,6 +319,15 @@ namespace Planeta
                     stops = RampWater; lo = "0"; hi = "70 kg/m²";
                     text = Ready && _snap.ColumnWater != null ? "Vapor de água em toda a coluna de ar\n(1 kg/m² = 1 mm se chovesse tudo)."
                          : "Vem com a atmosfera nova (ainda em teste)."; break;
+                case DataLayer.KoppenObserved:
+                    text = _globe.HasKoppen ? "Zonas climáticas reais, 1991-2020 (Beck et al. 2023).\nToque num lugar para ver o nome da zona."
+                         : "Mapa de Köppen não encontrado no projeto\n(rode Tools/fetch_camadas_reais.py)."; break;
+                case DataLayer.RealEarth:
+                    if (!_imagery.Available) text = "Imagens não encontradas no projeto\n(rode Tools/fetch_camadas_reais.py).";
+                    else if (_imagery.Loaded < SurfaceImagery.Months)
+                        text = $"Carregando as imagens: {_imagery.Loaded} de {SurfaceImagery.Months}" + (_imagery.Failed ? " (houve erro, ver log)" : "...");
+                    else text = "Fotos de satélite sem nuvens (NASA Blue Marble,\n2004), uma por mês: neve e verde mudam no ano.";
+                    break;
                 default:
                     text = "Relevo, mares, neve e gelo."; break;
             }
@@ -327,7 +336,7 @@ namespace Planeta
         void DrawLayers(UiPanel ui, Rect a)
         {
             float y = a.y;
-            // duas colunas: 13 camadas não cabem numa só
+            // duas colunas: as camadas não cabem numa só
             float lbw = (a.width - 1f) / 2f;
             int rowsN = (LayerCount + 1) / 2;
             for (int i = 0; i < LayerCount; i++)
@@ -337,6 +346,8 @@ namespace Planeta
             }
             y += rowsN * 7.3f;
             y += 2f;
+            if (_layer == DataLayer.KoppenObserved && _globe.HasKoppen) y = DrawKoppenLegend(ui, a, y);
+            if (_layer == DataLayer.RealEarth) y = DrawMonthPicker(ui, a, y);
             Legend(out var stops, out var lo, out var hi, out var text);
             if (stops != null)
             {
@@ -354,6 +365,37 @@ namespace Planeta
             float bw = (a.width - 3f) / 4f;
             for (int i = 0; i < 4; i++)
                 if (ui.Button(new Rect(a.x + i * (bw + 1f), y, bw, 8f), names[i], _lightOverride == i - 1, 2.9f)) _lightOverride = i - 1;
+        }
+
+        float DrawKoppenLegend(UiPanel ui, Rect a, float y)
+        {
+            // 30 classes em 6 colunas, na ordem da legenda (A, B, C, D, E)
+            const int cols = 6;
+            float cw = a.width / cols, rh = 4.6f;
+            for (int k = 1; k <= KoppenGeiger.ClassCount; k++)
+            {
+                int col = (k - 1) % cols, row = (k - 1) / cols;
+                float x = a.x + col * cw, yy = y + row * rh;
+                ui.Box(new Rect(x, yy + 0.5f, 3.4f, 3.4f), KoppenGeiger.Color(k), -0.1f);
+                ui.Text(new Rect(x + 4.2f, yy, cw - 4.5f, 4.4f), KoppenGeiger.Codes[k], 2.7f, UiPanel.TextCol);
+            }
+            return y + 5 * rh + 1.5f;
+        }
+
+        float DrawMonthPicker(UiPanel ui, Rect a, float y)
+        {
+            float hw = (a.width - 1f) * 0.5f;
+            if (ui.Button(new Rect(a.x, y, hw, 6.6f), "Segue a simulação", _monthMode == -2, 2.8f)) _monthMode = -2;
+            if (ui.Button(new Rect(a.x + hw + 1f, y, hw, 6.6f), "Animar (um ano em 12 s)", _monthMode == -1, 2.8f))
+            {
+                if (_monthMode != -1) _animMonth = SurfaceMonthPos();
+                _monthMode = -1;
+            }
+            y += 7.4f;
+            float bw = (a.width - 11f * 0.6f) / 12f;
+            for (int m = 0; m < 12; m++)
+                if (ui.Button(new Rect(a.x + m * (bw + 0.6f), y, bw, 6.6f), MonthNames[m], _monthMode == m, 2.5f)) _monthMode = m;
+            return y + 8.4f;
         }
 
         // ----- Tempo -----
@@ -529,6 +571,9 @@ namespace Planeta
             rows.Add(("Umidade do ar", s.RelHumidity != null && s.ColumnWater != null
                 ? $"{F(100f * s.RelHumidity[i2], "0")} % relativa · {F(s.ColumnWater[i2], "0")} kg/m² na coluna"
                 : "vem com a atmosfera nova"));
+            var kg = KoppenGeiger.Observed;
+            int kc = kg != null ? kg.Sample(lat, lon) : 0;
+            if (kc > 0 && kc <= KoppenGeiger.ClassCount) rows.Add(("Zona climática real (Köppen)", $"{KoppenGeiger.Codes[kc]} · {KoppenGeiger.Names[kc]}"));
             rows.Add(("Sol (média do dia) · albedo", F(s.Insolation[i2], "0") + " W/m² · " + F(s.Albedo[i2], "0.00")));
             string cover = s.SnowLand[i2] > 0.5f && !ocean ? "neve" : s.IceSea[i2] > 0.5f && ocean ? "gelo marinho" : "nenhuma";
             rows.Add(("Neve / gelo", ice > 100f ? "gelo continental" : cover));
