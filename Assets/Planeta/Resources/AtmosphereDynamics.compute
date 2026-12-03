@@ -97,6 +97,8 @@ RWStructuredBuffer<float3> StressW;   // tensão do vento na superfície (N/m²)
 // somas para o acoplamento (zeradas pelo C# a cada troca com o oceano)
 RWStructuredBuffer<float4> AccW;      // (calor para o mar W/m², chuva+neve, evaporação, escoamento do solo kg/m²/s) somados a cada passo
 RWStructuredBuffer<float3> StressAccW;
+RWStructuredBuffer<float4> HeatW;     // diagnóstico: aquecimento por processo (K por passo somado), 2 float4 por camada e célula
+float HeatDiag;                       // 1 = soma o aquecimento por processo em HeatW
 
 // Held-Suarez (teste da dinâmica seca)
 float HsT0, HsDTy, HsDThz, HsKa, HsKs, HsKf, HsSigmaB;
@@ -408,6 +410,19 @@ float Qsat(float T, float p)
     return 0.622 * es / max(p - 0.378 * es, 0.1 * p);
 }
 
+
+// soma no diagnóstico o que mudou em T desde a última foto (processo "slot"), e tira nova foto
+void HeatAdd(int c, int slot, float Tn[K], inout float Tb[K])
+{
+    [unroll] for (int kh = 0; kh < K; kh++)
+    {
+        float4 a = float4(0, 0, 0, 0);
+        a[slot & 3] = Tn[kh] - Tb[kh];
+        HeatW[(kh * 2 + (slot >> 2)) * NC + c] += a;
+        Tb[kh] = Tn[kh];
+    }
+}
+
 [numthreads(64, 1, 1)]
 void PhysicsCells(uint3 id : SV_DispatchThreadID)
 {
@@ -528,11 +543,15 @@ void PhysicsCells(uint3 id : SV_DispatchThreadID)
         DW[k4 + 1] = DW[k4] * trW[k4] + (1 - trW[k4]) * fW * b4;
     }
     [unroll] for (int kw = 0; kw <= K; kw++) { U[kw] += UW[kw]; D[kw] += DW[kw]; }
+    float Tb[K];
+    [unroll] for (int kb0 = 0; kb0 < K; kb0++) Tb[kb0] = T[kb0];
     [unroll] for (int k5 = 0; k5 < K; k5++)
     {
         float Qh = (U[k5 + 1] - U[k5]) + (D[k5] - D[k5 + 1]) + sw * absFrac * mass[k5] * (q[k5] + 1e-4) / wsum;
         T[k5] += Qh * Dt / (Cpd * mass[k5]);
     }
+
+    if (HeatDiag > 0) HeatAdd(c, 0, T, Tb);
 
     // superfície: calor sensível e evaporação para a camada de baixo
     float Tas = T[K - 1] / pow(max(SigmaMid[K - 1], 1e-4), Kappa);
@@ -585,6 +604,7 @@ void PhysicsCells(uint3 id : SV_DispatchThreadID)
         }
     }
 
+    if (HeatDiag > 0) HeatAdd(c, 1, T, Tb);
     // condensação em grande escala
     float rain = 0;   // kg/m² neste passo
     [unroll] for (int k6 = 0; k6 < K; k6++)
@@ -617,6 +637,7 @@ void PhysicsCells(uint3 id : SV_DispatchThreadID)
         }
     }
 
+    if (HeatDiag > 0) HeatAdd(c, 2, T, Tb);
     // convecção profunda (Betts-Miller simplificado, Frierson 2007): a parcela da camada de baixo sobe
     // (adiabática seca até saturar, depois úmida). Onde ela fica mais leve que o ambiente, temperatura e
     // umidade relaxam para o perfil da parcela em BmTau; a energia é conservada (o calor liberado é a chuva).
@@ -683,6 +704,7 @@ void PhysicsCells(uint3 id : SV_DispatchThreadID)
             }
         }
     }
+    if (HeatDiag > 0) HeatAdd(c, 3, T, Tb);
     // convecção úmida (Manabe): par instável para a adiabática úmida e úmido o bastante vira adiabática úmida
     [unroll] for (int sweep = 0; sweep < 3; sweep++)
     {
@@ -718,6 +740,8 @@ void PhysicsCells(uint3 id : SV_DispatchThreadID)
         }
     }
 
+    if (HeatDiag > 0) HeatAdd(c, 4, T, Tb);
+
     // convecção seca: o gradiente não passa da adiabática seca
     [unroll] for (int sw2 = 0; sw2 < 2; sw2++)
     {
@@ -736,6 +760,8 @@ void PhysicsCells(uint3 id : SV_DispatchThreadID)
         }
     }
 
+    if (HeatDiag > 0) HeatAdd(c, 5, T, Tb);
+
     // a chuva evapora ao cair pelo ar não saturado da metade de baixo (esfria o ar sob as tempestades,
     // seca a chuva fraca sobre ar seco); energia e água conservadas
     if (ReEvap > 0 && rain > 0)
@@ -753,6 +779,12 @@ void PhysicsCells(uint3 id : SV_DispatchThreadID)
             T[ke] -= Lv * ev / (Cpd * mass[ke]);
             rain -= ev;
         }
+    }
+
+    if (HeatDiag > 0)
+    {
+        HeatAdd(c, 6, T, Tb);
+        [unroll] for (int kc = 0; kc < K; kc++) HeatW[(kc * 2 + 1) * NC + c] += float4(0, 0, 0, 1);
     }
 
     // chão: energia, água do solo, neve

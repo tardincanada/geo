@@ -92,6 +92,7 @@ namespace Planeta
             atm.SeaZ0 = Env("PLANETA_ATMOS_SEAZ0", atm.SeaZ0);
             atm.PblHeat = Env("PLANETA_ATMOS_PBLHEAT", atm.PblHeat);
             atm.BmEntrain = Env("PLANETA_ATMOS_BMENTRAIN", atm.BmEntrain);
+            atm.HeatDiag = Environment.GetEnvironmentVariable("PLANETA_ATMOS_HEATDIAG") == "1";
             atm.ReEvap = Env("PLANETA_ATMOS_REEVAP", atm.ReEvap);
             atm.WinFrac = Env("PLANETA_ATMOS_WIN", atm.WinFrac);
             atm.WinKappa = Env("PLANETA_ATMOS_WINKAPPA", atm.WinKappa);
@@ -210,6 +211,7 @@ namespace Planeta
                         (hs ? "" : $", Ts média {ts1 / a1 - 273.15:0.0} °C, OLR {olr1 / a1:0} W/m², chuva {p1 / a1 * 86400:0.00} mm/dia, água na coluna {pw1 / a1:0} kg/m²") +
                         $", {sw.Elapsed.TotalSeconds / day * 365:0} s por ano simulado");
                 }
+                if (atm.HeatDiag && day == (int)(days / 2)) atm.ClearHeatBudget();
                 if (day <= days / 2) continue;
                 double doy = (day - 1) % 365.2422;
                 int season = doy < 59 || doy >= 334 ? 1 : (doy >= 151 && doy < 243 ? 2 : 0);
@@ -307,6 +309,36 @@ namespace Planeta
                     sb.AppendLine();
                 }
                 Log(sb.ToString());
+                if (atm.HeatDiag)
+                {
+                    var hb = atm.ReadHeatBudget();
+                    string[] pn = { "radiação", "chão e camada limite", "condensação em grande escala e orográfica", "Betts-Miller", "Manabe", "convecção seca", "reevaporação da chuva" };
+                    for (int pi = 0; pi < pn.Length; pi++)
+                    {
+                        sb.Clear();
+                        sb.AppendLine($"aquecimento por {pn[pi]}, K/dia, segunda metade (colunas: sigma de cima para o chão)");
+                        sb.Append("  lat ");
+                        for (int k = 0; k < L; k++) sb.Append($"{AtmosphereModel.SigmaMid(k),7:0.000}");
+                        sb.AppendLine();
+                        for (int b = 0; b < nb; b++)
+                        {
+                            sb.Append($"{-85 + 10 * b,+5} ");
+                            for (int k = 0; k < L; k++)
+                            {
+                                double sum = 0; int cnt = 0;
+                                for (int c = 0; c < atm.NC; c++)
+                                {
+                                    if (Band(g.Lat[c]) != b) continue;
+                                    var v = hb[(k * 2 + pi / 4) * atm.NC + c];
+                                    sum += v[pi & 3]; cnt++;
+                                }
+                                sb.Append((sum / Math.Max(1, cnt)).ToString("0.00").PadLeft(7));
+                            }
+                            sb.AppendLine();
+                        }
+                        Log(sb.ToString());
+                    }
+                }
                 foreach (var (nm, arr, fmt) in new[] { ("temperatura média por camada, °C", tAll, "0.0"), ("umidade específica média por camada, g/kg", qAll, "0.00") })
                 {
                     sb.Clear();

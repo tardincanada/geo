@@ -115,6 +115,27 @@ namespace Planeta
         /// <summary>Entranhamento da parcela da convecção profunda (1/m): a cada camada a parcela mistura 1-exp(-e·dz) com o ar
         /// de fora. Parcela pura (0) deixa a média troposfera tropical 4-5 °C quente (AMIP: sigma 0,51 a -0,3 °C contra -5).</summary>
         public float BmEntrain = 0f;
+        /// <summary>Diagnóstico: soma o aquecimento de cada camada por processo (radiação, chão e camada limite,
+        /// condensação, Betts-Miller, Manabe, convecção seca, reevaporação). Ler com ReadHeatBudget.</summary>
+        public bool HeatDiag;
+
+        /// <summary>Aquecimento médio (K/dia) por camada e célula: [(k*2+0)*NC+c] = (radiação, chão/camada limite,
+        /// condensação, Betts-Miller), [(k*2+1)*NC+c] = (Manabe, convecção seca, reevaporação, nº de passos).</summary>
+        public Vector4[] ReadHeatBudget()
+        {
+            var a = new Vector4[2 * Layers * NC];
+            _heat.GetData(a);
+            for (int k = 0; k < Layers; k++)
+                for (int c = 0; c < NC; c++)
+                {
+                    int i0 = (k * 2) * NC + c, i1 = (k * 2 + 1) * NC + c;
+                    float n = Mathf.Max(a[i1].w, 1f), f = 86400f / StepSeconds / n;
+                    a[i0] *= f; a[i1] = new Vector4(a[i1].x * f, a[i1].y * f, a[i1].z * f, n);
+                }
+            return a;
+        }
+
+        public void ClearHeatBudget() => _heat.SetData(new Vector4[2 * Layers * NC]);
         public float FreezeDryQ = 0.003f;   // ligado: inverno polar com céu aberto (AMIP: RMS terra DJF 5,5 → 4,1)
         CubeTerrain _terrain;
         ComputeBuffer _block, _oro;
@@ -176,7 +197,7 @@ namespace Planeta
 
         // estados: 0 = início do passo, A e B = estágios, C = fim (troca com 0)
         ComputeBuffer _ps0, _psA, _psB, _psC, _pt0, _ptA, _ptB, _ptC, _v0, _vA, _vB, _vC, _pq0, _pqA, _pqB, _pqC;
-        ComputeBuffer _dpq, _land, _sfcDiag3, _acc, _stressAcc, _veg, _vegBase;
+        ComputeBuffer _dpq, _land, _sfcDiag3, _acc, _stressAcc, _veg, _vegBase, _heat;
         Vector4[] _accRead;
         int _accSteps;
 
@@ -245,6 +266,7 @@ namespace Planeta
             _kind = F(NC);
             _sfcDiag = new ComputeBuffer(NC, 16); _sfcDiag2 = new ComputeBuffer(NC, 16); _stress = F3(NV);
             _acc = new ComputeBuffer(NC, 16); _stressAcc = F3(NV);
+            _heat = new ComputeBuffer(2 * Layers * NC, 16); _heat.SetData(new Vector4[2 * Layers * NC]);
             CoupleHeat = new float[NC]; CouplePrecip = new float[NC]; CoupleEvap = new float[NC]; CoupleRunoff = new float[NC];
             CoupleStress = new Vector3[NV]; _accRead = new Vector4[NC];
             ClearAccumulators();
@@ -345,7 +367,7 @@ namespace Planeta
             Bind(_kPhC, "OroR", _oro);
             UploadVeg(); _vegBase.SetData(new Vector4[NC]);
             Bind(_kPhV, "VertCells", _vertCells, "SfcKind", _kind, "SstIn", _sst, "StressW", _stress, "StressAccW", _stressAcc);
-            _cs.SetBuffer(_kPhC, "AccW", _acc);
+            _cs.SetBuffer(_kPhC, "AccW", _acc); _cs.SetBuffer(_kPhC, "HeatW", _heat);
             Bind(_kCell, "CellVert", _cellVert, "CellNb", _cellNb, "EdgeLenM", _edgeLen, "DiffW", _diffW,
                  "EdgeN", _edgeN, "EdgeT", _edgeT, "AreaM", _area, "PhiS", _phiS,
                  "DPsW", _dps, "DPTW", _dpt, "DPQW", _dpq, "CellDiagW", _diag, "SdotW", _sdot);
@@ -461,7 +483,7 @@ namespace Planeta
                 PblSigma, PblRatePerDay / day, SpongePerDay / day,
                 HsT0, HsDTy, HsDThz, HsKaPerDay / day, HsKsPerDay / day, HsKfPerDay / day, HsSigmaB,
                 HeldSuarez ? 1f : 0f, CSnow, StableK, StableMin, KIce, BmTau, BmRh, ConvCloud, Visc4 * Mathf.Pow((float)(RadiusM / 6.371e6), 4f), DragScale, ReEvap, WinFrac, WinKappa, WinTauDry, VapPresN,
-                VegetationOn ? 1f : 0f, VegetationDynamic ? VegYears : 0f, VegGrassYears, VegLossYears, VegYearNo(), VegetationAnchored ? 1f : 0f, AlbBare, AlbGrass, AlbForest, AlbSnowOpen, AlbSnowForest, CloudCold, BlockScale, OroScale, OroLift, LtsCloud, FreezeDryQ, SeaZ0, PblHeat, BmEntrain
+                VegetationOn ? 1f : 0f, VegetationDynamic ? VegYears : 0f, VegGrassYears, VegLossYears, VegYearNo(), VegetationAnchored ? 1f : 0f, AlbBare, AlbGrass, AlbForest, AlbSnowOpen, AlbSnowForest, CloudCold, BlockScale, OroScale, OroLift, LtsCloud, FreezeDryQ, SeaZ0, PblHeat, BmEntrain, HeatDiag ? 1f : 0f
             };
         }
 
@@ -475,7 +497,7 @@ namespace Planeta
             "PblSigma", "PblRate", "SpongeRate",
             "HsT0", "HsDTy", "HsDThz", "HsKa", "HsKs", "HsKf", "HsSigmaB",
             null, "CSnow", "StableK", "StableMin", "KIce", "BmTau", "BmRh", "ConvCloud", "Visc4", "DragScale", "ReEvap", "WinFrac", "WinKappa", "WinTauDry", "VapPresN",
-            "VegOn", "VegYears", "VegGrassYears", "VegLossYears", "VegYearNo", "VegAnchor", "AlbBare", "AlbGrass", "AlbForest", "AlbSnowOpen", "AlbSnowForest", "CloudCold", "BlockScale", "OroScale", "OroLift", "LtsCloud", "FreezeDryQ", "SeaZ0", "PblHeat", "BmEntrain"
+            "VegOn", "VegYears", "VegGrassYears", "VegLossYears", "VegYearNo", "VegAnchor", "AlbBare", "AlbGrass", "AlbForest", "AlbSnowOpen", "AlbSnowForest", "CloudCold", "BlockScale", "OroScale", "OroLift", "LtsCloud", "FreezeDryQ", "SeaZ0", "PblHeat", "BmEntrain", "HeatDiag"
         };
 
         void RebuildCommands(float[] key)
@@ -940,7 +962,7 @@ namespace Planeta
                                       _cellVert, _cellNb, _edgeLen, _diffW, _edgeN, _edgeT, _area, _phiS, _cellPos,
                                       _vertCells, _vertNb, _gw, _lapW, _vertPos, _cor, _sigMid, _dSig, _sigInt,
                                       _insol, _kind, _sst, _iceH, _sfcDiag, _sfcDiag2, _stress,
-                                      _pq0, _pqA, _pqB, _pqC, _dpq, _land, _sfcDiag3, _acc, _stressAcc, _veg, _vegBase, _block, _oro })
+                                      _pq0, _pqA, _pqB, _pqC, _dpq, _land, _sfcDiag3, _acc, _stressAcc, _veg, _vegBase, _block, _oro, _heat })
                 b?.Release();
         }
     }
