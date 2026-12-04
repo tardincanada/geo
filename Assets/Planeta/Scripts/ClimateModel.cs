@@ -206,6 +206,10 @@ namespace Planeta
         /// A forma antiga (upwind com a velocidade da célula) criava ou sumia calor onde a corrente não fecha na malha do clima.
         /// </summary>
         public bool ConservativeAdvection = false;
+        /// <summary>Com a atmosfera ligada usa sempre a forma conservativa (validada no acoplado: termo global das correntes 0).
+        /// No modo simples a forma antiga fica, porque a calibração dele contava com o sumidouro (sem ele: +0,7 °C, menos gelo sul).</summary>
+        public bool ConservativeInAtmosphere = true;
+        bool ConsAtm => ConservativeAdvection || ConservativeInAtmosphere;
         float[] _advC, _divC;
 
         void ComputeConservativeAdv()
@@ -568,7 +572,7 @@ namespace Planeta
             if (ConservativeAdvection) Add(4f);   // só na chave quando ligada
             if (SeasonalMixedLayer) { Add(3f); Add(MldMinFrac); Add(MldShoalDays); Add(MldDeepenDays); Add(MldStratT); }   // só na chave quando ligada
             if (BasinSillM > 0f) { Add(2f); Add(BasinSillM); Add(BasinColdFrac); Add(BasinMaxFrac); }   // bacias no modo simples (só na chave quando ligado)
-            if (AtmosphereFluxes) { Add(1f); Add(OceanDiffusion); Add(ChannelBlock); Add(IceDiffBlock); Add(ChannelWidenDeg); Add(UpwellTAtm); Add(ChannelTaperDeg); Add(BasinSillM); }   // só entra na chave quando ligado: não invalida as partidas salvas sem atmosfera
+            if (AtmosphereFluxes) { Add(1f); Add(OceanDiffusion); Add(ChannelBlock); Add(IceDiffBlock); Add(ChannelWidenDeg); Add(UpwellTAtm); Add(ChannelTaperDeg); Add(BasinSillM); if (ConsAtm) Add(4f); }   // só entra na chave quando ligado: não invalida as partidas salvas sem atmosfera
             for (int i = 0; i < Count; i++) { Add(_lapse[i]); h ^= (byte)((_ocean[i] ? 1 : 0) | (_sheet[i] ? 2 : 0)); h *= 16777619u; }
             return h;
         }
@@ -790,7 +794,7 @@ namespace Planeta
             for (int i = 0; i < Count; i++) if (_ocean[i] && (IceThick[i] > 0f || T[i] < Tf)) T[i] = Tf;
             if (_iceSnap == null) _iceSnap = new bool[Count];
             UpdateBasinDeepT();
-            if (ConservativeAdvection) ComputeConservativeAdv();
+            if (ConsAtm) ComputeConservativeAdv();
             for (int i = 0; i < Count; i++) _iceSnap[i] = IceThick[i] > 0f;   // gelo no começo do passo (o laço muda IceThick)
             for (int i = 0; i < Count; i++)
             {
@@ -822,7 +826,7 @@ namespace Planeta
                     // mar raso: camada de mistura e correntes limitadas pelo fundo (como no modo sem atmosfera)
                     float cOc = COcean * Math.Max(0.25f, _mixFrac[i]) * MixScale(i);
                     float oht = OceanHeatFactor * _carryFrac[i];
-                    if (ConservativeAdvection) { adv = _advC[i]; oht = 1f; }
+                    if (ConsAtm) { adv = _advC[i]; oht = 1f; }
                     float q = AtmHeat[i] + diff + COcean * (adv * oht + up);
                     if (Budget != null)
                     {
