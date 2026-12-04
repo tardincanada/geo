@@ -169,14 +169,23 @@ namespace Planeta
 
         public void RequestReset() { Ready = false; _resetRequested = true; lock (_lock) _pendingSeconds = 0; }
 
-        public void AddTime(double simSeconds)
+        /// <summary>
+        /// Soma tempo a simular. maxBacklog limita o atraso acumulado: quando o pedido passa do que o
+        /// processador aguenta, o excesso é descartado (senão, ao pausar, o tempo continuaria correndo
+        /// até gastar o atraso).
+        /// </summary>
+        public void AddTime(double simSeconds, double maxBacklog = MaxBacklogSeconds)
         {
             lock (_lock)
             {
                 _pendingSeconds += simSeconds;
-                if (_pendingSeconds > MaxBacklogSeconds) _pendingSeconds = MaxBacklogSeconds;
+                double cap = Math.Min(MaxBacklogSeconds, Math.Max(maxBacklog, 6 * ClimateModel.StepSeconds));
+                if (_pendingSeconds > cap) _pendingSeconds = cap;
             }
         }
+
+        /// <summary>Descarta o tempo que ainda falta simular (pausa: o planeta para na hora).</summary>
+        public void ClearTime() { lock (_lock) _pendingSeconds = 0; }
 
         /// <summary>
         /// Devolve o snapshot mais novo (ou null se nada mudou). O objeto devolvido fica com a

@@ -226,7 +226,10 @@ namespace Planeta
             if (s != null) { InjectAtmosphere(s); _snap = s; _particles.SetSnapshot(s); if (_runner.Ready) _history.Add(s); }
             UpdateAtmosphere();
 
-            if (_runner.Ready && !_paused) _runner.AddTime(Speeds[_speedIndex] * Time.deltaTime * 86400.0);
+            // atraso máximo de meio segundo da velocidade escolhida: no limite do processador o excesso é
+            // descartado, e ao pausar o planeta para logo (antes seguia gastando até 30 dias de atraso)
+            if (_paused) _runner.ClearTime();
+            else if (_runner.Ready) _runner.AddTime(Speeds[_speedIndex] * Time.deltaTime * 86400.0, Speeds[_speedIndex] * 0.5 * 86400.0);
             _runner.UpdateRate();
             _effectiveSpeed = _paused ? 0f : _runner.MeasuredDaysPerSecond;
 
