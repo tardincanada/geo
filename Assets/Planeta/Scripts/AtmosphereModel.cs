@@ -50,7 +50,7 @@ namespace Planeta
         public float AbsSwDry = 0.08f, AbsSwVap = 0.28f;   // calibrado contra o CERES (sol no chão 181 contra 187 W/m²)
         public float TauDry = 0.5f;           // infravermelho dos gases bem misturados com CO2 de 280 ppm
         public float TauCo2PerLn = 0.2f;      // acréscimo por ln(CO2/280)
-        public float KappaVap = 0.02f;        // m²/kg de vapor (0,045 antes da faixa forte, 2026-12-04)
+        public float KappaVap = 0.025f;       // m²/kg de vapor (0,045 antes da faixa forte, 2026-12-04)
         public float CloudTau = 1.5f;
         public float RhCloud = 0.80f, RhCloudHigh = 0.90f, RhConv = 1.0f;   // RhConv 1: Manabe desligado (esquentava 500 hPa); altas 0,90 com a convecção nova (CERES trópicos)
         public float CdSea = 1.3e-3f, CdLand = 3e-3f, Gust = 2f;
@@ -114,7 +114,7 @@ namespace Planeta
         public float PblHeat = 0f;   // testado 2026-12-03: leva calor para baixo (theta cresce com a altura), piora tudo
         /// <summary>Entranhamento da parcela da convecção profunda (1/m): a cada camada a parcela mistura 1-exp(-e·dz) com o ar
         /// de fora. Parcela pura (0) deixa a média troposfera tropical 4-5 °C quente (AMIP: sigma 0,51 a -0,3 °C contra -5).</summary>
-        public float BmEntrain = 1e-3f;   // 2026-12-04: trópicos quase iguais ao ERA5 (sigma 0,51 −4,6 contra −5)
+        public float BmEntrain = 1.2e-3f;   // 2026-12-04, com a faixa forte do vapor: sigma 0,51 tropical +0,8 do ERA5, estabilidade −23,5
         /// <summary>Com entranhamento: 1 = o topo da convecção vem da parcela pura (o perfil, da misturada). Com a misturada
         /// decidindo o topo, a convecção parava em sigma 0,51 e a umidade sobrava lá (nuvens demais).</summary>
         public float BmTopPure = 1f;
