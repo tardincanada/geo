@@ -83,6 +83,7 @@ namespace Planeta
             BuildPanel();
             BuildHandMarkers();
             BuildParticles();
+            BuildRelief();
 
             _runner.Start();
             if (Environment.GetEnvironmentVariable("PLANETA_ATMOSPHERE") == "1") UseAtmosphere = true;
@@ -237,6 +238,7 @@ namespace Planeta
             get
             {
                 if (_lightOverride >= 0) return _lightOverride;
+                if (_editMode) return 2;   // editando: luz total, para esculpir também no lado da noite
                 return (!_paused && Speeds[_speedIndex] >= 1f) ? 1 : 0;
             }
         }
@@ -268,6 +270,7 @@ namespace Planeta
             PlacePanel();
             DrawPanel();
             UpdatePickMarker();
+            UpdateReliefVisuals();
         }
 
         /// <summary>Posição no ano em meses (0 a 12) para as imagens da superfície.</summary>
@@ -291,7 +294,12 @@ namespace Planeta
 
         string Title()
         {
-            if (!Ready) return "Equilibrando o clima da Terra...";
+            if (!Ready)
+            {
+                // mostra o progresso (equilíbrio do oceano e do clima: alguns minutos num planeta novo ou editado)
+                string st = _runner.Status;
+                return string.IsNullOrEmpty(st) ? "Preparando o planeta..." : char.ToUpper(st[0]) + st.Substring(1) + "...";
+            }
             double doy = _snap.Day - Math.Floor(_snap.Day / ClimateModel.DaysPerYear) * ClimateModel.DaysPerYear;
             int d = (int)doy, mo = 11;
             for (int i = 11; i >= 0; i--) if (d >= MonthStart[i]) { mo = i; break; }
@@ -368,22 +376,28 @@ namespace Planeta
             if (R.Valid) { _rightMarker.localPosition = R.Position; _rightMarker.localRotation = R.Rotation; }
 
             VRPointer(R);
-            if (R.PrimaryDown) NextLayer();
-            if (R.SecondaryDown) _paused = !_paused;
-            if (L.PrimaryDown) NextParam(1);
+            if (_editMode) VREdit(L, R);
+            else
+            {
+                if (R.PrimaryDown) NextLayer();
+                if (R.SecondaryDown) _paused = !_paused;
+                if (L.PrimaryDown) NextParam(1);
+            }
             if (L.SecondaryDown) Recenter();
-            if (L.StickClickDown) ResetEarth();
+            if (L.StickClickDown && !_editMode) ResetEarth();
             if (R.StickClickDown) CycleLight();
 
-            // velocidade: empurrar o stick direito para os lados
+            // velocidade: empurrar o stick direito para os lados (editando, o stick muda o pincel)
             _stickCooldown -= Time.deltaTime;
-            if (_stickCooldown <= 0f)
+            if (_stickCooldown <= 0f && !_editMode)
             {
                 if (R.Stick.x > 0.7f) { _speedIndex = Mathf.Min(_speedIndex + 1, Speeds.Length - 1); _stickCooldown = 0.35f; }
                 else if (R.Stick.x < -0.7f) { _speedIndex = Mathf.Max(_speedIndex - 1, 0); _stickCooldown = 0.35f; }
             }
-            AdjustParam(L.Stick.x, Time.deltaTime);
+            if (!_editMode) AdjustParam(L.Stick.x, Time.deltaTime);
 
+            // editando, o grip direito inverte a ferramenta: só o esquerdo segura o globo
+            if (_editMode) R.Grip = false;
             HandleGrab(L, R);
         }
 
@@ -439,6 +453,7 @@ namespace Planeta
 
         void HandleDesktop()
         {
+            bool scrollUsed = DesktopEditKeys();
             bool rotating = DesktopPointer();
             if (AppInput.KeyDown(AppInput.K.Panel)) _panelVisible = !_panelVisible;
             if (AppInput.KeyDown(AppInput.K.Pause)) _paused = !_paused;
@@ -452,10 +467,10 @@ namespace Planeta
             if (AppInput.KeyDown(AppInput.K.Parallel)) _parallelView = !_parallelView;
             AdjustParam(AppInput.AdjustAxis(), Time.deltaTime);
 
-            var drag = rotating ? AppInput.MouseDrag() : Vector2.zero;
+            var drag = _editMode ? AppInput.MouseDragRight() : rotating ? AppInput.MouseDrag() : Vector2.zero;
             _camYaw += drag.x * 0.25f;
             _camPitch = Mathf.Clamp(_camPitch - drag.y * 0.25f, -85f, 85f);
-            _camDist = Mathf.Clamp(_camDist * Mathf.Pow(0.9f, AppInput.MouseScroll()), 0.5f, 5f);
+            if (!scrollUsed) _camDist = Mathf.Clamp(_camDist * Mathf.Pow(0.9f, AppInput.MouseScroll()), 0.5f, 5f);
 
             // a câmera gira em volta do eixo do próprio planeta (inclinado pela obliquidade), com o norte
             // para cima na tela: arrastar para os lados gira em volta dos polos de verdade

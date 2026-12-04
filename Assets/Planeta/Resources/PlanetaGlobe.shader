@@ -14,6 +14,10 @@ Shader "Planeta/Globe"
         _SurfB ("Superfície vista do espaço (mês B)", 2D) = "black" {}
         _SurfBlend ("Mistura A-B", Float) = 0
         _SurfReady ("Imagens carregadas", Float) = 0
+        _EditTex ("Relevo editado (hipsométrico)", 2D) = "black" {}
+        _EditMask ("Onde houve edição", 2D) = "black" {}
+        _NatTex ("Relevo editado (cores da imagem)", 2D) = "black" {}
+        _EditView ("Modo de edição do relevo", Float) = 0
     }
     SubShader
     {
@@ -36,6 +40,10 @@ Shader "Planeta/Globe"
             sampler2D _SurfB;
             float _SurfBlend;
             float _SurfReady;
+            sampler2D _EditTex;
+            sampler2D _EditMask;
+            sampler2D _NatTex;
+            float _EditView;
 
             struct appdata
             {
@@ -51,6 +59,7 @@ Shader "Planeta/Globe"
                 float2 uv : TEXCOORD0;
                 float3 nObj : TEXCOORD1;
                 float3 viewObj : TEXCOORD2;
+                float3 sphereN : TEXCOORD3;   // normal da esfera lisa (sem relevo), para a borda de atmosfera
                 UNITY_VERTEX_OUTPUT_STEREO
             };
 
@@ -64,6 +73,7 @@ Shader "Planeta/Globe"
                 o.uv = v.uv;
                 o.nObj = v.normal;
                 o.viewObj = ObjSpaceViewDir(v.vertex);
+                o.sphereN = v.vertex.xyz;
                 return o;
             }
 
@@ -177,6 +187,14 @@ Shader "Planeta/Globe"
                 float3 sunDir = normalize(_SunDir.xyz);
 
                 float4 baseS = tex2D(_BaseTex, i.uv);   // rgb = relevo, a = terra (1) ou mar (0)
+                // relevo editado pelo jogador: no modo de edição, o mapa hipsométrico no globo todo;
+                // fora dele, só onde houve edição (a imagem de alta resolução não conhece o relevo novo)
+                if (_EditView > 0.5) baseS = tex2D(_EditTex, i.uv);
+                else
+                {
+                    float editW = tex2D(_EditMask, i.uv).r;
+                    if (editW > 0) baseS = lerp(baseS, tex2D(_NatTex, i.uv), editW);
+                }
                 float4 sim = tex2D(_SimTex, i.uv);     // r = camada (0..1), g = neve na terra, b = insolação diária, a = gelo no mar
                 int layer = (int)round(_Layer);
                 // camadas de dados reais fixos: a neve e o gelo simulados não entram
@@ -224,7 +242,8 @@ Shader "Planeta/Globe"
                     shade = 0.2 + 0.8 * daylight;
                 }
 
-                float rim = pow(1.0 - saturate(dot(n, v)), 3.0);
+                // borda pela esfera lisa: encostas íngremes do relevo exagerado não ganham brilho azul
+                float rim = pow(1.0 - saturate(dot(normalize(i.sphereN), v)), 3.0);
                 float3 atmosphere = float3(0.35, 0.6, 1.0) * rim * (0.25 + 0.75 * daylight) * 0.8;
 
                 return fixed4(col * shade + atmosphere, 1);
