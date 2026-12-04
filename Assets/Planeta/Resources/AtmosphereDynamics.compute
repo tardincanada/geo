@@ -68,7 +68,8 @@ float BmTau, BmRh;
 float WinFrac, WinKappa, WinTauDry;   // janela do infravermelho: fração do espectro, contínuo do vapor (m²/kg a q=0,01), gases
 float VapPresN;       // expoente do alargamento pela pressão na absorção do vapor (0 desliga)
 float StrFrac, StrKappa, StrPresN;
-float QAdvV;   // transporte vertical da umidade: 0 contra o vento, 1 van Leer
+float QAdvV;
+float DryPresN;   // opacidade dos gases bem misturados ~ sigma^DryPresN   // transporte vertical da umidade: 0 contra o vento, 1 van Leer
 float EvapScale;
 float HsRad;          // 1: a radiação não aquece o ar (só a superfície); o ar relaxa para o perfil do Held-Suarez (teste híbrido)      // multiplica a evaporação da superfície (1 normal; 0 = planeta seco, para testes)   // faixa forte do vapor (rotação, 6,3 µm): fração do espectro e absorção (m²/kg); 0 desliga
 float VegOn;          // 1: vegetação por célula (floresta, campo, chão nu) muda raízes, albedo e rugosidade
@@ -545,12 +546,16 @@ void PhysicsCells(uint3 id : SV_DispatchThreadID)
     float tr[K], trW[K], trS[K];
     [unroll] for (int k2 = 0; k2 < K; k2++)
     {
+        // gases bem misturados (CO2): com DryPresN > 0 a opacidade de cada camada cresce com sigma^DryPresN
+        // (alargamento pela pressão); uniforme em sigma, o ar seco e rarefeito de cima absorve o infravermelho
+        // quente que vem de baixo e o alto da troposfera tropical esquenta em vez de esfriar
+        float dTau = TauDry * DSigma[k2] * (DryPresN > 0 ? (DryPresN + 1) * pow(SigmaMid[k2], DryPresN) : 1.0);
         // alargamento pela pressão: as linhas do vapor absorvem menos no ar rarefeito de cima
         float pb = VapPresN > 0 ? pow(max(p[k2], 1.0) / 1e5, VapPresN) : 1.0;
-        tr[k2] = exp(-(TauDry * DSigma[k2] + KappaVap * pb * q[k2] * mass[k2] + CloudTau * cfLw[k2]));
+        tr[k2] = exp(-(dTau + KappaVap * pb * q[k2] * mass[k2] + CloudTau * cfLw[k2]));
         trW[k2] = exp(-(WinTauDry * DSigma[k2] + WinKappa * q[k2] * mass[k2] * (q[k2] / 0.01) + CloudTau * cfLw[k2]));
         float pbS = StrPresN > 0 ? pow(max(p[k2], 1.0) / 1e5, StrPresN) : 1.0;   // a faixa forte tem o seu próprio alargamento
-        trS[k2] = exp(-(TauDry * DSigma[k2] + StrKappa * pbS * q[k2] * mass[k2] + CloudTau * cfLw[k2]));
+        trS[k2] = exp(-(dTau + StrKappa * pbS * q[k2] * mass[k2] + CloudTau * cfLw[k2]));
     }
     float fW = WinFrac, fS = StrFrac, fN = 1 - WinFrac - StrFrac;
     float U[K + 1], D[K + 1], UW[K + 1], DW[K + 1], US[K + 1], DS[K + 1];
