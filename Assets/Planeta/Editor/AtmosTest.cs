@@ -236,14 +236,14 @@ namespace Planeta
                         for (int c = 0; c < atm.NC; c++)
                         {
                             int b = Band(g.Lat[c]); cnt[b]++; mT[b] += atm.Temperature(k, c);
-                            for (int pr = 0; pr < 7; pr++) mQ[b, pr] += hq[(k * 2 + pr / 4) * atm.NC + c][pr % 4];
+                            for (int ip = 0; ip < 7; ip++) mQ[b, ip] += hq[(k * 2 + ip / 4) * atm.NC + c][ip % 4];
                         }
                         for (int c = 0; c < atm.NC; c++)
                         {
                             int b = Band(g.Lat[c]); double n = Math.Max(1, cnt[b]);
                             double tA = atm.Temperature(k, c) - mT[b] / n;
                             edTT[ki, b] += tA * tA; edN[ki, b]++;
-                            for (int pr = 0; pr < 7; pr++) edQT[ki, b, pr] += (hq[(k * 2 + pr / 4) * atm.NC + c][pr % 4] - mQ[b, pr] / n) * tA;
+                            for (int ip = 0; ip < 7; ip++) edQT[ki, b, ip] += (hq[(k * 2 + ip / 4) * atm.NC + c][ip % 4] - mQ[b, ip] / n) * tA;
                         }
                     }
                 }
@@ -376,7 +376,7 @@ namespace Planeta
                     {
                         double n = Math.Max(1, edN[ki, b]), vt = edTT[ki, b] / n;
                         sb.Append($"{-85 + 10 * b,+5} ");
-                        for (int pr = 0; pr < 7; pr++) sb.Append($"{-edQT[ki, b, pr] / n / Math.Max(vt, 1e-6),7:0.000}");
+                        for (int ip = 0; ip < 7; ip++) sb.Append($"{-edQT[ki, b, ip] / n / Math.Max(vt, 1e-6),7:0.000}");
                         sb.AppendLine($"{Math.Sqrt(vt),7:0.0}");
                     }
                 }
