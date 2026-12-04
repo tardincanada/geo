@@ -80,6 +80,44 @@ namespace Planeta
 
         public bool HasEdits { get { for (int i = 0; i < Delta.Length; i++) if (Delta[i] != 0f) return true; return false; } }
 
+        // ---------- Salvar / carregar as edições ----------
+
+        /// <summary>Grava só as diferenças: "RLV1", W, H, nível do mar, n, depois n pares (índice, metros).</summary>
+        public void SaveEdits(string path)
+        {
+            int n = 0;
+            for (int i = 0; i < Delta.Length; i++) if (Delta[i] != 0f) n++;
+            System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(path));
+            using (var w = new System.IO.BinaryWriter(System.IO.File.Create(path + ".tmp")))
+            {
+                w.Write("RLV1".ToCharArray()); w.Write(W); w.Write(H); w.Write(SeaLevel); w.Write(n);
+                for (int i = 0; i < Delta.Length; i++) if (Delta[i] != 0f) { w.Write(i); w.Write(Delta[i]); }
+            }
+            if (System.IO.File.Exists(path)) System.IO.File.Delete(path);
+            System.IO.File.Move(path + ".tmp", path);
+        }
+
+        /// <summary>Lê edições salvas (substitui as atuais, sem entrar no desfazer). false se o arquivo não serve.</summary>
+        public bool LoadEdits(string path)
+        {
+            try
+            {
+                using (var r = new System.IO.BinaryReader(System.IO.File.OpenRead(path)))
+                {
+                    if (new string(r.ReadChars(4)) != "RLV1" || r.ReadInt32() != W || r.ReadInt32() != H) return false;
+                    float sea = r.ReadSingle(); int n = r.ReadInt32();
+                    Array.Clear(Delta, 0, Delta.Length);
+                    for (int k = 0; k < n; k++) { int i = r.ReadInt32(); float v = r.ReadSingle(); if (i >= 0 && i < Delta.Length) Delta[i] = v; }
+                    SeaLevel = sea;
+                }
+                _undo.Clear(); _redo.Clear(); _current = null;
+                Version++;
+                MarkAllDirty();
+                return true;
+            }
+            catch (Exception) { return false; }
+        }
+
         // ---------- Faixa alterada (para atualizar textura e malha só onde mudou) ----------
 
         public int DirtyRowMin = int.MaxValue, DirtyRowMax = -1;

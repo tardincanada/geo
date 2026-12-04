@@ -192,7 +192,7 @@ namespace Planeta
         public void UpdateRate()
         {
             double now = _clock.Elapsed.TotalSeconds;
-            if (now - _lastTime < 0.5) return;
+            if (now - _lastTime < 2.0) return;   // janela de 2 s: em velocidades baixas um passo leva mais que 0,5 s
             long steps = Interlocked.Read(ref _stepsDone);
             MeasuredDaysPerSecond = (float)((steps - _lastSteps) * ClimateModel.StepSeconds / 86400.0 / (now - _lastTime));
             _lastSteps = steps; _lastTime = now;

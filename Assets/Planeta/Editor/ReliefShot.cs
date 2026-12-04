@@ -33,6 +33,7 @@ namespace Planeta
         public static void Run()
         {
             SessionState.SetBool(Key, true);
+            Environment.SetEnvironmentVariable("PLANETA_RELEVO_LIMPO", "1");   // Terra original, sem gravar edições
             EditorApplication.update += Tick;
             EditorApplication.EnterPlaymode();
         }
