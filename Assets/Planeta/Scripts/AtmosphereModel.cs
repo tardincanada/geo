@@ -149,6 +149,8 @@ namespace Planeta
         /// <summary>Faixa forte do vapor no infravermelho: fração do espectro (0 desliga) e absorção (m²/kg). Leva o resfriamento para o meio da troposfera.</summary>
         public float StrFrac = 0.3f, StrKappa = 1f;   // 2026-12-04: resfriamento a 500 hPa nas latitudes médias, tempestades do sul +25%
         /// <summary>Multiplica a evaporação da superfície (0 = atmosfera seca, para testes de diagnóstico).</summary>
+        /// <summary>Expoente do alargamento pela pressão só na faixa forte do vapor (0 = linhas opacas até no alto).</summary>
+        public float StrPresN = 1f;
         public float EvapScale = 1f;
         /// <summary>Teste híbrido: o ar relaxa para o perfil do Held-Suarez em vez de receber a radiação (a superfície continua com a radiação). Só diagnóstico.</summary>
         public bool HsRad;
@@ -495,7 +497,7 @@ namespace Planeta
                 PblSigma, PblRatePerDay / day, SpongePerDay / day,
                 HsT0, HsDTy, HsDThz, HsKaPerDay / day, HsKsPerDay / day, HsKfPerDay / day, HsSigmaB,
                 HeldSuarez ? 1f : 0f, CSnow, StableK, StableMin, KIce, BmTau, BmRh, ConvCloud, Visc4 * Mathf.Pow((float)(RadiusM / 6.371e6), 4f), DragScale, ReEvap, WinFrac, WinKappa, WinTauDry, VapPresN,
-                VegetationOn ? 1f : 0f, VegetationDynamic ? VegYears : 0f, VegGrassYears, VegLossYears, VegYearNo(), VegetationAnchored ? 1f : 0f, AlbBare, AlbGrass, AlbForest, AlbSnowOpen, AlbSnowForest, CloudCold, BlockScale, OroScale, OroLift, LtsCloud, FreezeDryQ, SeaZ0, PblHeat, BmEntrain, HeatDiag ? 1f : 0f, BmTopPure, BmOffFree, StrFrac, StrKappa, EvapScale, HsRad ? 1f : 0f
+                VegetationOn ? 1f : 0f, VegetationDynamic ? VegYears : 0f, VegGrassYears, VegLossYears, VegYearNo(), VegetationAnchored ? 1f : 0f, AlbBare, AlbGrass, AlbForest, AlbSnowOpen, AlbSnowForest, CloudCold, BlockScale, OroScale, OroLift, LtsCloud, FreezeDryQ, SeaZ0, PblHeat, BmEntrain, HeatDiag ? 1f : 0f, BmTopPure, BmOffFree, StrFrac, StrKappa, EvapScale, HsRad ? 1f : 0f, StrPresN
             };
         }
 
@@ -509,7 +511,7 @@ namespace Planeta
             "PblSigma", "PblRate", "SpongeRate",
             "HsT0", "HsDTy", "HsDThz", "HsKa", "HsKs", "HsKf", "HsSigmaB",
             null, "CSnow", "StableK", "StableMin", "KIce", "BmTau", "BmRh", "ConvCloud", "Visc4", "DragScale", "ReEvap", "WinFrac", "WinKappa", "WinTauDry", "VapPresN",
-            "VegOn", "VegYears", "VegGrassYears", "VegLossYears", "VegYearNo", "VegAnchor", "AlbBare", "AlbGrass", "AlbForest", "AlbSnowOpen", "AlbSnowForest", "CloudCold", "BlockScale", "OroScale", "OroLift", "LtsCloud", "FreezeDryQ", "SeaZ0", "PblHeat", "BmEntrain", "HeatDiag", "BmTopPure", "BmOffFree", "StrFrac", "StrKappa", "EvapScale", "HsRad"
+            "VegOn", "VegYears", "VegGrassYears", "VegLossYears", "VegYearNo", "VegAnchor", "AlbBare", "AlbGrass", "AlbForest", "AlbSnowOpen", "AlbSnowForest", "CloudCold", "BlockScale", "OroScale", "OroLift", "LtsCloud", "FreezeDryQ", "SeaZ0", "PblHeat", "BmEntrain", "HeatDiag", "BmTopPure", "BmOffFree", "StrFrac", "StrKappa", "EvapScale", "HsRad", "StrPresN"
         };
 
         void RebuildCommands(float[] key)
