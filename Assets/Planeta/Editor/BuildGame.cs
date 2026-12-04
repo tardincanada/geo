@@ -30,6 +30,19 @@ namespace Planeta
                 EditorSceneManager.SaveScene(scene, ScenePath);
             }
 
+            // partidas já calculadas neste PC (equilíbrio do clima) vão junto com o jogo: ele começa pronto
+            string cache = Path.Combine(Application.persistentDataPath, "equilibrio");
+            string baked = Path.Combine(Application.streamingAssetsPath, "partida");
+            if (Directory.Exists(cache))
+            {
+                Directory.CreateDirectory(baked);
+                foreach (var f in Directory.GetFiles(cache, "partida_*.bytes"))
+                {
+                    File.Copy(f, Path.Combine(baked, Path.GetFileName(f)), true);
+                    Debug.Log("[BuildGame] partida incluída: " + Path.GetFileName(f));
+                }
+            }
+
             string dir = Environment.GetEnvironmentVariable("PLANETA_BUILD_DIR");
             if (string.IsNullOrEmpty(dir)) dir = Path.Combine(Directory.GetCurrentDirectory(), "Builds", "Planeta");
             Directory.CreateDirectory(dir);
