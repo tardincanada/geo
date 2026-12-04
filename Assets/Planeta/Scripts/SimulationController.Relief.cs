@@ -45,7 +45,11 @@ namespace Planeta
             if (_relief == null) { Debug.LogWarning("Planeta: noaa_etopo não encontrado; editor de relevo desligado."); return; }
             _relief.PlanetRadiusM = GlobeRenderer.EarthRadiusM;
             _appliedVersion = _relief.Version;
+            // planeta editado da última vez: volta com as mesmas edições (a física recebe o relevo
+            // logo depois da partida da Terra e segue dali)
+            bool loaded = !CleanRelief && System.IO.File.Exists(EditsPath) && _relief.LoadEdits(EditsPath);
             _globe.AttachRelief(_relief);
+            if (loaded && _relief.HasEdits) { _runner.RequestTerrain(_relief); _appliedVersion = _relief.Version; _editsLoaded = true; }
         }
 
         void SetEditMode(bool on)
@@ -72,12 +76,25 @@ namespace Planeta
         }
 
         /// <summary>A física passa a usar o relevo do mapa mestre; o clima segue do estado atual.</summary>
+        static string EditsPath => System.IO.Path.Combine(Application.persistentDataPath, "relevo", "planeta_editado.bytes");
+        bool _editsLoaded;
+        /// <summary>Testes: começa da Terra original e não grava edições (PLANETA_RELEVO_LIMPO=1).</summary>
+        static bool CleanRelief => System.Environment.GetEnvironmentVariable("PLANETA_RELEVO_LIMPO") == "1";
+
         void ApplyRelief()
         {
             if (_relief == null) return;
             _relief.EndStroke();
             _runner.RequestTerrain(_relief);
             _appliedVersion = _relief.Version;
+            // guarda o planeta editado: o jogo abre com ele da próxima vez
+            try
+            {
+                if (CleanRelief) { }
+                else if (_relief.HasEdits) _relief.SaveEdits(EditsPath);
+                else if (System.IO.File.Exists(EditsPath)) System.IO.File.Delete(EditsPath);
+            }
+            catch (System.Exception e) { Debug.LogWarning("Planeta: não deu para salvar o relevo editado: " + e.Message); }
             // a atmosfera guarda o relevo na placa de vídeo: desliga e religa depois que o relevo entrar
             if (UseAtmosphere) { UseAtmosphere = false; StopAtmosphere(); _atmRestartAt = _runner.TerrainApplied + 1; }
         }
@@ -242,8 +259,11 @@ namespace Planeta
             ui.Text(new Rect(a.x, y, a.width, 5f), under, 3.0f, UiPanel.Accent);
             y += 6f;
             string rep = _runner.TerrainReport;
+            string head = !string.IsNullOrEmpty(rep) ? "Último relevo aplicado: " + rep + ".\n"
+                        : _editsLoaded ? "Abriu com o planeta editado da última vez.\n"
+                        : "Ao aplicar (ou sair da edição), o clima segue do\nestado atual. O planeta editado fica salvo.\n";
             ui.Text(new Rect(a.x, y, a.width, 14f),
-                (string.IsNullOrEmpty(rep) ? "Ao aplicar (ou sair da edição), o clima segue do\nestado atual com o relevo novo.\n" : "Último relevo aplicado: " + rep + ".\n") +
+                head +
                 (_vr ? "Gatilho: esculpe · grip direito: inverte · A/B: desfazer/refazer" : "Esquerdo: esculpe · direito: gira · roda: tamanho\nShift+roda: intensidade · Ctrl+roda: zoom · Ctrl+Z/Y"),
                 2.7f, UiPanel.TextDim, TextAnchor.UpperLeft);
         }
