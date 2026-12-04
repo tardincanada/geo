@@ -99,6 +99,7 @@ namespace Planeta
             climate.ChannelTaperDeg = Env("PLANETA_CHANNEL_TAPER", climate.ChannelTaperDeg);
             climate.BasinSillM = Env("PLANETA_BASIN_SILL", climate.BasinSillM);
             if (Environment.GetEnvironmentVariable("PLANETA_MLD") == "1") climate.SeasonalMixedLayer = true;
+            if (Environment.GetEnvironmentVariable("PLANETA_ADV_CONS") == "1") climate.ConservativeAdvection = true;
             climate.MldMinFrac = Env("PLANETA_MLD_MIN", climate.MldMinFrac);
             climate.UpdateChannels();
             climate.ResetBasins();
