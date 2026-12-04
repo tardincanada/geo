@@ -198,6 +198,55 @@ namespace Planeta
             return tn;
         }
 
+        // ---------- Advecção conservativa ----------
+        /// <summary>
+        /// Calor das correntes em forma de fluxo pelas arestas (velocidade da aresta = média das duas células; o que sai de
+        /// uma entra na outra), troca vertical neutra onde a corrente converge ou diverge, e o resto que não fecha na malha
+        /// do clima devolvido igual a todo o mar. As correntes só movem calor: a soma no globo é zero.
+        /// A forma antiga (upwind com a velocidade da célula) criava ou sumia calor onde a corrente não fecha na malha do clima.
+        /// </summary>
+        public bool ConservativeAdvection = false;
+        float[] _advC, _divC;
+
+        void ComputeConservativeAdv()
+        {
+            if (_advC == null) { _advC = new float[Count]; _divC = new float[Count]; }
+            for (int i = 0; i < Count; i++)
+            {
+                _advC[i] = 0f; _divC[i] = 0f;
+                if (!_ocean[i]) continue;
+                float ti = IceThick[i] > 0f ? Tf : T[i];
+                float h = 0f, dv = 0f;
+                for (int e = 0; e < 4; e++)
+                {
+                    int s = 4 * i + e, j = Grid.Nb[s];
+                    if (!_ocean[j]) continue;
+                    float un = 0.5f * ((OceanVX[i] + OceanVX[j]) * Grid.ENx[s] + (OceanVY[i] + OceanVY[j]) * Grid.ENy[s] + (OceanVZ[i] + OceanVZ[j]) * Grid.ENz[s]);
+                    float c = OceanHeatFactor * Math.Min(_carryFrac[i], _carryFrac[j]);
+                    float f = un * c * _advW[s];          // taxa de volume (1/s, numa coluna de 60 m) saindo pela aresta
+                    float tj = IceThick[j] > 0f ? Tf : T[j];
+                    h -= f * (un >= 0f ? ti : tj);
+                    dv += f;
+                }
+                _advC[i] = h; _divC[i] = dv;
+            }
+            // troca vertical neutra (a água que afunda ou sobe tem a T da própria célula: campo uniforme não muda);
+            // o que sobra no globo (a corrente da malha do clima não fecha) volta espalhado por todo o mar
+            double sum = 0, area = 0;
+            for (int i = 0; i < Count; i++)
+            {
+                if (!_ocean[i]) continue;
+                float ti = IceThick[i] > 0f ? Tf : T[i];
+                _advC[i] += _divC[i] * ti;
+                sum += _advC[i] * Grid.Area[i]; area += Grid.Area[i];
+            }
+            float fix = area > 0 ? (float)(sum / area) : 0f;
+            for (int i = 0; i < Count; i++) if (_ocean[i]) _advC[i] -= fix;
+            AdvFixLast = fix;
+        }
+        /// <summary>Correção global do último passo (K/s numa coluna de 60 m; vezes COcean = W/m²), para diagnóstico.</summary>
+        public float AdvFixLast;
+
         int _basinDay = -1;
         bool[] _basinOpen;
         /// <summary>Bacias maiores que esta fração da superfície contam como oceano aberto (só mares fechados têm água funda própria).</summary>
@@ -516,6 +565,7 @@ namespace Planeta
             void Add(float x) { foreach (var b in BitConverter.GetBytes(x)) { h ^= b; h *= 16777619u; } }
             Add(PhysicsVersion); Add(Grid.N); Add(ObliquityDeg); Add(Eccentricity); Add(PerihelionLonDeg);
             Add(SolarConstant); Add(Co2Ppm); Add((float)RadiusM); Add(WindSpeed); Add(RotationSign); Add(OceanHeatFactor); Add(DeepOceanHeat); Add(UpwellT); Add(UpwellScaleM); Add(StartT != null ? 1f : 0f); Add(InversionDecoupling); Add(CoastDiffFactor); Add(SurfaceInversionK); Add(InversionSunWm2); Add(UpwellFactor);
+            if (ConservativeAdvection) Add(4f);   // só na chave quando ligada
             if (SeasonalMixedLayer) { Add(3f); Add(MldMinFrac); Add(MldShoalDays); Add(MldDeepenDays); Add(MldStratT); }   // só na chave quando ligada
             if (BasinSillM > 0f) { Add(2f); Add(BasinSillM); Add(BasinColdFrac); Add(BasinMaxFrac); }   // bacias no modo simples (só na chave quando ligado)
             if (AtmosphereFluxes) { Add(1f); Add(OceanDiffusion); Add(ChannelBlock); Add(IceDiffBlock); Add(ChannelWidenDeg); Add(UpwellTAtm); Add(ChannelTaperDeg); Add(BasinSillM); }   // só entra na chave quando ligado: não invalida as partidas salvas sem atmosfera
@@ -611,6 +661,7 @@ namespace Planeta
             float windU = WindSpeed * (RotationSign < 0f ? -1f : 1f);
             if (AtmosphereFluxes && AtmHeat != null && AtmSurfaceTK != null) { StepWithAtmosphere(dt); return; }
             if (BasinSillM > 0f) UpdateBasinDeepT();
+            if (ConservativeAdvection) ComputeConservativeAdv();
             // neve na terra (do estado atual, antes do passo), para a inversão nas arestas
             for (int i = 0; i < Count; i++)
             {
@@ -662,6 +713,7 @@ namespace Planeta
                     }
                 }
 
+                if (ConservativeAdvection && ocean) { adv = _advC[i]; oht = 1f; }
                 float net = Insolation[i] * (1f - a) - (A + B * t);
                 // água fria (ou, no Oceano Austral, mais quente que o gelo) subindo onde o vento afasta a água de cima
                 float up = 0f;
@@ -738,6 +790,7 @@ namespace Planeta
             for (int i = 0; i < Count; i++) if (_ocean[i] && (IceThick[i] > 0f || T[i] < Tf)) T[i] = Tf;
             if (_iceSnap == null) _iceSnap = new bool[Count];
             UpdateBasinDeepT();
+            if (ConservativeAdvection) ComputeConservativeAdv();
             for (int i = 0; i < Count; i++) _iceSnap[i] = IceThick[i] > 0f;   // gelo no começo do passo (o laço muda IceThick)
             for (int i = 0; i < Count; i++)
             {
@@ -769,6 +822,7 @@ namespace Planeta
                     // mar raso: camada de mistura e correntes limitadas pelo fundo (como no modo sem atmosfera)
                     float cOc = COcean * Math.Max(0.25f, _mixFrac[i]) * MixScale(i);
                     float oht = OceanHeatFactor * _carryFrac[i];
+                    if (ConservativeAdvection) { adv = _advC[i]; oht = 1f; }
                     float q = AtmHeat[i] + diff + COcean * (adv * oht + up);
                     if (Budget != null)
                     {

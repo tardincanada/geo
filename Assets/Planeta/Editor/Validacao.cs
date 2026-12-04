@@ -137,6 +137,7 @@ namespace Planeta
             var swPrep = Stopwatch.StartNew();
             runner.PrepareBlocking(null);
             var climate = runner.Climate; var ocean = runner.Ocean;
+            if (Environment.GetEnvironmentVariable("PLANETA_ADV_CONS") == "1") { climate.ConservativeAdvection = true; Log("advecção conservativa LIGADA (teste)"); }
             // teste: camada de mistura sazonal ligada só nos anos medidos (a partida é a de sempre)
             if (Environment.GetEnvironmentVariable("PLANETA_MLD") == "1") {
                 climate.SeasonalMixedLayer = true;
