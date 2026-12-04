@@ -100,6 +100,11 @@ namespace Planeta
             atm.WinKappa = Env("PLANETA_ATMOS_WINKAPPA", atm.WinKappa);
             atm.StrFrac = Env("PLANETA_ATMOS_STRFRAC", atm.StrFrac);
             atm.StrKappa = Env("PLANETA_ATMOS_STRKAPPA", atm.StrKappa);
+            atm.StrPresN = Env("PLANETA_ATMOS_STRPRES", atm.StrPresN);
+            atm.QAdvV = Env("PLANETA_ATMOS_QADVV", atm.QAdvV);
+            atm.DryPresN = Env("PLANETA_ATMOS_DRYPRES", atm.DryPresN);
+            atm.EvapScale = Env("PLANETA_ATMOS_EVAP", atm.EvapScale);
+            atm.HsRad = Environment.GetEnvironmentVariable("PLANETA_ATMOS_HSRAD") == "1";
             atm.VapPresN = Env("PLANETA_ATMOS_VAPPRES", atm.VapPresN);
             atm.KappaVap = Env("PLANETA_ATMOS_KVAP", atm.KappaVap);
             atm.TauDry = Env("PLANETA_ATMOS_TAUDRY", atm.TauDry);
@@ -127,7 +132,7 @@ namespace Planeta
             double mass0 = atm.TotalMass();
             Log($"--- {(hs ? "Held-Suarez" : "física real, mar prescrito")}, rotação {(sign > 0 ? "normal" : "INVERTIDA")}, {days} dias, passo {dt} s, " +
                 $"{g.CellCount} células, {AtmosphereModel.Layers} camadas, relevo {(flat ? "não" : "sim")}; " +
-                $"tauDry {atm.TauDry}, kVap {atm.KappaVap}, faixa forte {atm.StrFrac} kappa {atm.StrKappa}, vapor x pressão {atm.VapPresN}, nuvens alb {atm.CloudAlb} tau {atm.CloudTau} UR baixas {atm.RhCloud} altas {atm.RhCloudHigh}, UR conv {atm.RhConv}, entranhamento {atm.BmEntrain} topo puro {atm.BmTopPure} correção livre {atm.BmOffFree}, neve alb {atm.AlbSnow} C {atm.CSnow:0}, ar estável K {atm.StableK} mín {atm.StableMin}, camada limite até sigma {atm.PblSigma} ---");
+                $"tauDry {atm.TauDry}, kVap {atm.KappaVap}, faixa forte {atm.StrFrac} kappa {atm.StrKappa} pressão {atm.StrPresN}, umidade vertical {atm.QAdvV}, gases x pressão {atm.DryPresN}, vapor x pressão {atm.VapPresN}, nuvens alb {atm.CloudAlb} tau {atm.CloudTau} UR baixas {atm.RhCloud} altas {atm.RhCloudHigh}, UR conv {atm.RhConv}, cúmulos {atm.ConvCloud}, entranhamento {atm.BmEntrain} topo puro {atm.BmTopPure} correção livre {atm.BmOffFree}, neve alb {atm.AlbSnow} C {atm.CSnow:0}, ar estável K {atm.StableK} mín {atm.StableMin}, camada limite até sigma {atm.PblSigma} ---");
 
             int L = AtmosphereModel.Layers;
             const int nb = 18;
@@ -136,7 +141,11 @@ namespace Planeta
             var uTop = new double[3, nb]; var nV = new double[3, nb];
             var uSfc = new double[nb]; var vSfc = new double[nb];
             var ts = new double[3, nb]; var tair = new double[nb]; var olr = new double[nb]; var refl = new double[nb]; var ins = new double[nb]; var nC = new double[3, nb];
-            var uAll = new double[L, nb]; var vAll = new double[L, nb]; var uvAll = new double[L, nb]; var keAll = new double[L, nb]; var rhAll = new double[L, nb]; var tAll = new double[L, nb]; var qAll = new double[L, nb];
+            var uAll = new double[L, nb]; var vAll = new double[L, nb]; var uvAll = new double[L, nb]; var keAll = new double[L, nb];
+            bool eddyDamp = Environment.GetEnvironmentVariable("PLANETA_ATMOS_EDDYDAMP") == "1";
+            if (eddyDamp) atm.HeatDiag = true;
+            int[] edK = { 4, 6 };   // sigma 0,51 e 0,835
+            var edTT = new double[2, nb]; var edN = new double[2, nb]; var edQT = new double[2, nb, 7]; var tvAll = new double[L, nb]; var vtAll = new double[L, nb]; var rhAll = new double[L, nb]; var tAll = new double[L, nb]; var qAll = new double[L, nb];
             var pr = new double[nb]; var evap = new double[nb]; var cld = new double[nb]; var pwb = new double[nb];
             double gTs = 0, gOlr = 0, gIns = 0, gRef = 0, gArea = 0, gNet = 0, gP = 0, gE = 0, gC = 0, gPw = 0;
             int stepsPerDay = Mathf.RoundToInt(86400f / dt);
@@ -217,6 +226,30 @@ namespace Planeta
                 }
                 if (atm.HeatDiag && day == (int)(days / 2)) atm.ClearHeatBudget();
                 if (day <= days / 2) continue;
+                if (eddyDamp)
+                {
+                    // amortecimento dos turbilhões por processo: um passo depois da leitura do dia, o aquecimento de cada
+                    // processo nas anomalias zonais de T (T menos a média da faixa naquele dia); taxa = -cov(Q*,T*)/var(T*)
+                    atm.ClearHeatBudget(); atm.Advance(1);
+                    var hq = atm.ReadHeatBudget();
+                    for (int ki = 0; ki < 2; ki++)
+                    {
+                        int k = edK[ki];
+                        var mT = new double[nb]; var mQ = new double[nb, 7]; var cnt = new double[nb];
+                        for (int c = 0; c < atm.NC; c++)
+                        {
+                            int b = Band(g.Lat[c]); cnt[b]++; mT[b] += atm.Temperature(k, c);
+                            for (int ip = 0; ip < 7; ip++) mQ[b, ip] += hq[(k * 2 + ip / 4) * atm.NC + c][ip % 4];
+                        }
+                        for (int c = 0; c < atm.NC; c++)
+                        {
+                            int b = Band(g.Lat[c]); double n = Math.Max(1, cnt[b]);
+                            double tA = atm.Temperature(k, c) - mT[b] / n;
+                            edTT[ki, b] += tA * tA; edN[ki, b]++;
+                            for (int ip = 0; ip < 7; ip++) edQT[ki, b, ip] += (hq[(k * 2 + ip / 4) * atm.NC + c][ip % 4] - mQ[b, ip] / n) * tA;
+                        }
+                    }
+                }
                 double doy = (day - 1) % 365.2422;
                 int season = doy < 59 || doy >= 334 ? 1 : (doy >= 151 && doy < 243 ? 2 : 0);
                 if (!hs)
@@ -256,7 +289,13 @@ namespace Planeta
                     if (season > 0) { uTop[season, b] += e2; nV[season, b]++; }
                     atm.WindEN(kSfc, v, out float es, out float ns);
                     uSfc[b] += es; vSfc[b] += ns;
-                    for (int k = 0; k < L; k++) { atm.WindEN(k, v, out float ek, out float nk); uAll[k, b] += ek; vAll[k, b] += nk; uvAll[k, b] += ek * nk; keAll[k, b] += 0.5 * (ek * ek + nk * nk); }
+                    for (int k = 0; k < L; k++)
+                    {
+                        atm.WindEN(k, v, out float ek, out float nk); uAll[k, b] += ek; vAll[k, b] += nk; uvAll[k, b] += ek * nk; keAll[k, b] += 0.5 * (ek * ek + nk * nk);
+                        double tv = 0; int nt = 0;   // temperatura no vértice: média das células em volta
+                        for (int j = 0; j < 4; j++) { int cj = g.VCells[4 * v + j]; if (cj >= 0) { tv += atm.Temperature(k, cj); nt++; } }
+                        tv /= Math.Max(1, nt); tvAll[k, b] += tv; vtAll[k, b] += nk * tv;
+                    }
                 }
                 for (int c = 0; c < atm.NC; c++)
                 {
@@ -312,6 +351,14 @@ namespace Planeta
                 for (int k = 0; k < L; k++) sb.Append($"{uvAll[k, b] / n - uAll[k, b] / n * (vAll[k, b] / n),7:0.0}");
                 sb.AppendLine();
             }
+            sb.AppendLine("fluxo de calor por turbilhões v'T' (K m/s) por camada; positivo = calor para o norte");
+            for (int b = 0; b < nb; b++)
+            {
+                double n = Math.Max(1, nV[0, b]);
+                sb.Append($"{-85 + 10 * b,+5} ");
+                for (int k = 0; k < L; k++) sb.Append($"{vtAll[k, b] / n - vAll[k, b] / n * (tvAll[k, b] / n),7:0.0}");
+                sb.AppendLine();
+            }
             sb.AppendLine("energia cinética dos turbilhões (m²/s²) por camada");
             for (int b = 0; b < nb; b++)
             {
@@ -321,6 +368,23 @@ namespace Planeta
                 sb.AppendLine();
             }
             Log(sb.ToString());
+            if (eddyDamp)
+            {
+                sb.Clear();
+                sb.AppendLine("amortecimento dos turbilhões por processo (1/dia; positivo = apaga as anomalias de T): -cov(Q*,T*)/var(T*), anomalias zonais; colunas: radiação, chão/PBL, condensação, Betts-Miller, Manabe, conv. seca, reevaporação, desvio de T (K)");
+                for (int ki = 0; ki < 2; ki++)
+                {
+                    sb.AppendLine($"  sigma {AtmosphereModel.SigmaMid(edK[ki]):0.000}");
+                    for (int b = 0; b < nb; b++)
+                    {
+                        double n = Math.Max(1, edN[ki, b]), vt = edTT[ki, b] / n;
+                        sb.Append($"{-85 + 10 * b,+5} ");
+                        for (int ip = 0; ip < 7; ip++) sb.Append($"{-edQT[ki, b, ip] / n / Math.Max(vt, 1e-6),7:0.000}");
+                        sb.AppendLine($"{Math.Sqrt(vt),7:0.0}");
+                    }
+                }
+                Log(sb.ToString());
+            }
             if (!hs)
             {
                 sb.Clear();

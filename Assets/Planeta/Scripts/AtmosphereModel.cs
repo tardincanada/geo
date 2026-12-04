@@ -48,11 +48,11 @@ namespace Planeta
         public float RefClear = 0.08f;        // sol refletido pelo ar limpo
         public float CloudAlb = 0.35f;        // refletividade de uma cobertura total de nuvens (2026-12-04, com a convecção nova: CERES)
         public float AbsSwDry = 0.08f, AbsSwVap = 0.28f;   // calibrado contra o CERES (sol no chão 181 contra 187 W/m²)
-        public float TauDry = 0.5f;           // infravermelho dos gases bem misturados com CO2 de 280 ppm
+        public float TauDry = 0.8f;           // infravermelho dos gases bem misturados com CO2 de 280 ppm (0,8 com DryPresN 1, 2026-12-04)
         public float TauCo2PerLn = 0.2f;      // acréscimo por ln(CO2/280)
         public float KappaVap = 0.025f;       // m²/kg de vapor (0,045 antes da faixa forte, 2026-12-04)
         public float CloudTau = 1.5f;
-        public float RhCloud = 0.80f, RhCloudHigh = 0.90f, RhConv = 1.0f;   // RhConv 1: Manabe desligado (esquentava 500 hPa); altas 0,90 com a convecção nova (CERES trópicos)
+        public float RhCloud = 0.62f, RhCloudHigh = 0.70f, RhConv = 1.0f;   // RhConv 1: Manabe desligado (esquentava 500 hPa); 0,62/0,70 com o vapor sem vazamento (QAdvV 1): OLR e SW perto do CERES
         public float CdSea = 1.3e-3f, CdLand = 3e-3f, Gust = 2f;
         /// <summary>Multiplica o arrasto só no vento de baixo (calor e evaporação ficam com o coeficiente cheio).</summary>
         public float DragScale = 1f;
@@ -114,7 +114,7 @@ namespace Planeta
         public float PblHeat = 0f;   // testado 2026-12-03: leva calor para baixo (theta cresce com a altura), piora tudo
         /// <summary>Entranhamento da parcela da convecção profunda (1/m): a cada camada a parcela mistura 1-exp(-e·dz) com o ar
         /// de fora. Parcela pura (0) deixa a média troposfera tropical 4-5 °C quente (AMIP: sigma 0,51 a -0,3 °C contra -5).</summary>
-        public float BmEntrain = 1.2e-3f;   // 2026-12-04, com a faixa forte do vapor: sigma 0,51 tropical +0,8 do ERA5, estabilidade −23,5
+        public float BmEntrain = 2e-3f;     // 2026-12-04, com o vapor sem vazamento: sigma 0,51 −1 a −2 do ERA5, estabilidade 500→340 hPa no ERA5, nuvens 65%
         /// <summary>Com entranhamento: 1 = o topo da convecção vem da parcela pura (o perfil, da misturada). Com a misturada
         /// decidindo o topo, a convecção parava em sigma 0,51 e a umidade sobrava lá (nuvens demais).</summary>
         public float BmTopPure = 1f;
@@ -148,6 +148,16 @@ namespace Planeta
         public float WinFrac = 0.12f, WinKappa = 0.02f, WinTauDry = 0.05f;
         /// <summary>Faixa forte do vapor no infravermelho: fração do espectro (0 desliga) e absorção (m²/kg). Leva o resfriamento para o meio da troposfera.</summary>
         public float StrFrac = 0.3f, StrKappa = 1f;   // 2026-12-04: resfriamento a 500 hPa nas latitudes médias, tempestades do sul +25%
+        /// <summary>Multiplica a evaporação da superfície (0 = atmosfera seca, para testes de diagnóstico).</summary>
+        /// <summary>Expoente do alargamento pela pressão só na faixa forte do vapor (0 = linhas opacas até no alto).</summary>
+        public float StrPresN = 0f;
+        /// <summary>Transporte vertical da umidade: 0 = contra o vento (vaza vapor para cima com poucas camadas), 1 = van Leer.</summary>
+        public float QAdvV = 1f;
+        /// <summary>Opacidade dos gases bem misturados por camada proporcional a sigma^DryPresN (0 = uniforme em sigma).</summary>
+        public float DryPresN = 1f;
+        public float EvapScale = 1f;
+        /// <summary>Teste híbrido: o ar relaxa para o perfil do Held-Suarez em vez de receber a radiação (a superfície continua com a radiação). Só diagnóstico.</summary>
+        public bool HsRad;
         public float CLand = 1e6f, CIce = 2e6f;
         /// <summary>Capacidade térmica da superfície coberta de neve funda (a neve isola o solo).</summary>
         public float CSnow = 2e5f;
@@ -158,7 +168,7 @@ namespace Planeta
         /// <summary>Convecção profunda Betts-Miller: tempo de relaxação (s; 0 = só Manabe) e umidade relativa de referência.</summary>
         public float BmTau = 7200f, BmRh = 0.7f;
         /// <summary>Nuvens de convecção pela chuva (escala; 0 = desligadas).</summary>
-        public float ConvCloud = 0.5f;
+        public float ConvCloud = 1f;
         public float AlbSea = 0.07f, AlbSeaIce = 0.55f, AlbLand = 0.22f, AlbSnow = 0.45f, AlbSheet = 0.75f;   // neve 0,45: média de neve aberta e floresta com neve (testado contra a NOAA: viés da terra -0,1 °C)
         public float SeaIceT = 271.35f;
         public float BucketCap = 150f;        // kg/m² de água que o solo guarda
@@ -491,7 +501,7 @@ namespace Planeta
                 PblSigma, PblRatePerDay / day, SpongePerDay / day,
                 HsT0, HsDTy, HsDThz, HsKaPerDay / day, HsKsPerDay / day, HsKfPerDay / day, HsSigmaB,
                 HeldSuarez ? 1f : 0f, CSnow, StableK, StableMin, KIce, BmTau, BmRh, ConvCloud, Visc4 * Mathf.Pow((float)(RadiusM / 6.371e6), 4f), DragScale, ReEvap, WinFrac, WinKappa, WinTauDry, VapPresN,
-                VegetationOn ? 1f : 0f, VegetationDynamic ? VegYears : 0f, VegGrassYears, VegLossYears, VegYearNo(), VegetationAnchored ? 1f : 0f, AlbBare, AlbGrass, AlbForest, AlbSnowOpen, AlbSnowForest, CloudCold, BlockScale, OroScale, OroLift, LtsCloud, FreezeDryQ, SeaZ0, PblHeat, BmEntrain, HeatDiag ? 1f : 0f, BmTopPure, BmOffFree, StrFrac, StrKappa
+                VegetationOn ? 1f : 0f, VegetationDynamic ? VegYears : 0f, VegGrassYears, VegLossYears, VegYearNo(), VegetationAnchored ? 1f : 0f, AlbBare, AlbGrass, AlbForest, AlbSnowOpen, AlbSnowForest, CloudCold, BlockScale, OroScale, OroLift, LtsCloud, FreezeDryQ, SeaZ0, PblHeat, BmEntrain, HeatDiag ? 1f : 0f, BmTopPure, BmOffFree, StrFrac, StrKappa, EvapScale, HsRad ? 1f : 0f, StrPresN, QAdvV, DryPresN
             };
         }
 
@@ -505,7 +515,7 @@ namespace Planeta
             "PblSigma", "PblRate", "SpongeRate",
             "HsT0", "HsDTy", "HsDThz", "HsKa", "HsKs", "HsKf", "HsSigmaB",
             null, "CSnow", "StableK", "StableMin", "KIce", "BmTau", "BmRh", "ConvCloud", "Visc4", "DragScale", "ReEvap", "WinFrac", "WinKappa", "WinTauDry", "VapPresN",
-            "VegOn", "VegYears", "VegGrassYears", "VegLossYears", "VegYearNo", "VegAnchor", "AlbBare", "AlbGrass", "AlbForest", "AlbSnowOpen", "AlbSnowForest", "CloudCold", "BlockScale", "OroScale", "OroLift", "LtsCloud", "FreezeDryQ", "SeaZ0", "PblHeat", "BmEntrain", "HeatDiag", "BmTopPure", "BmOffFree", "StrFrac", "StrKappa"
+            "VegOn", "VegYears", "VegGrassYears", "VegLossYears", "VegYearNo", "VegAnchor", "AlbBare", "AlbGrass", "AlbForest", "AlbSnowOpen", "AlbSnowForest", "CloudCold", "BlockScale", "OroScale", "OroLift", "LtsCloud", "FreezeDryQ", "SeaZ0", "PblHeat", "BmEntrain", "HeatDiag", "BmTopPure", "BmOffFree", "StrFrac", "StrKappa", "EvapScale", "HsRad", "StrPresN", "QAdvV", "DryPresN"
         };
 
         void RebuildCommands(float[] key)
@@ -547,6 +557,11 @@ namespace Planeta
                 cb.DispatchCompute(_cs, _kPhC, _gC, 1, 1);
                 cb.SetComputeBufferParam(_cs, _kPhV, "PsIn", _psC); cb.SetComputeBufferParam(_cs, _kPhV, "VRW", _vC);
                 cb.DispatchCompute(_cs, _kPhV, _gV, 1, 1);
+                if (HsRad)
+                {
+                    cb.SetComputeBufferParam(_cs, _kHsC, "PsIn", _psC); cb.SetComputeBufferParam(_cs, _kHsC, "PTRW", _ptC);
+                    cb.DispatchCompute(_cs, _kHsC, _gC, 1, 1);
+                }
             }
             else
             {

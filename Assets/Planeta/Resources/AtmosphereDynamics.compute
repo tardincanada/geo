@@ -67,7 +67,11 @@ float KIce;
 float BmTau, BmRh;
 float WinFrac, WinKappa, WinTauDry;   // janela do infravermelho: fração do espectro, contínuo do vapor (m²/kg a q=0,01), gases
 float VapPresN;       // expoente do alargamento pela pressão na absorção do vapor (0 desliga)
-float StrFrac, StrKappa;   // faixa forte do vapor (rotação, 6,3 µm): fração do espectro e absorção (m²/kg); 0 desliga
+float StrFrac, StrKappa, StrPresN;
+float QAdvV;
+float DryPresN;   // opacidade dos gases bem misturados ~ sigma^DryPresN   // transporte vertical da umidade: 0 contra o vento, 1 van Leer
+float EvapScale;
+float HsRad;          // 1: a radiação não aquece o ar (só a superfície); o ar relaxa para o perfil do Held-Suarez (teste híbrido)      // multiplica a evaporação da superfície (1 normal; 0 = planeta seco, para testes)   // faixa forte do vapor (rotação, 6,3 µm): fração do espectro e absorção (m²/kg); 0 desliga
 float VegOn;          // 1: vegetação por célula (floresta, campo, chão nu) muda raízes, albedo e rugosidade
 float VegYears;       // 0 = vegetação parada (só as médias andam); senão, anos para surgir floresta
 float VegGrassYears;  // anos para surgir vegetação rala (campo)
@@ -165,6 +169,23 @@ StructuredBuffer<float3> DVR;
 float Comp(float4 v, int i) { return i == 0 ? v.x : (i == 1 ? v.y : (i == 2 ? v.z : v.w)); }
 int CompI(int4 v, int i) { return i == 0 ? v.x : (i == 1 ? v.y : (i == 2 ? v.z : v.w)); }
 
+// umidade na interface i (entre a camada i-1, acima, e i): contra o vento; com QAdvV > 0, corrigida pela
+// inclinação limitada (van Leer). Só contra o vento, com 8 camadas, o vapor vaza para cima: a interface
+// recebe a umidade inteira da camada úmida de baixo e o alto da troposfera e a estratosfera ficam úmidos demais.
+float QFace(float qv[K], int i, float w)
+{
+    // w > 0: o ar desce (de i-1 para i); w < 0: sobe
+    int up = w > 0 ? i - 1 : i;
+    int dn = w > 0 ? i : i - 1;
+    int uu = w > 0 ? i - 2 : i + 1;
+    float qu = qv[clamp(up, 0, K - 1)], qd = qv[clamp(dn, 0, K - 1)];
+    if (QAdvV <= 0 || uu < 0 || uu > K - 1) return qu;
+    float dq = qd - qu;
+    float r = abs(dq) > 1e-12 ? (qu - qv[clamp(uu, 0, K - 1)]) / dq : 0;
+    float psi = (r + abs(r)) / (1 + abs(r));
+    return qu + 0.5 * psi * dq;
+}
+
 [numthreads(64, 1, 1)]
 void CellColumn(uint3 id : SV_DispatchThreadID)
 {
@@ -234,8 +255,8 @@ void CellColumn(uint3 id : SV_DispatchThreadID)
         float thBot = k4 < K - 1 ? 0.5 * (th[k4] + th[min(k4 + 1, K - 1)]) : 0;
         float vert = (W[k4 + 1] * thBot - W[k4] * thTop) / DSigma[k4];
         DPTW[k4 * NC + c] = -DT[k4] - vert + ps * DiffT * lapTh[k4];
-        float qTop = k4 > 0 ? (W[k4] > 0 ? qv[max(k4 - 1, 0)] : qv[k4]) : 0;
-        float qBot = k4 < K - 1 ? (W[k4 + 1] > 0 ? qv[k4] : qv[min(k4 + 1, K - 1)]) : 0;
+        float qTop = k4 > 0 ? QFace(qv, k4, W[k4]) : 0;
+        float qBot = k4 < K - 1 ? QFace(qv, k4 + 1, W[k4 + 1]) : 0;
         DPQW[k4 * NC + c] = -DQ[k4] - (W[k4 + 1] * qBot - W[k4] * qTop) / DSigma[k4] + ps * DiffT * lapQ[k4];
     }
 
@@ -525,11 +546,16 @@ void PhysicsCells(uint3 id : SV_DispatchThreadID)
     float tr[K], trW[K], trS[K];
     [unroll] for (int k2 = 0; k2 < K; k2++)
     {
+        // gases bem misturados (CO2): com DryPresN > 0 a opacidade de cada camada cresce com sigma^DryPresN
+        // (alargamento pela pressão); uniforme em sigma, o ar seco e rarefeito de cima absorve o infravermelho
+        // quente que vem de baixo e o alto da troposfera tropical esquenta em vez de esfriar
+        float dTau = TauDry * DSigma[k2] * (DryPresN > 0 ? (DryPresN + 1) * pow(SigmaMid[k2], DryPresN) : 1.0);
         // alargamento pela pressão: as linhas do vapor absorvem menos no ar rarefeito de cima
         float pb = VapPresN > 0 ? pow(max(p[k2], 1.0) / 1e5, VapPresN) : 1.0;
-        tr[k2] = exp(-(TauDry * DSigma[k2] + KappaVap * pb * q[k2] * mass[k2] + CloudTau * cfLw[k2]));
+        tr[k2] = exp(-(dTau + KappaVap * pb * q[k2] * mass[k2] + CloudTau * cfLw[k2]));
         trW[k2] = exp(-(WinTauDry * DSigma[k2] + WinKappa * q[k2] * mass[k2] * (q[k2] / 0.01) + CloudTau * cfLw[k2]));
-        trS[k2] = exp(-(TauDry * DSigma[k2] + StrKappa * pb * q[k2] * mass[k2] + CloudTau * cfLw[k2]));
+        float pbS = StrPresN > 0 ? pow(max(p[k2], 1.0) / 1e5, StrPresN) : 1.0;   // a faixa forte tem o seu próprio alargamento
+        trS[k2] = exp(-(dTau + StrKappa * pbS * q[k2] * mass[k2] + CloudTau * cfLw[k2]));
     }
     float fW = WinFrac, fS = StrFrac, fN = 1 - WinFrac - StrFrac;
     float U[K + 1], D[K + 1], UW[K + 1], DW[K + 1], US[K + 1], DS[K + 1];
@@ -556,7 +582,7 @@ void PhysicsCells(uint3 id : SV_DispatchThreadID)
     [unroll] for (int k5 = 0; k5 < K; k5++)
     {
         float Qh = (U[k5 + 1] - U[k5]) + (D[k5] - D[k5 + 1]) + sw * absFrac * mass[k5] * (q[k5] + 1e-4) / wsum;
-        T[k5] += Qh * Dt / (Cpd * mass[k5]);
+        T[k5] += Qh * Dt / (Cpd * mass[k5]) * (1 - HsRad);
     }
 
     if (HeatDiag > 0) HeatAdd(c, 0, T, Tb);
@@ -577,7 +603,7 @@ void PhysicsCells(uint3 id : SV_DispatchThreadID)
     float beta = 1;
     if (kind > 0.5 && kind < 1.5 && snow <= 0) beta = saturate(land.x / (0.75 * cap));
     float qs = Qsat(Ts, ps);
-    float E = rho * cd * spd * beta * (qs - q[K - 1]);
+    float E = rho * cd * spd * beta * (qs - q[K - 1]) * EvapScale;
     float eMax = abs(qs - q[K - 1]) * mass[K - 1] / Dt * 0.5;
     E = clamp(E, -eMax, eMax);
     bool frozenSfc = seaIce || kind > 1.5 || snow > 0;
