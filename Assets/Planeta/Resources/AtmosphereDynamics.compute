@@ -68,6 +68,7 @@ float BmTau, BmRh;
 float WinFrac, WinKappa, WinTauDry;   // janela do infravermelho: fração do espectro, contínuo do vapor (m²/kg a q=0,01), gases
 float VapPresN;       // expoente do alargamento pela pressão na absorção do vapor (0 desliga)
 float StrFrac, StrKappa, StrPresN;
+float QAdvV;   // transporte vertical da umidade: 0 contra o vento, 1 van Leer
 float EvapScale;
 float HsRad;          // 1: a radiação não aquece o ar (só a superfície); o ar relaxa para o perfil do Held-Suarez (teste híbrido)      // multiplica a evaporação da superfície (1 normal; 0 = planeta seco, para testes)   // faixa forte do vapor (rotação, 6,3 µm): fração do espectro e absorção (m²/kg); 0 desliga
 float VegOn;          // 1: vegetação por célula (floresta, campo, chão nu) muda raízes, albedo e rugosidade
@@ -167,6 +168,23 @@ StructuredBuffer<float3> DVR;
 float Comp(float4 v, int i) { return i == 0 ? v.x : (i == 1 ? v.y : (i == 2 ? v.z : v.w)); }
 int CompI(int4 v, int i) { return i == 0 ? v.x : (i == 1 ? v.y : (i == 2 ? v.z : v.w)); }
 
+// umidade na interface i (entre a camada i-1, acima, e i): contra o vento; com QAdvV > 0, corrigida pela
+// inclinação limitada (van Leer). Só contra o vento, com 8 camadas, o vapor vaza para cima: a interface
+// recebe a umidade inteira da camada úmida de baixo e o alto da troposfera e a estratosfera ficam úmidos demais.
+float QFace(float qv[K], int i, float w)
+{
+    // w > 0: o ar desce (de i-1 para i); w < 0: sobe
+    int up = w > 0 ? i - 1 : i;
+    int dn = w > 0 ? i : i - 1;
+    int uu = w > 0 ? i - 2 : i + 1;
+    float qu = qv[clamp(up, 0, K - 1)], qd = qv[clamp(dn, 0, K - 1)];
+    if (QAdvV <= 0 || uu < 0 || uu > K - 1) return qu;
+    float dq = qd - qu;
+    float r = abs(dq) > 1e-12 ? (qu - qv[clamp(uu, 0, K - 1)]) / dq : 0;
+    float psi = (r + abs(r)) / (1 + abs(r));
+    return qu + 0.5 * psi * dq;
+}
+
 [numthreads(64, 1, 1)]
 void CellColumn(uint3 id : SV_DispatchThreadID)
 {
@@ -236,8 +254,8 @@ void CellColumn(uint3 id : SV_DispatchThreadID)
         float thBot = k4 < K - 1 ? 0.5 * (th[k4] + th[min(k4 + 1, K - 1)]) : 0;
         float vert = (W[k4 + 1] * thBot - W[k4] * thTop) / DSigma[k4];
         DPTW[k4 * NC + c] = -DT[k4] - vert + ps * DiffT * lapTh[k4];
-        float qTop = k4 > 0 ? (W[k4] > 0 ? qv[max(k4 - 1, 0)] : qv[k4]) : 0;
-        float qBot = k4 < K - 1 ? (W[k4 + 1] > 0 ? qv[k4] : qv[min(k4 + 1, K - 1)]) : 0;
+        float qTop = k4 > 0 ? QFace(qv, k4, W[k4]) : 0;
+        float qBot = k4 < K - 1 ? QFace(qv, k4 + 1, W[k4 + 1]) : 0;
         DPQW[k4 * NC + c] = -DQ[k4] - (W[k4 + 1] * qBot - W[k4] * qTop) / DSigma[k4] + ps * DiffT * lapQ[k4];
     }
 

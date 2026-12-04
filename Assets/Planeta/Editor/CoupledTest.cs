@@ -134,6 +134,7 @@ namespace Planeta
             atm.StrFrac = Env("PLANETA_ATMOS_STRFRAC", atm.StrFrac);
             atm.StrKappa = Env("PLANETA_ATMOS_STRKAPPA", atm.StrKappa);
             atm.StrPresN = Env("PLANETA_ATMOS_STRPRES", atm.StrPresN);
+            atm.QAdvV = Env("PLANETA_ATMOS_QADVV", atm.QAdvV);
             atm.VapPresN = Env("PLANETA_ATMOS_VAPPRES", atm.VapPresN);
             atm.KappaVap = Env("PLANETA_ATMOS_KVAP", atm.KappaVap);
             atm.Diurnal = Environment.GetEnvironmentVariable("PLANETA_ATMOS_DIURNAL") == "1";
