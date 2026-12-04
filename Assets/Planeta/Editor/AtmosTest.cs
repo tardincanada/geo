@@ -136,7 +136,7 @@ namespace Planeta
             var uTop = new double[3, nb]; var nV = new double[3, nb];
             var uSfc = new double[nb]; var vSfc = new double[nb];
             var ts = new double[3, nb]; var tair = new double[nb]; var olr = new double[nb]; var refl = new double[nb]; var ins = new double[nb]; var nC = new double[3, nb];
-            var uAll = new double[L, nb]; var vAll = new double[L, nb]; var uvAll = new double[L, nb]; var keAll = new double[L, nb]; var rhAll = new double[L, nb]; var tAll = new double[L, nb]; var qAll = new double[L, nb];
+            var uAll = new double[L, nb]; var vAll = new double[L, nb]; var uvAll = new double[L, nb]; var keAll = new double[L, nb]; var tvAll = new double[L, nb]; var vtAll = new double[L, nb]; var rhAll = new double[L, nb]; var tAll = new double[L, nb]; var qAll = new double[L, nb];
             var pr = new double[nb]; var evap = new double[nb]; var cld = new double[nb]; var pwb = new double[nb];
             double gTs = 0, gOlr = 0, gIns = 0, gRef = 0, gArea = 0, gNet = 0, gP = 0, gE = 0, gC = 0, gPw = 0;
             int stepsPerDay = Mathf.RoundToInt(86400f / dt);
@@ -256,7 +256,13 @@ namespace Planeta
                     if (season > 0) { uTop[season, b] += e2; nV[season, b]++; }
                     atm.WindEN(kSfc, v, out float es, out float ns);
                     uSfc[b] += es; vSfc[b] += ns;
-                    for (int k = 0; k < L; k++) { atm.WindEN(k, v, out float ek, out float nk); uAll[k, b] += ek; vAll[k, b] += nk; uvAll[k, b] += ek * nk; keAll[k, b] += 0.5 * (ek * ek + nk * nk); }
+                    for (int k = 0; k < L; k++)
+                    {
+                        atm.WindEN(k, v, out float ek, out float nk); uAll[k, b] += ek; vAll[k, b] += nk; uvAll[k, b] += ek * nk; keAll[k, b] += 0.5 * (ek * ek + nk * nk);
+                        double tv = 0; int nt = 0;   // temperatura no vértice: média das células em volta
+                        for (int j = 0; j < 4; j++) { int cj = g.VCells[4 * v + j]; if (cj >= 0) { tv += atm.Temperature(k, cj); nt++; } }
+                        tv /= Math.Max(1, nt); tvAll[k, b] += tv; vtAll[k, b] += nk * tv;
+                    }
                 }
                 for (int c = 0; c < atm.NC; c++)
                 {
@@ -310,6 +316,14 @@ namespace Planeta
                 double n = Math.Max(1, nV[0, b]);
                 sb.Append($"{-85 + 10 * b,+5} ");
                 for (int k = 0; k < L; k++) sb.Append($"{uvAll[k, b] / n - uAll[k, b] / n * (vAll[k, b] / n),7:0.0}");
+                sb.AppendLine();
+            }
+            sb.AppendLine("fluxo de calor por turbilhões v'T' (K m/s) por camada; positivo = calor para o norte");
+            for (int b = 0; b < nb; b++)
+            {
+                double n = Math.Max(1, nV[0, b]);
+                sb.Append($"{-85 + 10 * b,+5} ");
+                for (int k = 0; k < L; k++) sb.Append($"{vtAll[k, b] / n - vAll[k, b] / n * (tvAll[k, b] / n),7:0.0}");
                 sb.AppendLine();
             }
             sb.AppendLine("energia cinética dos turbilhões (m²/s²) por camada");
