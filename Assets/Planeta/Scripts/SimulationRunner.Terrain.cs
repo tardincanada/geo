@@ -17,6 +17,7 @@ namespace Planeta
 
         class TerrainRequest { public int W, H; public float[] Rock, Surface; public float SeaLevel; }
         TerrainRequest _terrainPending;
+        volatile bool _startedOnce;
 
         /// <summary>Quantas vezes um relevo novo já entrou na física (o painel usa para mostrar "aplicado").</summary>
         public volatile int TerrainApplied;

@@ -231,14 +231,25 @@ namespace Planeta
             var t1 = Vector3.Cross(center, Mathf.Abs(center.y) < 0.99f ? Vector3.up : Vector3.right).normalized;
             var t2 = Vector3.Cross(center, t1);
             float ca = Mathf.Cos(angRad), sa = Mathf.Sin(angRad);
+            // o anel fica acima das montanhas dentro e em volta do pincel (para não sumir atrás delas)
+            float top = 0f;
+            if (_relief != null)
+                for (int k = 0; k <= 12; k++)
+                {
+                    float rr0 = angRad * k / 12f;
+                    for (int q = 0; q < (k == 0 ? 1 : 12); q++)
+                    {
+                        float a0 = q * Mathf.PI * 2f / 12f;
+                        var p0 = (center * Mathf.Cos(rr0) + (t1 * Mathf.Cos(a0) + t2 * Mathf.Sin(a0)) * Mathf.Sin(rr0)).normalized;
+                        top = Mathf.Max(top, _relief.SurfaceBilinear(Mathf.Asin(p0.y) * Mathf.Rad2Deg, Mathf.Atan2(p0.x, -p0.z) * Mathf.Rad2Deg));
+                    }
+                }
+            float ringR = 1f + ReliefExaggeration * Mathf.Max(top, 0f) / GlobeRenderer.EarthRadiusM + 0.006f;
             for (int k = 0; k < CursorPts; k++)
             {
                 float a = k * Mathf.PI * 2f / CursorPts;
                 var p = (center * ca + (t1 * Mathf.Cos(a) + t2 * Mathf.Sin(a)) * sa).normalized;
-                // acima do relevo local (sem afundar em montanhas)
-                float s = _relief != null ? Mathf.Max(_relief.SurfaceBilinear(Mathf.Asin(p.y) * Mathf.Rad2Deg, Mathf.Atan2(p.x, -p.z) * Mathf.Rad2Deg), 0f) : 0f;
-                float rr = 1f + ReliefExaggeration * s / GlobeRenderer.EarthRadiusM + 0.004f;
-                _cursor.SetPosition(k, p * Mathf.Max(rr, 1.004f));
+                _cursor.SetPosition(k, p * ringR);
             }
         }
     }

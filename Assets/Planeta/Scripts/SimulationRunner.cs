@@ -205,7 +205,8 @@ namespace Planeta
                 while (_running)
                 {
                     SyncAtmosphere();
-                    if (ApplyPendingTerrain()) { Publish(); continue; }
+                    // relevo novo só depois da primeira partida (senão a partida salva da Terra não serve e o equilíbrio é refeito)
+                    if (_startedOnce && ApplyPendingTerrain()) { Publish(); continue; }
                     if (_resetRequested)
                     {
                         _resetRequested = false;
@@ -213,7 +214,7 @@ namespace Planeta
                         Climate.AtmosphereFluxes = false; Ocean.AtmosphereCoupled = false;
                         Reset();
                         if (_atm != null) StartAtmosphereHours();
-                        Publish(); Ready = true; continue;
+                        Publish(); Ready = true; _startedOnce = true; continue;
                     }
 
                     int steps;
