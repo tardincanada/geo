@@ -101,11 +101,15 @@ namespace Planeta
             _thread = new Thread(Loop) { IsBackground = true, Name = "Simulação do planeta", Priority = ThreadPriority.BelowNormal };
         }
 
+        /// <summary>É a Terra com os dados observados (a atmosfera parte da vegetação real).</summary>
+        public bool IsEarth { get; private set; }
+
         /// <summary>A Terra com os dados observados (vento, relevo fino, sal), pronta para Start ou PrepareBlocking.</summary>
         public static SimulationRunner ForEarth(PlanetData earth, int spinupYears)
         {
             var grids = PlanetGrids.Earth(earth);
             var r = new SimulationRunner(grids, null, spinupYears);
+            r.IsEarth = true;
             UseObservedStart(r.Climate);
             r.Ocean.SetObservedWind(NoaaField.Load("noaa_taux"), NoaaField.Load("noaa_tauy"));
             r.Ocean.SetHighResElevation(grids.HiResSurface, grids.HiW, grids.HiH);

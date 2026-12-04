@@ -28,27 +28,126 @@ namespace Planeta
 
         // ---------- Numérica ----------
         public float StepSeconds = 240f;
-        public float Visc = 1e5f;             // viscosidade do vento (m²/s)
+        public float Visc = 2e4f;             // viscosidade do vento (m²/s)
+        public float Visc4 = 1e16f;           // hiperviscosidade do vento (m⁴/s para o raio da Terra; cresce com o raio⁴, como a malha); 0 desliga
         public float DiffT = 5e4f;            // difusão de theta (m²/s)
         public float DiffPs = 5e4f;           // difusão da pressão reduzida (m²/s)
         public float TrefPs = 260f;
+        /// <summary>Pressão ao nível do mar da partida em repouso (Pa); define a massa da atmosfera (Terra: média ~1011 hPa).</summary>
+        public float StartSlp = 101325f;
 
         // ---------- Sol e órbita (como no ClimateModel) ----------
         public float SolarConstant = 1361f;
+        /// <summary>Ciclo de noite e dia: o sol segue a hora local (atualizado a cada hora) em vez da média do dia.</summary>
+        public bool Diurnal;
         public float ObliquityDeg = 23.44f, Eccentricity = 0.0167f, PerihelionLonDeg = 282.9f;
         public float Co2Ppm = 420f;
 
         // ---------- Radiação, superfície, água, convecção ----------
         public float Lv = 2.501e6f, Ls = 2.834e6f, Lf = 3.34e5f, Rv = 461.5f;
         public float RefClear = 0.08f;        // sol refletido pelo ar limpo
-        public float CloudAlb = 0.40f;        // refletividade de uma cobertura total de nuvens
-        public float AbsSwDry = 0.06f, AbsSwVap = 0.16f;
+        public float CloudAlb = 0.35f;        // refletividade de uma cobertura total de nuvens (2026-12-04, com a convecção nova: CERES)
+        public float AbsSwDry = 0.08f, AbsSwVap = 0.28f;   // calibrado contra o CERES (sol no chão 181 contra 187 W/m²)
         public float TauDry = 0.5f;           // infravermelho dos gases bem misturados com CO2 de 280 ppm
         public float TauCo2PerLn = 0.2f;      // acréscimo por ln(CO2/280)
-        public float KappaVap = 0.045f;       // m²/kg de vapor
+        public float KappaVap = 0.025f;       // m²/kg de vapor (0,045 antes da faixa forte, 2026-12-04)
         public float CloudTau = 1.5f;
-        public float RhCloud = 0.85f, RhCloudHigh = 0.9f, RhConv = 0.8f;
+        public float RhCloud = 0.80f, RhCloudHigh = 0.90f, RhConv = 1.0f;   // RhConv 1: Manabe desligado (esquentava 500 hPa); altas 0,90 com a convecção nova (CERES trópicos)
         public float CdSea = 1.3e-3f, CdLand = 3e-3f, Gust = 2f;
+        /// <summary>Multiplica o arrasto só no vento de baixo (calor e evaporação ficam com o coeficiente cheio).</summary>
+        public float DragScale = 1f;
+        /// <summary>Evaporação da chuva ao cair (fração por 0,1 de sigma de ar seco); 0 desliga.</summary>
+        public float ReEvap = 0.3f;
+
+        // vegetação por célula de terra: (floresta, campo natural, uso humano, -) e as médias do clima que ela segue
+        // (chuva mm/dia no ano, T °C no ano, T °C no mês, T do mês mais quente °C)
+        public readonly Vector4[] Veg, VegClim;
+        /// <summary>Liga a vegetação (sem ela toda a terra é igual: albedo AlbLand, balde BucketCap, arrasto CdLand).</summary>
+        public bool VegetationOn;
+        /// <summary>A vegetação só começa a mudar depois de um ano de médias do clima (o jogo liga quando já tem).</summary>
+        public bool VegetationDynamic;
+        /// <summary>Anos para surgir floresta, vegetação rala (campo) e para perder vegetação na seca (Guilherme: 25, 5 e bem mais rápido).</summary>
+        /// <summary>A vegetação muda pela diferença do clima desde a âncora (ver AnchorVegetation), não pelo clima absoluto.</summary>
+        public bool VegetationAnchored;
+        Vector4[] _vegStart;
+        double _vegStartDay = double.NaN;   // dia em que as médias da vegetação começaram (anos contados daqui, em double)
+        float VegYearNo()
+        {
+            if (!VegetationOn) return 0f;
+            if (double.IsNaN(_vegStartDay)) _vegStartDay = Day;
+            return (float)Math.Floor((Day - _vegStartDay) / 365.25);
+        }
+        public float VegYears = 25f, VegGrassYears = 5f, VegLossYears = 1.5f;
+        public float AlbBare = 0.30f, AlbGrass = 0.20f, AlbForest = 0.13f, AlbSnowOpen = 0.60f, AlbSnowForest = 0.30f;
+        /// <summary>Janela do infravermelho (8-12 µm): fração da emissão nela (0 desliga), contínuo do vapor (m²/kg com q = 0,01) e gases (ozônio).</summary>
+        /// <summary>Expoente do alargamento pela pressão na absorção do vapor fora da janela (0 desliga; 1 é o usual).</summary>
+        public float VapPresN = 1f;   // 2026-12-04: com a faixa forte, evita que ela sature no alto úmido dos trópicos
+        /// <summary>Nuvens frias são finas no infravermelho: a espessura óptica cai como (qsat(T)/qsat(0 °C))^CloudCold (0 = desligado).</summary>
+        public float CloudCold = 0f;
+        /// <summary>
+        /// Montanhas menores que a célula: as camadas de baixo perdem vento na proporção da área da célula com
+        /// relevo acima delas (pela curva de altitudes do CubeTerrain), taxa = BlockScale · fração · |u| / lado da célula.
+        /// Represa o ar frio atrás das cordilheiras e freia o vento. 0 = desligado.
+        /// </summary>
+        public float BlockScale = 3f;
+        /// <summary>Desvio-padrão do relevo dentro de cada célula (m), da curva de altitudes.</summary>
+        public float[] SubgridStdM;
+        /// <summary>
+        /// Chuva orográfica das montanhas menores que a célula: o ar das duas camadas de baixo que cruza o relevo
+        /// (taxa |u| · fração montanhosa / lado da célula) sobe OroLift desvios-padrão e perde o vapor que passa da
+        /// saturação. O ar sai mais seco: a sombra de chuva aparece a sotavento pelo próprio transporte. 0 = desligado.
+        /// </summary>
+        public float OroScale = 0f, OroLift = 1.5f;
+        /// <summary>Estratos sobre o mar frio pela estabilidade da baixa troposfera (Klein e Hartmann 1993):
+        /// nuvem baixa = LtsCloud · (0,057 · (θ700 − θ do ar de baixo) − 0,5573). 0 = desligado.</summary>
+        public float LtsCloud = 1f;
+        /// <summary>"Freeze-dry" (Vavrus e Waliser 2008): no ar muito seco e frio, as nuvens baixas e médias caem como
+        /// max(0,15, q / FreezeDryQ). Corrige o céu fechado demais do inverno polar. 0 = desligado (o artigo usa 0,003 kg/kg).</summary>
+        /// <summary>Rugosidade do mar (m) para o atrito do vento. O CdSea vale para o vento a 10 m; a camada de baixo do
+        /// modelo fica a centenas de metros, onde o vento é mais forte e o coeficiente certo é menor:
+        /// Cd(z) = CdSea · [ln(10/z0) / ln(z/z0)]² (perfil logarítmico, neutro). A altura z vem de Rd, gravidade e sigma,
+        /// então vale para outros planetas. 0 = usa CdSea direto (antigo: ventos de oeste do sul com ~40% do real).</summary>
+        public float SeaZ0 = 2e-4f;
+        /// <summary>Mistura de calor (theta) na camada limite, com a mesma taxa da umidade vezes este fator, só onde o ar
+        /// de baixo tem mais energia estática úmida que o de cima (convecção rasa). Antes só o vapor subia: 850 hPa
+        /// ficava úmido e frio demais e a baixa troposfera estável demais. 0 desliga.</summary>
+        public float PblHeat = 0f;   // testado 2026-12-03: leva calor para baixo (theta cresce com a altura), piora tudo
+        /// <summary>Entranhamento da parcela da convecção profunda (1/m): a cada camada a parcela mistura 1-exp(-e·dz) com o ar
+        /// de fora. Parcela pura (0) deixa a média troposfera tropical 4-5 °C quente (AMIP: sigma 0,51 a -0,3 °C contra -5).</summary>
+        public float BmEntrain = 1.2e-3f;   // 2026-12-04, com a faixa forte do vapor: sigma 0,51 tropical +0,8 do ERA5, estabilidade −23,5
+        /// <summary>Com entranhamento: 1 = o topo da convecção vem da parcela pura (o perfil, da misturada). Com a misturada
+        /// decidindo o topo, a convecção parava em sigma 0,51 e a umidade sobrava lá (nuvens demais).</summary>
+        public float BmTopPure = 1f;
+        /// <summary>1 = a correção de energia do Betts-Miller vai só para as camadas da nuvem, não para a camada de baixo
+        /// (de onde a parcela sai). Com 0 essa camada esquentava 6-7 K/dia nos trópicos com entranhamento.</summary>
+        public float BmOffFree = 0f;
+        /// <summary>Diagnóstico: soma o aquecimento de cada camada por processo (radiação, chão e camada limite,
+        /// condensação, Betts-Miller, Manabe, convecção seca, reevaporação). Ler com ReadHeatBudget.</summary>
+        public bool HeatDiag;
+
+        /// <summary>Aquecimento médio (K/dia) por camada e célula: [(k*2+0)*NC+c] = (radiação, chão/camada limite,
+        /// condensação, Betts-Miller), [(k*2+1)*NC+c] = (Manabe, convecção seca, reevaporação, nº de passos).</summary>
+        public Vector4[] ReadHeatBudget()
+        {
+            var a = new Vector4[2 * Layers * NC];
+            _heat.GetData(a);
+            for (int k = 0; k < Layers; k++)
+                for (int c = 0; c < NC; c++)
+                {
+                    int i0 = (k * 2) * NC + c, i1 = (k * 2 + 1) * NC + c;
+                    float n = Mathf.Max(a[i1].w, 1f), f = 86400f / StepSeconds / n;
+                    a[i0] *= f; a[i1] = new Vector4(a[i1].x * f, a[i1].y * f, a[i1].z * f, n);
+                }
+            return a;
+        }
+
+        public void ClearHeatBudget() => _heat.SetData(new Vector4[2 * Layers * NC]);
+        public float FreezeDryQ = 0.003f;   // ligado: inverno polar com céu aberto (AMIP: RMS terra DJF 5,5 → 4,1)
+        CubeTerrain _terrain;
+        ComputeBuffer _block, _oro;
+        public float WinFrac = 0.12f, WinKappa = 0.02f, WinTauDry = 0.05f;
+        /// <summary>Faixa forte do vapor no infravermelho: fração do espectro (0 desliga) e absorção (m²/kg). Leva o resfriamento para o meio da troposfera.</summary>
+        public float StrFrac = 0.3f, StrKappa = 1f;   // 2026-12-04: resfriamento a 500 hPa nas latitudes médias, tempestades do sul +25%
         public float CLand = 1e6f, CIce = 2e6f;
         /// <summary>Capacidade térmica da superfície coberta de neve funda (a neve isola o solo).</summary>
         public float CSnow = 2e5f;
@@ -56,11 +155,15 @@ namespace Planeta
         public float StableK = 5f, StableMin = 0.1f;
         /// <summary>Condutividade do gelo marinho (W/m/K). O mar perde calor através do gelo como KIce/espessura.</summary>
         public float KIce = 2f;
+        /// <summary>Convecção profunda Betts-Miller: tempo de relaxação (s; 0 = só Manabe) e umidade relativa de referência.</summary>
+        public float BmTau = 7200f, BmRh = 0.7f;
+        /// <summary>Nuvens de convecção pela chuva (escala; 0 = desligadas).</summary>
+        public float ConvCloud = 0.5f;
         public float AlbSea = 0.07f, AlbSeaIce = 0.55f, AlbLand = 0.22f, AlbSnow = 0.45f, AlbSheet = 0.75f;   // neve 0,45: média de neve aberta e floresta com neve (testado contra a NOAA: viés da terra -0,1 °C)
         public float SeaIceT = 271.35f;
         public float BucketCap = 150f;        // kg/m² de água que o solo guarda
         public float PblSigma = 0.8f, PblRatePerDay = 4f;
-        public float SpongePerDay = 1f / 3f;  // freio na camada do topo
+        public float SpongePerDay = 1f / 30f;  // freio na camada do topo
 
         /// <summary>true = forçamento de teste de Held-Suarez; false = radiação e superfície.</summary>
         public bool HeldSuarez = false;
@@ -87,7 +190,7 @@ namespace Planeta
         public readonly Vector4[] SfcDiag2;   // sol absorvido na superfície, infravermelho líquido, fluxo líquido para a superfície, sol refletido ao espaço
         public readonly float[] PQ;           // ps * umidade específica, camada * NC + célula
         public readonly Vector4[] SfcDiag3;   // chuva+neve (kg/m²/s), evaporação (kg/m²/s), cobertura de nuvens, água na coluna (kg/m²)
-        public readonly Vector4[] Land;       // água no solo, neve, escoamento acumulado (kg/m²)
+        public readonly Vector4[] Land;       // água no solo, neve, escoamento acumulado (kg/m²), temperatura da superfície (K)
         public readonly Vector3[] Stress;     // tensão do vento na superfície (N/m²) por vértice
         public readonly float[] InsolationTop;  // W/m², média do dia, por célula
         public readonly float[] SeaTempK;       // temperatura do mar usada (K) por célula
@@ -97,12 +200,12 @@ namespace Planeta
         float[][] _sstMonths;
 
         readonly ComputeShader _cs;
-        readonly int _kCell, _kVert, _kUpdC, _kUpdV, _kHsC, _kHsV, _kPhC, _kPhV, _kUpd, _kClr;
+        readonly int _kCell, _kVert, _kUpdC, _kUpdV, _kHsC, _kHsV, _kPhC, _kPhV, _kUpd, _kClr, _kLap;
         readonly int _gC, _gV, _gA;
 
         // estados: 0 = início do passo, A e B = estágios, C = fim (troca com 0)
         ComputeBuffer _ps0, _psA, _psB, _psC, _pt0, _ptA, _ptB, _ptC, _v0, _vA, _vB, _vC, _pq0, _pqA, _pqB, _pqC;
-        ComputeBuffer _dpq, _land, _sfcDiag3, _acc, _stressAcc;
+        ComputeBuffer _dpq, _land, _sfcDiag3, _acc, _stressAcc, _veg, _vegBase, _heat;
         Vector4[] _accRead;
         int _accSteps;
 
@@ -113,11 +216,11 @@ namespace Planeta
         public readonly float[] CouplePrecip, CoupleEvap, CoupleRunoff;
         /// <summary>Tensão do vento na superfície (N/m², vetor 3D tangente), por vértice da malha da atmosfera.</summary>
         public readonly Vector3[] CoupleStress;
-        ComputeBuffer _dps, _dpt, _diag, _sdot, _dv;
+        ComputeBuffer _dps, _dpt, _diag, _sdot, _dv, _lapV;
         ComputeBuffer _cellVert, _cellNb, _edgeLen, _diffW, _edgeN, _edgeT, _area, _phiS, _cellPos;
         ComputeBuffer _vertCells, _vertNb, _gw, _lapW, _vertPos, _cor, _sigMid, _dSig, _sigInt;
         ComputeBuffer _iceH;
-        ComputeBuffer _insol, _kind, _sst, _ts, _sfcDiag, _sfcDiag2, _stress;
+        ComputeBuffer _insol, _kind, _sst, _sfcDiag, _sfcDiag2, _stress;
 
         public static bool Supported => SystemInfo.supportsComputeShaders;
 
@@ -129,13 +232,14 @@ namespace Planeta
             _kCell = _cs.FindKernel("CellColumn"); _kVert = _cs.FindKernel("VertexMomentum");
             _kUpdC = _cs.FindKernel("UpdateCells"); _kUpdV = _cs.FindKernel("UpdateVerts");
             _kHsC = _cs.FindKernel("HeldSuarezCells"); _kHsV = _cs.FindKernel("HeldSuarezVerts");
-            _kPhC = _cs.FindKernel("PhysicsCells"); _kPhV = _cs.FindKernel("PhysicsVerts"); _kUpd = _cs.FindKernel("UpdateAll"); _kClr = _cs.FindKernel("ClearAcc");
+            _kPhC = _cs.FindKernel("PhysicsCells"); _kPhV = _cs.FindKernel("PhysicsVerts"); _kUpd = _cs.FindKernel("UpdateAll"); _kClr = _cs.FindKernel("ClearAcc"); _kLap = _cs.FindKernel("VertexLap");
             _gC = (NC + 63) / 64; _gV = (NV + 63) / 64; _gA = (Math.Max(NC, NV) + 63) / 64;
-            foreach (int k in new[] { _kCell, _kVert, _kUpdC, _kUpdV, _kHsC, _kHsV, _kPhC, _kPhV, _kUpd, _kClr })
+            foreach (int k in new[] { _kCell, _kVert, _kUpdC, _kUpdV, _kHsC, _kHsV, _kPhC, _kPhV, _kUpd, _kClr, _kLap })
                 if (!_cs.IsSupported(k)) throw new Exception("o compute shader AtmosphereDynamics não compilou nesta placa (veja os erros de shader no log)");
 
-            SurfaceElevM = new float[NC];
-            for (int c = 0; c < NC; c++) SurfaceElevM[c] = terrain != null ? terrain.Surface(c) : 0f;
+            SurfaceElevM = new float[NC]; SubgridStdM = new float[NC]; _terrain = terrain;
+            for (int c = 0; c < NC; c++) { SurfaceElevM[c] = terrain != null ? terrain.Surface(c) : 0f; SubgridStdM[c] = terrain != null ? terrain.SubgridStd(c) : 0f; }
+            _block = new ComputeBuffer(Layers * grid.VertexCount, 4); _oro = new ComputeBuffer(NC, 8);
             Ps = new float[NC]; PT = new float[Layers * NC]; Vel = new Vector3[Layers * NV];
             PQ = new float[Layers * NC]; SfcDiag3 = new Vector4[NC]; Land = new Vector4[NC];
             SfcDiag = new Vector4[NC]; SfcDiag2 = new Vector4[NC]; Stress = new Vector3[NV];
@@ -153,8 +257,10 @@ namespace Planeta
             _pt0 = F(L * NC); _ptA = F(L * NC); _ptB = F(L * NC); _ptC = F(L * NC);
             _pq0 = F(L * NC); _pqA = F(L * NC); _pqB = F(L * NC); _pqC = F(L * NC); _dpq = F(L * NC);
             _land = new ComputeBuffer(NC, 16); _sfcDiag3 = new ComputeBuffer(NC, 16);
+            _veg = new ComputeBuffer(3 * NC, 16); _vegBase = new ComputeBuffer(NC, 16);
+            Veg = new Vector4[NC]; VegClim = new Vector4[NC];
             _v0 = F3(L * NV); _vA = F3(L * NV); _vB = F3(L * NV); _vC = F3(L * NV);
-            _dps = F(NC); _dpt = F(L * NC); _diag = new ComputeBuffer(L * NC, 16); _sdot = F((L - 1) * NC); _dv = F3(L * NV);
+            _dps = F(NC); _dpt = F(L * NC); _diag = new ComputeBuffer(L * NC, 16); _sdot = F((L - 1) * NC); _dv = F3(L * NV); _lapV = F3(L * NV);
             _cellVert = new ComputeBuffer(NC, 16); _cellNb = new ComputeBuffer(NC, 16);
             _edgeLen = new ComputeBuffer(NC, 16); _diffW = new ComputeBuffer(NC, 16);
             _edgeN = F3(4 * NC); _edgeT = F3(4 * NC); _area = F(NC); _phiS = F(NC); _cellPos = F3(NC);
@@ -165,9 +271,10 @@ namespace Planeta
             _insol = new ComputeBuffer(NC, 4, ComputeBufferType.Structured, ComputeBufferMode.SubUpdates);
             _sst = new ComputeBuffer(NC, 4, ComputeBufferType.Structured, ComputeBufferMode.SubUpdates);
             _iceH = new ComputeBuffer(NC, 4, ComputeBufferType.Structured, ComputeBufferMode.SubUpdates);
-            _kind = F(NC); _ts = F(NC);
+            _kind = F(NC);
             _sfcDiag = new ComputeBuffer(NC, 16); _sfcDiag2 = new ComputeBuffer(NC, 16); _stress = F3(NV);
             _acc = new ComputeBuffer(NC, 16); _stressAcc = F3(NV);
+            _heat = new ComputeBuffer(2 * Layers * NC, 16); _heat.SetData(new Vector4[2 * Layers * NC]);
             CoupleHeat = new float[NC]; CouplePrecip = new float[NC]; CoupleEvap = new float[NC]; CoupleRunoff = new float[NC];
             CoupleStress = new Vector3[NV]; _accRead = new Vector4[NC];
             ClearAccumulators();
@@ -229,15 +336,52 @@ namespace Planeta
             {
                 _cs.SetBuffer(k, "SigmaMid", _sigMid); _cs.SetBuffer(k, "DSigma", _dSig); _cs.SetBuffer(k, "SigmaInt", _sigInt);
             }
-            Bind(_kPhC, "CellVert", _cellVert, "Insol", _insol, "SfcKind", _kind, "SstIn", _sst, "IceH", _iceH, "TsRW", _ts,
+            Bind(_kPhC, "CellVert", _cellVert, "Insol", _insol, "SfcKind", _kind, "SstIn", _sst, "IceH", _iceH,
                  "SfcDiagW", _sfcDiag, "SfcDiag2W", _sfcDiag2, "SfcDiag3W", _sfcDiag3, "LandRW", _land);
+            Bind(_kPhC, "VegRW", _veg, "VegBaseR", _vegBase);
+            Bind(_kPhV, "VegR", _veg);
+            // bloqueio pelas montanhas dentro das células: fração da área acima de cada camada / lado da célula, por vértice
+            var blk = new float[Layers * NV];
+            if (_terrain != null)
+                for (int k = 0; k < Layers; k++)
+                {
+                    double dz = Rd * 255.0 / Gravity * Math.Log(1.0 / SigmaMid(k));   // altura da camada acima do chão médio
+                    if (dz > 6000) continue;
+                    for (int v = 0; v < NV; v++)
+                    {
+                        double sum = 0; int m = 0;
+                        for (int j = 0; j < 4; j++)
+                        {
+                            int c = g.VCells[4 * v + j];
+                            if (c < 0) continue;
+                            double side = Math.Sqrt(g.Area[c]) * R;
+                            sum += _terrain.FracAbove(c, SurfaceElevM[c] + (float)dz) / side; m++;
+                        }
+                        blk[k * NV + v] = m > 0 ? (float)(sum / m) : 0f;
+                    }
+                }
+            _block.SetData(blk);
+            Bind(_kPhV, "BlockR", _block);
+            // chuva orográfica: desvio-padrão do relevo e fração montanhosa (acima de média + 1 desvio) / lado da célula
+            var oro = new Vector2[NC];
+            if (_terrain != null)
+                for (int c = 0; c < NC; c++)
+                {
+                    float sd = SubgridStdM[c];
+                    if (sd < 30f) continue;
+                    oro[c] = new Vector2(sd, _terrain.FracAbove(c, SurfaceElevM[c] + sd) / (float)(Math.Sqrt(g.Area[c]) * R));
+                }
+            _oro.SetData(oro);
+            Bind(_kPhC, "OroR", _oro);
+            UploadVeg(); _vegBase.SetData(new Vector4[NC]);
             Bind(_kPhV, "VertCells", _vertCells, "SfcKind", _kind, "SstIn", _sst, "StressW", _stress, "StressAccW", _stressAcc);
-            _cs.SetBuffer(_kPhC, "AccW", _acc);
+            _cs.SetBuffer(_kPhC, "AccW", _acc); _cs.SetBuffer(_kPhC, "HeatW", _heat);
             Bind(_kCell, "CellVert", _cellVert, "CellNb", _cellNb, "EdgeLenM", _edgeLen, "DiffW", _diffW,
                  "EdgeN", _edgeN, "EdgeT", _edgeT, "AreaM", _area, "PhiS", _phiS,
                  "DPsW", _dps, "DPTW", _dpt, "DPQW", _dpq, "CellDiagW", _diag, "SdotW", _sdot);
             Bind(_kVert, "VertCells", _vertCells, "VertNb", _vertNb, "GW", _gw, "LapW", _lapW, "VertPos", _vertPos, "Cor", _cor,
-                 "CellDiagR", _diag, "SdotR", _sdot, "DVW", _dv);
+                 "CellDiagR", _diag, "SdotR", _sdot, "DVW", _dv, "LapVR", _lapV);
+            Bind(_kLap, "VertNb", _vertNb, "LapW", _lapW, "VertPos", _vertPos, "LapVW", _lapV);
             Bind(_kUpdC, "DPsR", _dps, "DPTR", _dpt, "DPQR", _dpq);
             Bind(_kUpdV, "DVR", _dv, "VertPos", _vertPos);
             Bind(_kUpd, "DPsR", _dps, "DPTR", _dpt, "DPQR", _dpq, "DVR", _dv, "VertPos", _vertPos);
@@ -259,7 +403,7 @@ namespace Planeta
             var rnd = new System.Random(seed);
             for (int c = 0; c < NC; c++)
             {
-                float ps = P0 * Mathf.Exp(-Gravity * Math.Max(SurfaceElevM[c], 0f) / (Rd * 280f));
+                float ps = StartSlp * Mathf.Exp(-Gravity * Math.Max(SurfaceElevM[c], 0f) / (Rd * 280f));
                 Ps[c] = ps;
                 float s = (float)Grid.CZ[c], c2 = 1 - s * s;
                 for (int k = 0; k < Layers; k++)
@@ -274,12 +418,12 @@ namespace Planeta
             }
             Array.Clear(Vel, 0, Vel.Length);
             _ps0.SetData(Ps); _pt0.SetData(PT); _v0.SetData(Vel); _pq0.SetData(PQ);
-            for (int c = 0; c < NC; c++) Land[c] = new Vector4(0.5f * BucketCap, 0f, 0f, 0f);
-            _land.SetData(Land);
-            var ts = new float[NC];
             for (int c = 0; c < NC; c++)
-                ts[c] = SurfaceKind[c] < 0.5f ? SeaTempK[c] : 273.15f + 25f - 50f * (float)(Grid.CZ[c] * Grid.CZ[c]) - 0.0065f * SurfaceElevM[c];
-            _ts.SetData(ts);
+            {
+                float ts = SurfaceKind[c] < 0.5f ? SeaTempK[c] : 273.15f + 25f - 50f * (float)(Grid.CZ[c] * Grid.CZ[c]) - 0.0065f * SurfaceElevM[c];
+                Land[c] = new Vector4((VegetationOn ? 0.7f : 0.5f) * SoilCap(c), 0f, 0f, ts);   // w: temperatura da superfície (K)
+            }
+            _land.SetData(Land);
             Day = 0; _insolDay = -1;
         }
 
@@ -346,7 +490,8 @@ namespace Planeta
                 AlbSea, AlbSeaIce, AlbLand, AlbSnow, AlbSheet, SeaIceT, BucketCap,
                 PblSigma, PblRatePerDay / day, SpongePerDay / day,
                 HsT0, HsDTy, HsDThz, HsKaPerDay / day, HsKsPerDay / day, HsKfPerDay / day, HsSigmaB,
-                HeldSuarez ? 1f : 0f, CSnow, StableK, StableMin, KIce
+                HeldSuarez ? 1f : 0f, CSnow, StableK, StableMin, KIce, BmTau, BmRh, ConvCloud, Visc4 * Mathf.Pow((float)(RadiusM / 6.371e6), 4f), DragScale, ReEvap, WinFrac, WinKappa, WinTauDry, VapPresN,
+                VegetationOn ? 1f : 0f, VegetationDynamic ? VegYears : 0f, VegGrassYears, VegLossYears, VegYearNo(), VegetationAnchored ? 1f : 0f, AlbBare, AlbGrass, AlbForest, AlbSnowOpen, AlbSnowForest, CloudCold, BlockScale, OroScale, OroLift, LtsCloud, FreezeDryQ, SeaZ0, PblHeat, BmEntrain, HeatDiag ? 1f : 0f, BmTopPure, BmOffFree, StrFrac, StrKappa
             };
         }
 
@@ -359,7 +504,8 @@ namespace Planeta
             "AlbSea", "AlbSeaIce", "AlbLand", "AlbSnow", "AlbSheet", "SeaIceT", "BucketCap",
             "PblSigma", "PblRate", "SpongeRate",
             "HsT0", "HsDTy", "HsDThz", "HsKa", "HsKs", "HsKf", "HsSigmaB",
-            null, "CSnow", "StableK", "StableMin", "KIce"
+            null, "CSnow", "StableK", "StableMin", "KIce", "BmTau", "BmRh", "ConvCloud", "Visc4", "DragScale", "ReEvap", "WinFrac", "WinKappa", "WinTauDry", "VapPresN",
+            "VegOn", "VegYears", "VegGrassYears", "VegLossYears", "VegYearNo", "VegAnchor", "AlbBare", "AlbGrass", "AlbForest", "AlbSnowOpen", "AlbSnowForest", "CloudCold", "BlockScale", "OroScale", "OroLift", "LtsCloud", "FreezeDryQ", "SeaZ0", "PblHeat", "BmEntrain", "HeatDiag", "BmTopPure", "BmOffFree", "StrFrac", "StrKappa"
         };
 
         void RebuildCommands(float[] key)
@@ -415,7 +561,27 @@ namespace Planeta
             return cb;
         }
 
-        /// <summary>Insolação do dia e temperatura do mar (uma vez por hora simulada).</summary>
+        /// <summary>Média de max(0, a + b·cos h) para h de h1 a h1 + dh (dh pode ser negativo).</summary>
+        static double HourMeanCosZ(double a, double b, double h1, double dh)
+        {
+            if (Math.Abs(dh) < 1e-9) return Math.Max(0.0, a + b * Math.Cos(h1));
+            if (dh < 0) { h1 += dh; dh = -dh; }
+            if (b < 1e-9) return Math.Max(0.0, a);
+            double x = -a / b;
+            if (x >= 1) return 0.0;
+            double h0 = x <= -1 ? Math.PI : Math.Acos(x);   // sol acima do horizonte para |h| < h0
+            double t = 2.0 * Math.PI;
+            h1 -= Math.Floor((h1 + Math.PI) / t) * t;       // h1 em [-pi, pi)
+            double h2 = h1 + dh, sum = 0;
+            for (int n = -1; n <= 2; n++)
+            {
+                double lo = Math.Max(h1, n * t - h0), hi = Math.Min(h2, n * t + h0);
+                if (hi > lo) sum += a * (hi - lo) + b * (Math.Sin(hi) - Math.Sin(lo));
+            }
+            return sum / dh;
+        }
+
+        /// <summary>Insolação (do dia, ou da hora local com Diurnal) e temperatura do mar (uma vez por hora simulada).</summary>
         void UpdateBoundary()
         {
             if (_insolDay >= 0 && Day - _insolDay < 1.0 / 24.0) return;
@@ -428,6 +594,19 @@ namespace Planeta
             double dec = Math.Asin(Math.Sin(ObliquityDeg * Math.PI / 180.0) * Math.Sin(lambda));
             double r = (1.0 - e * e) / (1.0 + e * Math.Cos(nu));
             double k = SolarConstant / Math.PI / (r * r);
+            if (Diurnal)
+            {
+                // sol da hora local: média exata de cos(zênite) na próxima hora; o dia solar vem da rotação e da órbita
+                double solarRate = OmegaRadS * 86400.0 - Math.Sign(OmegaRadS) * 2.0 * Math.PI / ClimateModel.DaysPerYear;   // rad por dia
+                double h1Base = solarRate * Day + Math.PI, dh = solarRate / 24.0;
+                for (int c = 0; c < NC; c++)
+                {
+                    double lat = Math.Asin(Math.Max(-1.0, Math.Min(1.0, Grid.CZ[c])));
+                    double lon = Math.Sign(OmegaRadS) * Grid.Lon[c] * Math.PI / 180.0;
+                    InsolationTop[c] = (float)(Math.PI * k * HourMeanCosZ(Math.Sin(lat) * Math.Sin(dec), Math.Cos(lat) * Math.Cos(dec), h1Base + lon, dh));
+                }
+            }
+            else
             for (int c = 0; c < NC; c++)
                 InsolationTop[c] = (float)ClimateModel.DailyInsolation(Math.Asin(Math.Max(-1.0, Math.Min(1.0, Grid.CZ[c]))), dec, k);
             Upload(_insol, InsolationTop);
@@ -481,6 +660,86 @@ namespace Planeta
         }
 
         /// <summary>Espessura do gelo marinho vinda do clima do jogo (m, por célula; 0 sem gelo).</summary>
+        /// <summary>
+        /// Põe a vegetação (frações de floresta e de campo por célula, com o uso humano dentro do campo; o resto é chão nu) e o ponto de partida
+        /// das médias do clima que ela segue. Chuva em mm/dia, temperaturas em °C; null deixa o que está.
+        /// </summary>
+        public void SetVegetation(float[] forest, float[] grass, float[] precipMmDay = null, float[] tAnnC = null, float[] tWarmC = null, float[] human = null)
+        {
+            for (int c = 0; c < NC; c++)
+            {
+                // uso humano (lavoura, pasto, cidade) sai do campo; floresta e campo natural ficam com o resto
+                float h = human != null ? Mathf.Clamp01(human[c]) : 0f;
+                float f = Mathf.Clamp01(Mathf.Min(forest[c], 1f - h)), g = Mathf.Clamp01(Mathf.Min(grass[c] - h, 1f - f - h));
+                Veg[c] = new Vector4(f, Mathf.Max(g, 0f), h, 0f);   // w: dias de médias do clima (recomeçam aqui)
+                var v = VegClim[c];
+                if (precipMmDay != null) v.x = precipMmDay[c];
+                if (tAnnC != null) { v.y = tAnnC[c]; v.z = tAnnC[c]; }
+                if (tWarmC != null) v.w = tWarmC[c];
+                VegClim[c] = v;
+            }
+            UploadVeg();
+            // o solo começa a 70% do que as raízes guardam de cada célula (senão as florestas levam anos para encher e o clima deriva)
+            _land.GetData(Land);
+            for (int c = 0; c < NC; c++) if (SurfaceKind[c] > 0.5f && SurfaceKind[c] < 1.5f) Land[c].x = 0.7f * SoilCap(c);
+            _land.SetData(Land);
+            _vegStart = (Vector4[])Veg.Clone();
+        }
+
+        /// <summary>
+        /// Prende a vegetação ao mapa de partida: daqui em diante ela muda pela diferença entre o clima do modelo
+        /// e o deste momento (chame depois de um ano de médias). Assim a Terra fica com a vegetação real enquanto o
+        /// clima não muda, e os erros do modelo não viram desmatamento; um planeta alterado muda a vegetação.
+        /// </summary>
+        public void AnchorVegetation()
+        {
+            if (_vegStart == null) return;
+            ReadVegetation();
+            var b = new Vector4[NC];
+            for (int c = 0; c < NC; c++)
+            {
+                VegetationTarget(VegClim[c], out float ft, out float fg);
+                float nat = Mathf.Max(1f - Veg[c].z, 0f);
+                b[c] = new Vector4(_vegStart[c].x, _vegStart[c].y, ft * nat, fg * nat);
+            }
+            _vegBase.SetData(b);
+            VegetationAnchored = true;
+        }
+
+        /// <summary>Floresta e campo que um clima pede (mesma regra do shader): aridez chuva/evaporação possível e o mês mais quente.</summary>
+        public static void VegetationTarget(Vector4 clim, out float forest, out float grass)
+        {
+            float pet = Mathf.Max(0.15f * (clim.y + 5f), 0.1f), ai = clim.x / pet;
+            forest = Mathf.Clamp01((ai - 0.5f) / 0.6f) * Mathf.Clamp01((clim.w - 8f) / 6f);
+            grass = (1 - forest) * Mathf.Clamp01((ai - 0.08f) / 0.25f) * Mathf.Clamp01(clim.w / 6f);
+        }
+
+        /// <summary>Lê a vegetação e as médias do clima dela da placa (espera a placa).</summary>
+        /// <summary>Água que o solo da célula guarda (kg/m²): com vegetação, pelas raízes (mesma conta do shader).</summary>
+        public float SoilCap(int c)
+        {
+            if (!VegetationOn || Veg == null) return BucketCap;
+            var v = Veg[c];
+            float fg = v.y + v.z, fb = Mathf.Max(1f - v.x - fg, 0f);
+            return BucketCap * (0.5f * fb + 1.0f * fg + 3.0f * v.x);
+        }
+
+        public void ReadVegetation()
+        {
+            var a = new Vector4[3 * NC];
+            _veg.GetData(a);
+            Array.Copy(a, 0, Veg, 0, NC); Array.Copy(a, NC, VegClim, 0, NC);
+        }
+
+        void UploadVeg()
+        {
+            var a = new Vector4[3 * NC];
+            Array.Copy(Veg, 0, a, 0, NC); Array.Copy(VegClim, 0, a, NC, NC);
+            for (int c = 0; c < NC; c++) a[2 * NC + c] = new Vector4(-999f, 0f, 0f, 0f);
+            _vegStartDay = double.NaN;
+            _veg.SetData(a);
+        }
+
         public void SetSeaIce(float[] meters)
         {
             Array.Copy(meters, SeaIceH, NC);
@@ -494,6 +753,11 @@ namespace Planeta
             cb.SetComputeBufferParam(_cs, _kCell, "PsIn", psIn); cb.SetComputeBufferParam(_cs, _kCell, "PTIn", ptIn);
             cb.SetComputeBufferParam(_cs, _kCell, "PQIn", pqIn); cb.SetComputeBufferParam(_cs, _kCell, "VIn", vIn);
             cb.DispatchCompute(_cs, _kCell, _gC, 1, 1);
+            if (Visc4 > 0f)
+            {
+                cb.SetComputeBufferParam(_cs, _kLap, "VIn", vIn);
+                cb.DispatchCompute(_cs, _kLap, _gV, 1, 1);
+            }
             cb.SetComputeBufferParam(_cs, _kVert, "PsIn", psIn); cb.SetComputeBufferParam(_cs, _kVert, "VIn", vIn);
             cb.DispatchCompute(_cs, _kVert, _gV, 1, 1);
             cb.SetComputeBufferParam(_cs, _kUpd, "Ps0", _ps0); cb.SetComputeBufferParam(_cs, _kUpd, "PT0", _pt0);
@@ -510,6 +774,9 @@ namespace Planeta
             _pq0.GetData(PQ); _sfcDiag3.GetData(SfcDiag3); _land.GetData(Land);
             _sfcDiag.GetData(SfcDiag); _sfcDiag2.GetData(SfcDiag2); _stress.GetData(Stress);
         }
+
+        /// <summary>Só o vento (espera a placa), para diagnósticos leves.</summary>
+        public void ReadVel() => _v0.GetData(Vel);
 
         /// <summary>
         /// Para os mapas do jogo, sem travar: pede à placa o ar a 2 m (°C), a umidade relativa da camada de baixo
@@ -555,6 +822,9 @@ namespace Planeta
             na.CopyFrom(data);
             b.EndWrite<float>(data.Length);
         }
+
+        /// <summary>Lê a água no solo e a neve (espera a placa).</summary>
+        public void ReadLand() => _land.GetData(Land);
 
         /// <summary>Lê só os diagnósticos da superfície (leve; para testes que olham todo dia).</summary>
         public void ReadSurface()
@@ -669,6 +939,13 @@ namespace Planeta
         public float Theta(int k, int c) => PT[k * NC + c] / Ps[c];
         public float Temperature(int k, int c) => Theta(k, c) * Mathf.Pow(SigmaMid(k) * Ps[c] / P0, Rd / Cp);
 
+        /// <summary>Pressão reduzida ao nível do mar (hPa) da célula, com o ar a 2 m e meia queda padrão até o chão.</summary>
+        public float SeaLevelHpa(int c)
+        {
+            float z = Mathf.Max(SurfaceElevM[c], 0f), tv = SfcDiag[c].w + 0.00325f * z;
+            return Ps[c] * Mathf.Exp(Gravity * z / (Rd * tv)) / 100f;
+        }
+
         /// <summary>Componentes leste e norte do vento da camada k no vértice v.</summary>
         public void WindEN(int k, int v, out float east, out float north)
         {
@@ -689,11 +966,11 @@ namespace Planeta
         public void Dispose()
         {
             _cb0?.Release(); _cb1?.Release(); _cbBig0?.Release(); _cbBig1?.Release(); _cb0 = _cb1 = _cbBig0 = _cbBig1 = null;
-            foreach (var b in new[] { _ps0, _psA, _psB, _psC, _pt0, _ptA, _ptB, _ptC, _v0, _vA, _vB, _vC, _dps, _dpt, _diag, _sdot, _dv,
+            foreach (var b in new[] { _ps0, _psA, _psB, _psC, _pt0, _ptA, _ptB, _ptC, _v0, _vA, _vB, _vC, _dps, _dpt, _diag, _sdot, _dv, _lapV,
                                       _cellVert, _cellNb, _edgeLen, _diffW, _edgeN, _edgeT, _area, _phiS, _cellPos,
                                       _vertCells, _vertNb, _gw, _lapW, _vertPos, _cor, _sigMid, _dSig, _sigInt,
-                                      _insol, _kind, _sst, _iceH, _ts, _sfcDiag, _sfcDiag2, _stress,
-                                      _pq0, _pqA, _pqB, _pqC, _dpq, _land, _sfcDiag3, _acc, _stressAcc })
+                                      _insol, _kind, _sst, _iceH, _sfcDiag, _sfcDiag2, _stress,
+                                      _pq0, _pqA, _pqB, _pqC, _dpq, _land, _sfcDiag3, _acc, _stressAcc, _veg, _vegBase, _block, _oro, _heat })
                 b?.Release();
         }
     }

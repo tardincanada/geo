@@ -81,7 +81,7 @@ namespace Planeta
         /// Com a atmosfera: temperatura da água funda que sobe (°C). Ela se forma da água mais fria e densa
         /// (perto do ponto de congelamento); 4 °C (o valor do modo simples) derretia o gelo antártico por baixo.
         /// </summary>
-        public float UpwellTAtm = 1.5f;
+        public float UpwellTAtm = 0f;   // 2026-12-04: a água Circumpolar Profunda (~0-2 °C) mistura com a de inverno (−1,8); acoplado 4 anos: gelo sul de setembro 17,2 (real 16,9) contra 14,1 com 1,5
         bool[] _iceSnap;
         int[] _basin;            // bacia funda de cada célula de mar (-1 = rasa ou terra)
         float[] _deepT;          // temperatura da água funda que sobe em cada célula (°C)
