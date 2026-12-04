@@ -70,7 +70,8 @@ float VapPresN;       // expoente do alargamento pela pressão na absorção do 
 float StrFrac, StrKappa, StrPresN;
 float QAdvV;
 float DryPresN;
-float SeaHeatLogN;   // correção logarítmica do coeficiente de calor/evaporação do mar   // opacidade dos gases bem misturados ~ sigma^DryPresN   // transporte vertical da umidade: 0 contra o vento, 1 van Leer
+float SeaHeatLogN;
+float BmSrcDry;   // correção logarítmica do coeficiente de calor/evaporação do mar   // opacidade dos gases bem misturados ~ sigma^DryPresN   // transporte vertical da umidade: 0 contra o vento, 1 van Leer
 float EvapScale;
 float HsRad;          // 1: a radiação não aquece o ar (só a superfície); o ar relaxa para o perfil do Held-Suarez (teste híbrido)      // multiplica a evaporação da superfície (1 normal; 0 = planeta seco, para testes)   // faixa forte do vapor (rotação, 6,3 µm): fração do espectro e absorção (m²/kg); 0 desliga
 float VegOn;          // 1: vegetação por célula (floresta, campo, chão nu) muda raízes, albedo e rugosidade
@@ -735,7 +736,7 @@ void PhysicsCells(uint3 id : SV_DispatchThreadID)
                 if (kr >= top)
                 {
                     Tr[kr] = Tp[kr];
-                    Qr[kr] = min(q[kr], BmRh * Qsat(Tp[kr], p[kr]));
+                    Qr[kr] = (BmSrcDry > 0 || kr < K - 1) ? min(q[kr], BmRh * Qsat(Tp[kr], p[kr])) : q[kr];   // BmSrcDry 0: a camada de onde a parcela sai não é secada para BmRh
                     hT += Cpd * mass[kr] * (Tr[kr] - T[kr]);
                     hQ += Lv * mass[kr] * (q[kr] - Qr[kr]);
                     if (BmOffFree <= 0 || kr < K - 1) mT += Cpd * mass[kr];
