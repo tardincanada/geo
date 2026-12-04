@@ -146,6 +146,8 @@ namespace Planeta
         CubeTerrain _terrain;
         ComputeBuffer _block, _oro;
         public float WinFrac = 0.12f, WinKappa = 0.02f, WinTauDry = 0.05f;
+        /// <summary>Faixa forte do vapor no infravermelho: fração do espectro (0 desliga) e absorção (m²/kg). Leva o resfriamento para o meio da troposfera.</summary>
+        public float StrFrac = 0f, StrKappa = 1f;
         public float CLand = 1e6f, CIce = 2e6f;
         /// <summary>Capacidade térmica da superfície coberta de neve funda (a neve isola o solo).</summary>
         public float CSnow = 2e5f;
@@ -489,7 +491,7 @@ namespace Planeta
                 PblSigma, PblRatePerDay / day, SpongePerDay / day,
                 HsT0, HsDTy, HsDThz, HsKaPerDay / day, HsKsPerDay / day, HsKfPerDay / day, HsSigmaB,
                 HeldSuarez ? 1f : 0f, CSnow, StableK, StableMin, KIce, BmTau, BmRh, ConvCloud, Visc4 * Mathf.Pow((float)(RadiusM / 6.371e6), 4f), DragScale, ReEvap, WinFrac, WinKappa, WinTauDry, VapPresN,
-                VegetationOn ? 1f : 0f, VegetationDynamic ? VegYears : 0f, VegGrassYears, VegLossYears, VegYearNo(), VegetationAnchored ? 1f : 0f, AlbBare, AlbGrass, AlbForest, AlbSnowOpen, AlbSnowForest, CloudCold, BlockScale, OroScale, OroLift, LtsCloud, FreezeDryQ, SeaZ0, PblHeat, BmEntrain, HeatDiag ? 1f : 0f, BmTopPure, BmOffFree
+                VegetationOn ? 1f : 0f, VegetationDynamic ? VegYears : 0f, VegGrassYears, VegLossYears, VegYearNo(), VegetationAnchored ? 1f : 0f, AlbBare, AlbGrass, AlbForest, AlbSnowOpen, AlbSnowForest, CloudCold, BlockScale, OroScale, OroLift, LtsCloud, FreezeDryQ, SeaZ0, PblHeat, BmEntrain, HeatDiag ? 1f : 0f, BmTopPure, BmOffFree, StrFrac, StrKappa
             };
         }
 
@@ -503,7 +505,7 @@ namespace Planeta
             "PblSigma", "PblRate", "SpongeRate",
             "HsT0", "HsDTy", "HsDThz", "HsKa", "HsKs", "HsKf", "HsSigmaB",
             null, "CSnow", "StableK", "StableMin", "KIce", "BmTau", "BmRh", "ConvCloud", "Visc4", "DragScale", "ReEvap", "WinFrac", "WinKappa", "WinTauDry", "VapPresN",
-            "VegOn", "VegYears", "VegGrassYears", "VegLossYears", "VegYearNo", "VegAnchor", "AlbBare", "AlbGrass", "AlbForest", "AlbSnowOpen", "AlbSnowForest", "CloudCold", "BlockScale", "OroScale", "OroLift", "LtsCloud", "FreezeDryQ", "SeaZ0", "PblHeat", "BmEntrain", "HeatDiag", "BmTopPure", "BmOffFree"
+            "VegOn", "VegYears", "VegGrassYears", "VegLossYears", "VegYearNo", "VegAnchor", "AlbBare", "AlbGrass", "AlbForest", "AlbSnowOpen", "AlbSnowForest", "CloudCold", "BlockScale", "OroScale", "OroLift", "LtsCloud", "FreezeDryQ", "SeaZ0", "PblHeat", "BmEntrain", "HeatDiag", "BmTopPure", "BmOffFree", "StrFrac", "StrKappa"
         };
 
         void RebuildCommands(float[] key)

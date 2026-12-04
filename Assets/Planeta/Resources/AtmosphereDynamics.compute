@@ -67,6 +67,7 @@ float KIce;
 float BmTau, BmRh;
 float WinFrac, WinKappa, WinTauDry;   // janela do infravermelho: fração do espectro, contínuo do vapor (m²/kg a q=0,01), gases
 float VapPresN;       // expoente do alargamento pela pressão na absorção do vapor (0 desliga)
+float StrFrac, StrKappa;   // faixa forte do vapor (rotação, 6,3 µm): fração do espectro e absorção (m²/kg); 0 desliga
 float VegOn;          // 1: vegetação por célula (floresta, campo, chão nu) muda raízes, albedo e rugosidade
 float VegYears;       // 0 = vegetação parada (só as médias andam); senão, anos para surgir floresta
 float VegGrassYears;  // anos para surgir vegetação rala (campo)
@@ -519,32 +520,37 @@ void PhysicsCells(uint3 id : SV_DispatchThreadID)
     // infravermelho
     // duas faixas: a maior parte do espectro (CO2 e vapor) e a janela de 8-12 µm, onde só as nuvens e o
     // contínuo do vapor (que cresce com o quadrado da umidade, forte só nos trópicos úmidos) seguram o calor
-    float tr[K], trW[K];
+    // terceira faixa (opcional): as linhas fortes do vapor, opacas mesmo com pouca umidade; emitem para o
+    // espaço do meio e do alto da troposfera, que é onde o ar real perde calor (resfriamento ~1,5 K/dia a 500 hPa)
+    float tr[K], trW[K], trS[K];
     [unroll] for (int k2 = 0; k2 < K; k2++)
     {
         // alargamento pela pressão: as linhas do vapor absorvem menos no ar rarefeito de cima
         float pb = VapPresN > 0 ? pow(max(p[k2], 1.0) / 1e5, VapPresN) : 1.0;
         tr[k2] = exp(-(TauDry * DSigma[k2] + KappaVap * pb * q[k2] * mass[k2] + CloudTau * cfLw[k2]));
         trW[k2] = exp(-(WinTauDry * DSigma[k2] + WinKappa * q[k2] * mass[k2] * (q[k2] / 0.01) + CloudTau * cfLw[k2]));
+        trS[k2] = exp(-(TauDry * DSigma[k2] + StrKappa * pb * q[k2] * mass[k2] + CloudTau * cfLw[k2]));
     }
-    float fW = WinFrac, fN = 1 - WinFrac;
-    float U[K + 1], D[K + 1], UW[K + 1], DW[K + 1];
+    float fW = WinFrac, fS = StrFrac, fN = 1 - WinFrac - StrFrac;
+    float U[K + 1], D[K + 1], UW[K + 1], DW[K + 1], US[K + 1], DS[K + 1];
     float bS = SigmaSB * Ts * Ts * Ts * Ts;
-    U[K] = fN * bS; UW[K] = fW * bS;
+    U[K] = fN * bS; UW[K] = fW * bS; US[K] = fS * bS;
     [unroll] for (int k3 = K - 1; k3 >= 0; k3--)
     {
         float b3 = SigmaSB * T[k3] * T[k3] * T[k3] * T[k3];
         U[k3] = U[k3 + 1] * tr[k3] + (1 - tr[k3]) * fN * b3;
         UW[k3] = UW[k3 + 1] * trW[k3] + (1 - trW[k3]) * fW * b3;
+        US[k3] = US[k3 + 1] * trS[k3] + (1 - trS[k3]) * fS * b3;
     }
-    D[0] = 0; DW[0] = 0;
+    D[0] = 0; DW[0] = 0; DS[0] = 0;
     [unroll] for (int k4 = 0; k4 < K; k4++)
     {
         float b4 = SigmaSB * T[k4] * T[k4] * T[k4] * T[k4];
         D[k4 + 1] = D[k4] * tr[k4] + (1 - tr[k4]) * fN * b4;
         DW[k4 + 1] = DW[k4] * trW[k4] + (1 - trW[k4]) * fW * b4;
+        DS[k4 + 1] = DS[k4] * trS[k4] + (1 - trS[k4]) * fS * b4;
     }
-    [unroll] for (int kw = 0; kw <= K; kw++) { U[kw] += UW[kw]; D[kw] += DW[kw]; }
+    [unroll] for (int kw = 0; kw <= K; kw++) { U[kw] += UW[kw] + US[kw]; D[kw] += DW[kw] + DS[kw]; }
     float Tb[K];
     [unroll] for (int kb0 = 0; kb0 < K; kb0++) Tb[kb0] = T[kb0];
     [unroll] for (int k5 = 0; k5 < K; k5++)
