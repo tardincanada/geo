@@ -428,7 +428,7 @@ namespace Planeta
             y += 22f;
             string eff = !Ready ? "Calculando o equilíbrio do planeta (o tempo do jogo\nfica parado até terminar; leva alguns minutos)." : _paused ? "Pausado." : $"Rodando a {F(_effectiveSpeed, _effectiveSpeed < 1f ? "0.00" : "0.0")} dias por segundo.";
             if (AtmosphereWarming) eff += "\nAquecendo a atmosfera...";
-            else if (!_paused && _effectiveSpeed < Speeds[_speedIndex] * 0.7f && Ready) eff += AtmosphereOn ? "\nLimitado pela atmosfera (placa de vídeo)." : "\nLimitado pelo processador.";
+            else if (!_paused && Speeds[_speedIndex] >= 1f && _effectiveSpeed < Speeds[_speedIndex] * 0.7f && Ready) eff += AtmosphereOn ? "\nLimitado pela atmosfera (placa de vídeo)." : "\nLimitado pelo processador.";
             ui.Text(new Rect(a.x, y, a.width, 10f), eff, 3.2f, UiPanel.TextCol, TextAnchor.UpperLeft);
             y += 14f;
             if (Ready)
