@@ -50,7 +50,7 @@ namespace Planeta
         public float AbsSwDry = 0.08f, AbsSwVap = 0.28f;   // calibrado contra o CERES (sol no chão 181 contra 187 W/m²)
         public float TauDry = 0.5f;           // infravermelho dos gases bem misturados com CO2 de 280 ppm
         public float TauCo2PerLn = 0.2f;      // acréscimo por ln(CO2/280)
-        public float KappaVap = 0.045f;       // m²/kg de vapor
+        public float KappaVap = 0.02f;        // m²/kg de vapor (0,045 antes da faixa forte, 2026-12-04)
         public float CloudTau = 1.5f;
         public float RhCloud = 0.80f, RhCloudHigh = 0.90f, RhConv = 1.0f;   // RhConv 1: Manabe desligado (esquentava 500 hPa); altas 0,90 com a convecção nova (CERES trópicos)
         public float CdSea = 1.3e-3f, CdLand = 3e-3f, Gust = 2f;
@@ -81,7 +81,7 @@ namespace Planeta
         public float AlbBare = 0.30f, AlbGrass = 0.20f, AlbForest = 0.13f, AlbSnowOpen = 0.60f, AlbSnowForest = 0.30f;
         /// <summary>Janela do infravermelho (8-12 µm): fração da emissão nela (0 desliga), contínuo do vapor (m²/kg com q = 0,01) e gases (ozônio).</summary>
         /// <summary>Expoente do alargamento pela pressão na absorção do vapor fora da janela (0 desliga; 1 é o usual).</summary>
-        public float VapPresN = 0f;
+        public float VapPresN = 1f;   // 2026-12-04: com a faixa forte, evita que ela sature no alto úmido dos trópicos
         /// <summary>Nuvens frias são finas no infravermelho: a espessura óptica cai como (qsat(T)/qsat(0 °C))^CloudCold (0 = desligado).</summary>
         public float CloudCold = 0f;
         /// <summary>
@@ -147,7 +147,7 @@ namespace Planeta
         ComputeBuffer _block, _oro;
         public float WinFrac = 0.12f, WinKappa = 0.02f, WinTauDry = 0.05f;
         /// <summary>Faixa forte do vapor no infravermelho: fração do espectro (0 desliga) e absorção (m²/kg). Leva o resfriamento para o meio da troposfera.</summary>
-        public float StrFrac = 0f, StrKappa = 1f;
+        public float StrFrac = 0.3f, StrKappa = 1f;   // 2026-12-04: resfriamento a 500 hPa nas latitudes médias, tempestades do sul +25%
         public float CLand = 1e6f, CIce = 2e6f;
         /// <summary>Capacidade térmica da superfície coberta de neve funda (a neve isola o solo).</summary>
         public float CSnow = 2e5f;
