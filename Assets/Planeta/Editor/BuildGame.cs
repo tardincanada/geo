@@ -33,7 +33,6 @@ namespace Planeta
             string dir = Environment.GetEnvironmentVariable("PLANETA_BUILD_DIR");
             if (string.IsNullOrEmpty(dir)) dir = Path.Combine(Directory.GetCurrentDirectory(), "Builds", "Planeta");
             Directory.CreateDirectory(dir);
-            PlayerSettings.productName = "Planeta";
             PlayerSettings.fullScreenMode = FullScreenMode.Windowed;
             PlayerSettings.defaultScreenWidth = 1600;
             PlayerSettings.defaultScreenHeight = 900;
