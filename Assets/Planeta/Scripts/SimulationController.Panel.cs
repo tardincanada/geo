@@ -426,7 +426,7 @@ namespace Planeta
                 if (ui.Button(new Rect(a.x + col * (bw + 1f), y + row * 10f, bw, 9f), SpeedNames[i], _speedIndex == i, 3.1f)) _speedIndex = i;
             }
             y += 22f;
-            string eff = _paused ? "Pausado." : $"Rodando a {F(_effectiveSpeed, _effectiveSpeed < 1f ? "0.00" : "0.0")} dias por segundo.";
+            string eff = !Ready ? "Calculando o equilíbrio do planeta (o tempo do jogo\nfica parado até terminar; leva alguns minutos)." : _paused ? "Pausado." : $"Rodando a {F(_effectiveSpeed, _effectiveSpeed < 1f ? "0.00" : "0.0")} dias por segundo.";
             if (AtmosphereWarming) eff += "\nAquecendo a atmosfera...";
             else if (!_paused && _effectiveSpeed < Speeds[_speedIndex] * 0.7f && Ready) eff += AtmosphereOn ? "\nLimitado pela atmosfera (placa de vídeo)." : "\nLimitado pelo processador.";
             ui.Text(new Rect(a.x, y, a.width, 10f), eff, 3.2f, UiPanel.TextCol, TextAnchor.UpperLeft);

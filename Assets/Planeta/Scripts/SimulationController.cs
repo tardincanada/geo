@@ -294,7 +294,12 @@ namespace Planeta
 
         string Title()
         {
-            if (!Ready) return "Equilibrando o clima da Terra...";
+            if (!Ready)
+            {
+                // mostra o progresso (equilíbrio do oceano e do clima: alguns minutos num planeta novo ou editado)
+                string st = _runner.Status;
+                return string.IsNullOrEmpty(st) ? "Preparando o planeta..." : char.ToUpper(st[0]) + st.Substring(1) + "...";
+            }
             double doy = _snap.Day - Math.Floor(_snap.Day / ClimateModel.DaysPerYear) * ClimateModel.DaysPerYear;
             int d = (int)doy, mo = 11;
             for (int i = 11; i >= 0; i--) if (d >= MonthStart[i]) { mo = i; break; }
