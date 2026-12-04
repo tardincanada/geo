@@ -220,6 +220,7 @@ namespace Planeta
                 _cursor.loop = true;
                 _cursor.positionCount = CursorPts;
                 _cursor.material = new Material(Shader.Find("Planeta/Unlit"));
+                _cursor.material.SetFloat("_Cull", 0f);   // a fita do anel vira de lado em metade da volta: desenha as duas faces
                 _cursor.shadowCastingMode = ShadowCastingMode.Off;
                 _cursor.receiveShadows = false;
             }

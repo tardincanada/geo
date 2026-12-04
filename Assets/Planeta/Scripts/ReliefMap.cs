@@ -218,7 +218,7 @@ namespace Planeta
                             // crescimento freia perto da altura dos picos, então passar várias vezes
                             // não vira um muro liso
                             // borda irregular: a largura da cadeia varia ao longo dela (não fica uma faixa reta)
-                            double dn = d * (0.7 + 0.6 * Fbm(px * 2.3 + 3.1, py * 2.3 + 1.7, pz * 2.3 + 4.2));
+                            double dn = d * (0.35 + 1.3 * Fbm(px * 1.6 + 3.1, py * 1.6 + 1.7, pz * 1.6 + 4.2));
                             if (dn >= 1.0) break;
                             float qn = (float)(1.0 - dn * dn); w = qn * qn;
                             float ridge = Ridged(px, py, pz);
