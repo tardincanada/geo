@@ -411,6 +411,22 @@ namespace Planeta
                     for (int b = 0; b < nb; b++)
                         if (ba[b] > 0) bb.Append($" {(b * 10 - 85):0}:{bs[b, 0] / ba[b]:0}/{bs[b, 1] / ba[b]:0}/{bs[b, 2] / ba[b]:0}/{bs[b, 3] / ba[b]:0}");
                     Log(bb.ToString());
+                    // Oceano Austral: mar aberto contra mar com gelo agora (pedido da conversa do oceano)
+                    var ab = new System.Text.StringBuilder("  Austral atm/difusão/correntes/sobe W/m², aberto | com gelo (fração de área com gelo):");
+                    foreach (var (lo, hi) in new[] { (-65f, -55f), (-75f, -65f) })
+                    {
+                        double[] tO = new double[4], tI = new double[4]; double aO = 0, aI = 0;
+                        for (int c = 0; c < cg.CellCount; c++)
+                        {
+                            if (!isSea(c) || cg.Lat[c] < lo || cg.Lat[c] >= hi) continue;
+                            double a2 = cg.Area[c]; bool ice = climate.IceThick != null && climate.IceThick[c] > 0.01f;
+                            for (int k = 0; k < 4; k++) { double v = climate.Budget[4 * c + k] / yrSec * a2; if (ice) tI[k] += v; else tO[k] += v; }
+                            if (ice) aI += a2; else aO += a2;
+                        }
+                        double mo = Math.Max(aO, 1e-30), mi = Math.Max(aI, 1e-30);
+                        ab.Append($" {-hi:0}-{-lo:0}S {tO[0] / mo:0}/{tO[1] / mo:0}/{tO[2] / mo:0}/{tO[3] / mo:0} | {tI[0] / mi:0}/{tI[1] / mi:0}/{tI[2] / mi:0}/{tI[3] / mi:0} ({aI / Math.Max(aO + aI, 1e-30):0.00});");
+                    }
+                    Log(ab.ToString());
                     // regiões: média das células de mar num raio de 4°
                     var regs = new (string n, float lat, float lon)[] { ("Mediterrâneo", 36, 18), ("Cáspio", 41, 51), ("Mar Negro", 43, 34), ("Irminger/Islândia", 63, -25),
                         ("Mar da Noruega", 68, 5), ("Atlântico N 45N30W", 45, -30), ("Barents", 75, 40), ("Labrador", 58, -55), ("Golfo Stream 38N65W", 38, -65) };
