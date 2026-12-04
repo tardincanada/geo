@@ -88,7 +88,7 @@ namespace Planeta
                 case 1:
                 {
                     // cordilheira no meio do Atlântico: pinceladas ao longo de uma linha
-                    var b = new ReliefMap.Brush { Tool = ReliefMap.Tool.Raise, RadiusKm = 250f, Strength = 1f, Noise = 0.35f };
+                    var b = new ReliefMap.Brush { Tool = ReliefMap.Tool.Range, RadiusKm = 250f, Strength = 1f, PeakHeight = 4500f };
                     var sw = Stopwatch.StartNew();
                     int n = 0;
                     relief.BeginStroke();
@@ -96,11 +96,14 @@ namespace Planeta
                         for (int k = 0; k < 36; k++) { relief.Apply(b, Mathf.Lerp(-10f, 30f, s), Mathf.Lerp(-25f, -40f, s), 0.05f); n++; }
                     relief.EndStroke();
                     double ms = sw.Elapsed.TotalMilliseconds / n;
-                    Debug.Log($"[ReliefShot] elevar, raio 250 km: {ms:0.00} ms por quadro de pincel");
+                    Debug.Log($"[ReliefShot] cordilheira, raio 250 km: {ms:0.00} ms por quadro de pincel");
                     Check(ms < 8.0, "pincel rápido o bastante (< 8 ms por quadro)");
                     int i = relief.IndexAt(10f, -32.5f);
                     Check(relief.Delta[i] > 500f, $"cordilheira subiu ({relief.Delta[i]:0} m no meio)");
                     Check(!relief.IsSea(i), "o meio da cordilheira virou terra");
+                    float top = -1e9f;
+                    for (float la = -10f; la <= 30f; la += 0.25f) for (float lo = -45f; lo <= -20f; lo += 0.25f) top = Mathf.Max(top, relief.Surface(relief.IndexAt(la, lo)));
+                    Check(top < 5200f && top > 3000f, $"picos da cordilheira perto da altura pedida de 4500 m (mais alto: {top:0} m)");
                     break;
                 }
                 case 2:

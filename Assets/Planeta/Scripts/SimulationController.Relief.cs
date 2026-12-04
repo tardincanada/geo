@@ -19,7 +19,7 @@ namespace Planeta
     {
         ReliefMap _relief;
         bool _editMode, _pausedBeforeEdit;
-        ReliefMap.Brush _brush = new ReliefMap.Brush { Tool = ReliefMap.Tool.Raise, RadiusKm = 300f, Strength = 0.5f, TargetHeight = 0f, Noise = 0.5f };
+        ReliefMap.Brush _brush = new ReliefMap.Brush { Tool = ReliefMap.Tool.Raise, RadiusKm = 300f, Strength = 0.5f, TargetHeight = 0f, Noise = 0.5f, PeakHeight = 5000f };
         bool _brushOnGlobe;
         float _brushLat, _brushLon;
         float _meshTimer;
@@ -29,13 +29,14 @@ namespace Planeta
         int _atmRestartAt = -1;  // religa a atmosfera quando o relevo novo entrar na física
         bool ReliefDirty => _relief != null && _relief.Version != _appliedVersion;
 
-        static readonly string[] ToolNames = { "Elevar", "Rebaixar", "Aplainar", "Suavizar" };
+        static readonly string[] ToolNames = { "Elevar", "Rebaixar", "Aplainar", "Suavizar", "Cordilheira" };
         static readonly string[] ToolHelp =
         {
             "Levanta o terreno: montanhas, planaltos,\nilhas novas saindo do mar.",
             "Afunda o terreno: vales, mares interiores,\nestreitos, fossas.",
             "Puxa o terreno para a altura do ponto onde\na pincelada começa (ou a altura alvo fixa).",
             "Tira picos e degraus, como erosão.",
+            "Arraste ao longo de uma linha: cristas e vales\nnaturais, até a altura dos picos escolhida.",
         };
 
         void BuildRelief()
@@ -146,6 +147,7 @@ namespace Planeta
                     ReliefMap.Tool.Raise => new Color(1f, 0.75f, 0.3f),
                     ReliefMap.Tool.Lower => new Color(0.4f, 0.75f, 1f),
                     ReliefMap.Tool.Flatten => new Color(0.6f, 1f, 0.5f),
+                    ReliefMap.Tool.Range => new Color(1f, 0.45f, 0.25f),
                     _ => new Color(0.9f, 0.9f, 0.9f),
                 };
                 _globe.ShowBrush(true, _brushLat, _brushLon, (float)(_brush.RadiusKm * 1000.0 / _relief.PlanetRadiusM), col);
@@ -180,7 +182,8 @@ namespace Planeta
             if (L.StickClickDown) NextTool();
             // stick direito: lados = tamanho (contínuo), cima/baixo = altura alvo do aplainar
             if (Mathf.Abs(R.Stick.x) > 0.2f) ResizeBrush(R.Stick.x * Time.deltaTime * 4f);
-            if (Mathf.Abs(R.Stick.y) > 0.2f) { _brush.TargetHeight = Mathf.Clamp(_brush.TargetHeight + R.Stick.y * 2000f * Time.deltaTime, -11000f, 9000f); _strokeHasTarget = true; }
+            if (Mathf.Abs(R.Stick.y) > 0.2f && _brush.Tool == ReliefMap.Tool.Range) _brush.PeakHeight = Mathf.Clamp(_brush.PeakHeight + R.Stick.y * 2000f * Time.deltaTime, 500f, 12000f);
+            else if (Mathf.Abs(R.Stick.y) > 0.2f) { _brush.TargetHeight = Mathf.Clamp(_brush.TargetHeight + R.Stick.y * 2000f * Time.deltaTime, -11000f, 9000f); _strokeHasTarget = true; }
         }
 
         // ---------- Painel ----------
@@ -199,9 +202,9 @@ namespace Planeta
 
             ui.Text(new Rect(a.x, y, a.width, 5f), "Ferramenta (T troca)", 3.1f, UiPanel.TextDim);
             y += 6f;
-            float bw = (a.width - 3f) / 4f;
+            float bw = (a.width - (ToolNames.Length - 1)) / ToolNames.Length;
             for (int i = 0; i < ToolNames.Length; i++)
-                if (ui.Button(new Rect(a.x + i * (bw + 1f), y, bw, 9f), ToolNames[i], (int)_brush.Tool == i, 3.1f)) { _brush.Tool = (ReliefMap.Tool)i; _strokeHasTarget = false; }
+                if (ui.Button(new Rect(a.x + i * (bw + 1f), y, bw, 9f), ToolNames[i], (int)_brush.Tool == i, 2.8f)) { _brush.Tool = (ReliefMap.Tool)i; _strokeHasTarget = false; }
             y += 10.5f;
             ui.Text(new Rect(a.x, y, a.width, 8f), ToolHelp[(int)_brush.Tool], 2.7f, UiPanel.TextDim, TextAnchor.UpperLeft);
             y += 8f;
@@ -210,6 +213,8 @@ namespace Planeta
             y = Slider(ui, a, y, "Intensidade", F(_brush.Strength * 100f, "0") + " %", d => ChangeStrength(d * 0.6f));
             if (_brush.Tool == ReliefMap.Tool.Raise || _brush.Tool == ReliefMap.Tool.Lower)
                 y = Slider(ui, a, y, "Irregularidade natural", F(_brush.Noise * 100f, "0") + " %", d => _brush.Noise = Mathf.Clamp01(_brush.Noise + d * 0.02f));
+            else if (_brush.Tool == ReliefMap.Tool.Range)
+                y = Slider(ui, a, y, "Altura dos picos", F(_brush.PeakHeight, "0") + " m", d => _brush.PeakHeight = Mathf.Clamp(_brush.PeakHeight + d * 50f, 500f, 12000f));
             else if (_brush.Tool == ReliefMap.Tool.Flatten)
                 y = Slider(ui, a, y, "Altura alvo (o clique define)", F(_brush.TargetHeight, "0") + " m", d => { _brush.TargetHeight = Mathf.Clamp(_brush.TargetHeight + d * 50f, -11000f, 9000f); _strokeHasTarget = true; });
 

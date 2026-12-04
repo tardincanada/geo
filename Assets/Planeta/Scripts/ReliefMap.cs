@@ -152,7 +152,7 @@ namespace Planeta
 
         // ---------- Pincéis ----------
 
-        public enum Tool { Raise, Lower, Flatten, Smooth }
+        public enum Tool { Raise, Lower, Flatten, Smooth, Range }
 
         public struct Brush
         {
@@ -161,6 +161,7 @@ namespace Planeta
             public float Strength;      // 0..1 (no Quest: quanto o gatilho está apertado)
             public float TargetHeight;  // aplainar: altura alvo (m)
             public float Noise;         // 0..1: irregularidade natural ao elevar/rebaixar
+            public float PeakHeight;    // cordilheira: altura dos picos mais altos (m acima do nível do mar)
         }
 
         /// <summary>Metros por segundo no centro do pincel com intensidade 1 (elevar/rebaixar).</summary>
@@ -211,6 +212,18 @@ namespace Planeta
                             Set(i, Delta[i] + (b.Tool == Tool.Raise ? dh : -dh));
                             break;
                         }
+                        case Tool.Range:
+                        {
+                            // cristas e vales: ruído "ridged" (picos agudos, vales entre eles) e o
+                            // crescimento freia perto da altura dos picos, então passar várias vezes
+                            // não vira um muro liso
+                            float ridge = Ridged(px, py, pz);
+                            float peak = Math.Max(500f, b.PeakHeight);
+                            float room = Math.Max(0f, 1f - (Surface(i) - SeaLevel) / (peak * (0.35f + 0.65f * ridge)));
+                            float dh = RaiseRate * k * w * (0.2f + 1.6f * ridge * ridge) * room;
+                            Set(i, Delta[i] + dh);
+                            break;
+                        }
                         case Tool.Flatten:
                         {
                             // aproxima da altura alvo: metade do caminho em ~0,3 s com intensidade 1
@@ -236,6 +249,20 @@ namespace Planeta
         }
 
         // ---------- Ruído fractal na esfera (determinístico, sem costura) ----------
+
+        /// <summary>Ruído de cristas (0..1): linhas agudas que se ramificam, com escalas de ~300 a ~40 km na Terra.</summary>
+        static float Ridged(double x, double y, double z)
+        {
+            double sum = 0, amp = 1, f = 20.0, norm = 0, weight = 1;
+            for (int o = 0; o < 4; o++)
+            {
+                double v = 1.0 - Math.Abs(2.0 * ValueNoise(x * f + 17.3, y * f + 5.1, z * f + 9.7) - 1.0);
+                v *= v * weight;
+                weight = Math.Min(1.0, v * 1.5);   // detalhe fino só perto das cristas
+                sum += amp * v; norm += amp; amp *= 0.5; f *= 2.0;
+            }
+            return (float)Math.Min(1.0, sum / norm * 1.6);
+        }
 
         static float Fbm(double x, double y, double z)
         {
