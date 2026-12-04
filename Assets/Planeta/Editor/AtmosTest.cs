@@ -101,6 +101,7 @@ namespace Planeta
             atm.StrFrac = Env("PLANETA_ATMOS_STRFRAC", atm.StrFrac);
             atm.StrKappa = Env("PLANETA_ATMOS_STRKAPPA", atm.StrKappa);
             atm.EvapScale = Env("PLANETA_ATMOS_EVAP", atm.EvapScale);
+            atm.HsRad = Environment.GetEnvironmentVariable("PLANETA_ATMOS_HSRAD") == "1";
             atm.VapPresN = Env("PLANETA_ATMOS_VAPPRES", atm.VapPresN);
             atm.KappaVap = Env("PLANETA_ATMOS_KVAP", atm.KappaVap);
             atm.TauDry = Env("PLANETA_ATMOS_TAUDRY", atm.TauDry);

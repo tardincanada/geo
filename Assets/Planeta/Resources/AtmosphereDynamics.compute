@@ -68,7 +68,8 @@ float BmTau, BmRh;
 float WinFrac, WinKappa, WinTauDry;   // janela do infravermelho: fração do espectro, contínuo do vapor (m²/kg a q=0,01), gases
 float VapPresN;       // expoente do alargamento pela pressão na absorção do vapor (0 desliga)
 float StrFrac, StrKappa;
-float EvapScale;      // multiplica a evaporação da superfície (1 normal; 0 = planeta seco, para testes)   // faixa forte do vapor (rotação, 6,3 µm): fração do espectro e absorção (m²/kg); 0 desliga
+float EvapScale;
+float HsRad;          // 1: a radiação não aquece o ar (só a superfície); o ar relaxa para o perfil do Held-Suarez (teste híbrido)      // multiplica a evaporação da superfície (1 normal; 0 = planeta seco, para testes)   // faixa forte do vapor (rotação, 6,3 µm): fração do espectro e absorção (m²/kg); 0 desliga
 float VegOn;          // 1: vegetação por célula (floresta, campo, chão nu) muda raízes, albedo e rugosidade
 float VegYears;       // 0 = vegetação parada (só as médias andam); senão, anos para surgir floresta
 float VegGrassYears;  // anos para surgir vegetação rala (campo)
@@ -557,7 +558,7 @@ void PhysicsCells(uint3 id : SV_DispatchThreadID)
     [unroll] for (int k5 = 0; k5 < K; k5++)
     {
         float Qh = (U[k5 + 1] - U[k5]) + (D[k5] - D[k5 + 1]) + sw * absFrac * mass[k5] * (q[k5] + 1e-4) / wsum;
-        T[k5] += Qh * Dt / (Cpd * mass[k5]);
+        T[k5] += Qh * Dt / (Cpd * mass[k5]) * (1 - HsRad);
     }
 
     if (HeatDiag > 0) HeatAdd(c, 0, T, Tb);
