@@ -763,7 +763,7 @@ namespace Planeta
                     // água fria subindo (Ekman), como no modo sem atmosfera
                     float up = 0f;
                     if (UpwellFactor > 0f && Upwelling[i] > 0f)
-                        up = _deepFrac[i] * Upwelling[i] * UpwellFactor / MixDepth * (float)Math.Exp(-Math.Max(50f, ThermoclineDepth[i]) / UpwellScaleM) * (_deepT[i] - t);
+                        up = _deepFrac[i] * Upwelling[i] * UpwellFactor / MixDepth * (float)Math.Exp(-Math.Max(50f, ThermoclineDepth[i]) / UpwellScaleM) * ((_basinCount > 0 ? _deepT[i] : DeepFloor) - t);
                     // calor que chega à água (W/m²): atmosfera (sob o gelo, o que o gelo conduz para cima e o
                     // derretimento por cima), vizinhos, correntes e água que sobe
                     // mar raso: camada de mistura e correntes limitadas pelo fundo (como no modo sem atmosfera)
