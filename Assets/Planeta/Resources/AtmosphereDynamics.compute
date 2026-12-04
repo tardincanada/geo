@@ -69,7 +69,8 @@ float WinFrac, WinKappa, WinTauDry;   // janela do infravermelho: fração do es
 float VapPresN;       // expoente do alargamento pela pressão na absorção do vapor (0 desliga)
 float StrFrac, StrKappa, StrPresN;
 float QAdvV;
-float DryPresN;   // opacidade dos gases bem misturados ~ sigma^DryPresN   // transporte vertical da umidade: 0 contra o vento, 1 van Leer
+float DryPresN;
+float SeaHeatLogN;   // correção logarítmica do coeficiente de calor/evaporação do mar   // opacidade dos gases bem misturados ~ sigma^DryPresN   // transporte vertical da umidade: 0 contra o vento, 1 van Leer
 float EvapScale;
 float HsRad;          // 1: a radiação não aquece o ar (só a superfície); o ar relaxa para o perfil do Held-Suarez (teste híbrido)      // multiplica a evaporação da superfície (1 normal; 0 = planeta seco, para testes)   // faixa forte do vapor (rotação, 6,3 µm): fração do espectro e absorção (m²/kg); 0 desliga
 float VegOn;          // 1: vegetação por célula (floresta, campo, chão nu) muda raízes, albedo e rugosidade
@@ -591,6 +592,13 @@ void PhysicsCells(uint3 id : SV_DispatchThreadID)
     float Tas = T[K - 1] / pow(max(SigmaMid[K - 1], 1e-4), Kappa);
     float rho = ps / (Rd * Tas);
     float cd = (sea && !seaIce) ? CdSea : cdL;
+    // CdSea vale para o vento a 10 m; o vento da camada de baixo (centenas de metros) é mais forte pelo perfil
+    // logarítmico. SeaHeatLogN 1 corrige o vento (o ar da camada de mistura vale o de 10 m); 2 = perfil inteiro.
+    if (SeaHeatLogN > 0 && SeaZ0 > 0 && sea && !seaIce)
+    {
+        float zA0 = Rd * Tas / Grav * log(1.0 / SigmaMid[K - 1]);
+        cd *= pow(log(10.0 / SeaZ0) / log(max(zA0, 20.0) / SeaZ0), SeaHeatLogN);
+    }
     // ar estável (chão mais frio que o ar, noites e invernos polares): a turbulência quase some
     {
         float zA = Rd * Tas / Grav * log(1.0 / SigmaMid[K - 1]);
