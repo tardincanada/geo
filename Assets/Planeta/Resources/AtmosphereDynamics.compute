@@ -67,7 +67,8 @@ float KIce;
 float BmTau, BmRh;
 float WinFrac, WinKappa, WinTauDry;   // janela do infravermelho: fração do espectro, contínuo do vapor (m²/kg a q=0,01), gases
 float VapPresN;       // expoente do alargamento pela pressão na absorção do vapor (0 desliga)
-float StrFrac, StrKappa;   // faixa forte do vapor (rotação, 6,3 µm): fração do espectro e absorção (m²/kg); 0 desliga
+float StrFrac, StrKappa;
+float EvapScale;      // multiplica a evaporação da superfície (1 normal; 0 = planeta seco, para testes)   // faixa forte do vapor (rotação, 6,3 µm): fração do espectro e absorção (m²/kg); 0 desliga
 float VegOn;          // 1: vegetação por célula (floresta, campo, chão nu) muda raízes, albedo e rugosidade
 float VegYears;       // 0 = vegetação parada (só as médias andam); senão, anos para surgir floresta
 float VegGrassYears;  // anos para surgir vegetação rala (campo)
@@ -577,7 +578,7 @@ void PhysicsCells(uint3 id : SV_DispatchThreadID)
     float beta = 1;
     if (kind > 0.5 && kind < 1.5 && snow <= 0) beta = saturate(land.x / (0.75 * cap));
     float qs = Qsat(Ts, ps);
-    float E = rho * cd * spd * beta * (qs - q[K - 1]);
+    float E = rho * cd * spd * beta * (qs - q[K - 1]) * EvapScale;
     float eMax = abs(qs - q[K - 1]) * mass[K - 1] / Dt * 0.5;
     E = clamp(E, -eMax, eMax);
     bool frozenSfc = seaIce || kind > 1.5 || snow > 0;

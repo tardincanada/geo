@@ -100,6 +100,7 @@ namespace Planeta
             atm.WinKappa = Env("PLANETA_ATMOS_WINKAPPA", atm.WinKappa);
             atm.StrFrac = Env("PLANETA_ATMOS_STRFRAC", atm.StrFrac);
             atm.StrKappa = Env("PLANETA_ATMOS_STRKAPPA", atm.StrKappa);
+            atm.EvapScale = Env("PLANETA_ATMOS_EVAP", atm.EvapScale);
             atm.VapPresN = Env("PLANETA_ATMOS_VAPPRES", atm.VapPresN);
             atm.KappaVap = Env("PLANETA_ATMOS_KVAP", atm.KappaVap);
             atm.TauDry = Env("PLANETA_ATMOS_TAUDRY", atm.TauDry);
