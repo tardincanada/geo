@@ -12,8 +12,8 @@ namespace Planeta
     /// </summary>
     public partial class SimulationController
     {
-        enum Tab { Layers, Time, Params, Data, Point }
-        static readonly string[] TabNames = { "Camadas", "Tempo", "Parâmetros", "Dados", "Ponto" };
+        enum Tab { Layers, Time, Params, Data, Point, Relief }
+        static readonly string[] TabNames = { "Camadas", "Tempo", "Parâmetros", "Dados", "Ponto", "Relevo" };
 
         Tab _tab = Tab.Layers;
         UiPanel _panel;
@@ -128,6 +128,12 @@ namespace Planeta
             _panel.Pointer = pp;
             _panel.PressedThisFrame = pressed && onPanel;
             _panel.Held = held && onPanel && _pressOnPanel;
+            if (_editMode)
+            {
+                // botão esquerdo esculpe; girar fica com o botão direito (HandleDesktop)
+                BrushFrame(ray, onPanel || (held && _pressOnPanel), held && !_pressOnPanel ? 1f : 0f, false);
+                return false;
+            }
             if (released && !_pressOnPanel && (mp - _mouseDownPos).magnitude < 6f) PickGlobe(ray, out _);
             return held && !_pressOnPanel;
         }
@@ -146,7 +152,8 @@ namespace Planeta
             _panel.Held = onPanel && R.Trigger;
             float len = 1.5f;
             if (onPanel) len = dist;
-            else if (HitGlobe(ray, out float tg)) { len = tg; if (R.TriggerDown) PickGlobe(ray, out _); }
+            else if (HitGlobe(ray, out float tg)) { len = tg; if (R.TriggerDown && !_editMode) PickGlobe(ray, out _); }
+            if (_editMode) BrushFrame(ray, onPanel, onPanel ? 0f : R.TriggerValue, R.Grip);
             _rayGo.SetActive(true);
             _rayMesh.vertices = new[] { o, o + dir * len };
             _rayMesh.bounds = new Bounds(o, Vector3.one * 4f);
@@ -230,12 +237,13 @@ namespace Planeta
             ui.Box(new Rect(0, 0, W, H), UiPanel.Bg, 0f);
             ui.Text(new Rect(4, 1, W - 8, 9), Title(), 4.4f, UiPanel.Accent);
 
-            float tw = (W - 8 - 4f) / 5f;
-            for (int i = 0; i < 5; i++)
-                if (ui.Button(new Rect(4 + i * (tw + 1f), 11, tw, 8), TabNames[i], (int)_tab == i, 3.1f)) _tab = (Tab)i;
+            int nt = TabNames.Length;
+            float tw = (W - 8 - (nt - 1)) / nt;
+            for (int i = 0; i < nt; i++)
+                if (ui.Button(new Rect(4 + i * (tw + 1f), 11, tw, 8), TabNames[i], (int)_tab == i, 2.8f)) _tab = (Tab)i;
 
             var area = new Rect(4, 22, W - 8, H - 22 - 13);
-            if (!Ready && _tab != Tab.Layers && _tab != Tab.Time)
+            if (!Ready && _tab != Tab.Layers && _tab != Tab.Time && _tab != Tab.Relief)
             {
                 ui.Text(new Rect(area.x, area.y, area.width, 8), string.IsNullOrEmpty(_runner.Status) ? "iniciando..." : _runner.Status, 3.6f, UiPanel.TextCol);
             }
@@ -248,10 +256,14 @@ namespace Planeta
                     case Tab.Params: DrawParams(ui, area); break;
                     case Tab.Data: DrawData(ui, area); break;
                     case Tab.Point: DrawPoint(ui, area); break;
+                    case Tab.Relief: DrawRelief(ui, area); break;
                 }
             }
 
-            string hint = _vr
+            string hint = _editMode
+                ? (_vr ? "Editando o relevo · gatilho direito: esculpe · grip direito: inverte\nGrip esquerdo: gira o globo · A/B: desfazer/refazer · X: aplica"
+                       : "Editando o relevo · esquerdo: esculpe · direito: gira · roda: tamanho\nShift+roda: intensidade · Ctrl+roda: zoom · Ctrl+Z/Y · T: ferramenta · E: sair")
+                : _vr
                 ? "Gatilho direito: aponta e clica (no painel ou no globo)\nGrip: gira o globo · os dois grips: tamanho · Y: centraliza"
                 : "Clique no globo para ver um ponto · arraste para girar · roda: zoom\nH: painel · O: telescópio · espaço: pausa · L: camada · +/-: velocidade";
             ui.Box(new Rect(0, H - 12, W, 12), UiPanel.BgLight, -0.05f);

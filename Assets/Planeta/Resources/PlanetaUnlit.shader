@@ -4,12 +4,14 @@ Shader "Planeta/Unlit"
     Properties
     {
         _Color ("Cor", Color) = (1,1,1,1)
+        [Enum(UnityEngine.Rendering.CullMode)] _Cull ("Faces escondidas (0 = desenha as duas)", Float) = 2
     }
     SubShader
     {
         Tags { "RenderType"="Opaque" "Queue"="Geometry" }
         Pass
         {
+            Cull [_Cull]
             CGPROGRAM
             #pragma vertex vert
             #pragma fragment frag

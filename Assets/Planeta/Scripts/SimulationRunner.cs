@@ -52,7 +52,7 @@ namespace Planeta
     /// Roda clima e oceano numa thread própria, para o VR nunca esperar pela física.
     /// A thread do Unity só pede "avance X segundos" e lê o último Snapshot pronto.
     /// </summary>
-    public class SimulationRunner : IDisposable
+    public partial class SimulationRunner : IDisposable
     {
         public readonly ClimateModel Climate;
         public readonly OceanModel Ocean;
@@ -109,7 +109,8 @@ namespace Planeta
             UseObservedStart(r.Climate);
             r.Ocean.SetObservedWind(NoaaField.Load("noaa_taux"), NoaaField.Load("noaa_tauy"));
             r.Ocean.SetHighResElevation(grids.HiResSurface, grids.HiW, grids.HiH);
-            r.Ocean.SetSaltData(NoaaField.Load("noaa_evap"), NoaaField.Load("noaa_precip"), NoaaField.Load("noaa_woa_salt"));
+            r.SaltEvap = NoaaField.Load("noaa_evap"); r.SaltPrecip = NoaaField.Load("noaa_precip"); r.SaltObs = NoaaField.Load("noaa_woa_salt");
+            r.Ocean.SetSaltData(r.SaltEvap, r.SaltPrecip, r.SaltObs);
             return r;
         }
 
@@ -204,6 +205,8 @@ namespace Planeta
                 while (_running)
                 {
                     SyncAtmosphere();
+                    // relevo novo só depois da primeira partida (senão a partida salva da Terra não serve e o equilíbrio é refeito)
+                    if (_startedOnce && ApplyPendingTerrain()) { Publish(); continue; }
                     if (_resetRequested)
                     {
                         _resetRequested = false;
@@ -211,7 +214,7 @@ namespace Planeta
                         Climate.AtmosphereFluxes = false; Ocean.AtmosphereCoupled = false;
                         Reset();
                         if (_atm != null) StartAtmosphereHours();
-                        Publish(); Ready = true; continue;
+                        Publish(); Ready = true; _startedOnce = true; continue;
                     }
 
                     int steps;
