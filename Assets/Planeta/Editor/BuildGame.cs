@@ -1,0 +1,56 @@
+using System;
+using System.IO;
+using UnityEditor;
+using UnityEditor.Build.Reporting;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+
+namespace Planeta
+{
+    /// <summary>
+    /// Gera o jogo para Windows (executável), sem abrir o Unity na tela.
+    /// Uso: Unity.exe -batchmode -quit -projectPath ... -executeMethod Planeta.BuildGame.Run -logFile build_log.txt
+    /// Pasta de saída: variável PLANETA_BUILD_DIR (padrão: Builds/Planeta, dentro do projeto). O executável é Planeta.exe.
+    /// O jogo monta a cena sozinho (SimulationController.Boot), então basta uma cena vazia com câmera.
+    /// </summary>
+    public static class BuildGame
+    {
+        const string ScenePath = "Assets/Planeta/Build/Planeta.unity";
+
+        [MenuItem("Planeta/Gerar executável (Windows)")]
+        public static void Run()
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(ScenePath));
+            if (!File.Exists(ScenePath))
+            {
+                var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+                var cam = new GameObject("Main Camera") { tag = "MainCamera" };
+                cam.AddComponent<Camera>();
+                cam.AddComponent<AudioListener>();
+                EditorSceneManager.SaveScene(scene, ScenePath);
+            }
+
+            string dir = Environment.GetEnvironmentVariable("PLANETA_BUILD_DIR");
+            if (string.IsNullOrEmpty(dir)) dir = Path.Combine(Directory.GetCurrentDirectory(), "Builds", "Planeta");
+            Directory.CreateDirectory(dir);
+            PlayerSettings.productName = "Planeta";
+            PlayerSettings.fullScreenMode = FullScreenMode.Windowed;
+            PlayerSettings.defaultScreenWidth = 1600;
+            PlayerSettings.defaultScreenHeight = 900;
+            PlayerSettings.resizableWindow = true;
+            PlayerSettings.runInBackground = true;
+
+            var opts = new BuildPlayerOptions
+            {
+                scenes = new[] { ScenePath },
+                locationPathName = Path.Combine(dir, "Planeta.exe"),
+                target = BuildTarget.StandaloneWindows64,
+                options = BuildOptions.None,
+            };
+            var report = BuildPipeline.BuildPlayer(opts);
+            var s = report.summary;
+            Debug.Log($"[BuildGame] {s.result}: {opts.locationPathName} ({s.totalSize / (1024 * 1024)} MB, {s.totalTime.TotalSeconds:0} s, {s.totalErrors} erros)");
+            if (Application.isBatchMode) EditorApplication.Exit(s.result == BuildResult.Succeeded ? 0 : 1);
+        }
+    }
+}
