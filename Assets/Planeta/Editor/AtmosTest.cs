@@ -463,8 +463,8 @@ namespace Planeta
                 for (int b = 0; b < nb; b++)
                 {
                     if (oN[b] < 1) continue;
-                    double on = oN[b], sw = oSw[b] / on, lw = oLw[b] / on, le = oLe[b] / on, net = oNet[b] / on;
-                    sb.AppendLine($"{-85 + 10 * b,+5} {sw,6:0} {lw,6:0} {-le,6:0} {-(sw + lw - le - net),6:0} {net,6:+0;-0}");
+                    double oNb = oN[b], oSwB = oSw[b] / oNb, oLwB = oLw[b] / oNb, oLeB = oLe[b] / oNb, oNetB = oNet[b] / oNb;
+                    sb.AppendLine($"{-85 + 10 * b,+5} {oSwB,6:0} {oLwB,6:0} {-oLeB,6:0} {-(oSwB + oLwB - oLeB - oNetB),6:0} {oNetB,6:+0;-0}");
                 }
                 Log(sb.ToString());
                 Log($"médias globais: Ts {gTs / gArea - 273.15:0.0} °C (Terra ~15), OLR {gOlr / gArea:0} W/m² (Terra ~240), albedo planetário {gRef / gIns:0.000} (Terra ~0,30), " +
