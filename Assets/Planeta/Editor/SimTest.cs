@@ -55,6 +55,7 @@ namespace Planeta
             if (float.TryParse(Environment.GetEnvironmentVariable("PLANETA_INV_SUN"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float isun)) climate.InversionSunWm2 = isun;
             if (Environment.GetEnvironmentVariable("PLANETA_ADV_CONS") == "1") climate.ConservativeAdvection = true;
             if (Environment.GetEnvironmentVariable("PLANETA_EK_SPLIT") == "1") climate.EkmanHeatSplit = true;
+            if (Environment.GetEnvironmentVariable("PLANETA_EDGE_FLUX") == "1") climate.UseEdgeFlux = true;
             if (Environment.GetEnvironmentVariable("PLANETA_MLD") == "1") climate.SeasonalMixedLayer = true;
             if (float.TryParse(Environment.GetEnvironmentVariable("PLANETA_MLD_MIN"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float mldm)) climate.MldMinFrac = mldm;
             if (float.TryParse(Environment.GetEnvironmentVariable("PLANETA_COAST"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float coast)) climate.CoastDiffFactor = coast;

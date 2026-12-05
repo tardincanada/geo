@@ -598,6 +598,52 @@ namespace Planeta
             return (float)(sum / 1e6);
         }
 
+        // ---------- Vazão pelas arestas de uma malha mais grossa (para o clima) ----------
+        int[][] _coarseEdgeFine; CubeGrid _coarseGrid;
+
+        /// <summary>
+        /// Vazão da camada de cima (m³/s, para fora) por aresta da malha grossa (N/2), somando as arestas finas que ficam
+        /// sobre ela. Conserva o volume: a divergência na malha grossa é a mesma do oceano (só muda onde a camada sobe/desce).
+        /// </summary>
+        public void CoarseEdgeFlux(CubeGrid coarse, float[] outQ)
+        {
+            var g = Grid;
+            if (_coarseGrid != coarse)
+            {
+                _coarseGrid = coarse;
+                _coarseEdgeFine = new int[4 * coarse.CellCount][];
+                var tmp = new System.Collections.Generic.List<int>[4 * coarse.CellCount];
+                for (int fc = 0; fc < Cells; fc++)
+                {
+                    int cc = coarse.Parent(g, fc);
+                    for (int e = 0; e < 4; e++)
+                    {
+                        int fs = 4 * fc + e, fn = g.Nb[fs];
+                        int cn = coarse.Parent(g, fn);
+                        if (cn == cc) continue;
+                        for (int ce = 0; ce < 4; ce++)
+                            if (coarse.Nb[4 * cc + ce] == cn) { (tmp[4 * cc + ce] ??= new System.Collections.Generic.List<int>()).Add(fs); break; }
+                    }
+                }
+                for (int k = 0; k < tmp.Length; k++) _coarseEdgeFine[k] = tmp[k]?.ToArray() ?? Array.Empty<int>();
+            }
+            float R = (float)RadiusM;
+            for (int k = 0; k < outQ.Length; k++)
+            {
+                double q = 0;
+                foreach (int s in _coarseEdgeFine[k])
+                {
+                    int c = s >> 2, e = s & 3, j = g.Nb[s];
+                    if (!Ocean[c] || !Ocean[j]) continue;
+                    int va = g.CellVert[s], vb = g.CellVert[4 * c + (e + 1) % 4];
+                    float vn = 0.5f * ((VelX[va] + VelX[vb]) * g.ENx[s] + (VelY[va] + VelY[vb]) * g.ENy[s] + (VelZ[va] + VelZ[vb]) * g.ENz[s]);
+                    float thick = Math.Max(0f, H0 + 0.5f * (Hd[c] + Hd[j]));
+                    q += vn * g.EdgeLen[s] * R * thick;
+                }
+                outQ[k] = (float)q;
+            }
+        }
+
         public void UpdateDiagnostics() => Amoc26Sv = NorthwardTransportSv(26.5f, -82f, -12f);
     }
 }

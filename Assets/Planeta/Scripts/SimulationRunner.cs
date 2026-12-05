@@ -450,6 +450,7 @@ namespace Planeta
 
         public static void SampleOcean(OceanModel ocean, ClimateModel climate, int[] map)
         {
+            if (climate.UseEdgeFlux) ocean.CoarseEdgeFlux(climate.Grid, climate.OceanEdgeQ);
             for (int c = 0; c < climate.Count; c++)
             {
                 int v = map[c];

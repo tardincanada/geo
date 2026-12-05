@@ -217,6 +217,14 @@ namespace Planeta
         /// Nos trópicos isso leva calor para os polos nos dois hemisférios, como no oceano real. Só com a advecção conservativa.
         /// </summary>
         public bool EkmanHeatSplit = false;
+        /// <summary>
+        /// Usa a vazão do oceano somada pelas arestas (conserva o volume) em vez da velocidade de um ponto no centro da célula.
+        /// O ponto único não fecha na malha do clima e criava 10-30 Sv líquidos para o norte em todas as latitudes. Só com a advecção conservativa.
+        /// </summary>
+        public bool UseEdgeFlux = false;
+        /// <summary>Vazão da camada de cima por aresta (m³/s, para fora), vinda do oceano.</summary>
+        public float[] OceanEdgeQ;
+        const float OceanLayerRef = 400f;   // espessura de referência da camada do oceano (m): vazão x (60 m x OceanHeatFactor / 400) leva calor
         /// <summary>Temperatura da água de baixo: T + exp(-termoclina/escala) x (água funda - T).</summary>
         public float SubT(int i, float ti) => ti + (float)Math.Exp(-Math.Max(50f, ThermoclineDepth[i]) / UpwellScaleM) * ((AtmosphereFluxes ? UpwellTAtm : UpwellT) - ti);
 
@@ -236,6 +244,12 @@ namespace Planeta
                     float un = 0.5f * ((OceanVX[i] + OceanVX[j]) * Grid.ENx[s] + (OceanVY[i] + OceanVY[j]) * Grid.ENy[s] + (OceanVZ[i] + OceanVZ[j]) * Grid.ENz[s]);
                     float c = OceanHeatFactor * Math.Min(_carryFrac[i], _carryFrac[j]);
                     float f = un * c * _advW[s];          // taxa de volume (1/s, numa coluna de 60 m) saindo pela aresta
+                    if (UseEdgeFlux)
+                    {
+                        // vazão do oceano pela aresta (já conserva o volume), na mesma escala da camada que leva calor
+                        f = OceanEdgeQ[s] * (c * MixDepth / OceanLayerRef) / (float)(Grid.Area[i] * RadiusM * RadiusM * MixDepth);
+                        un = OceanEdgeQ[s];
+                    }
                     float tj = IceThick[j] > 0f ? Tf : T[j];
                     if (EkmanHeatSplit)
                     {
@@ -429,7 +443,7 @@ namespace Planeta
             Grid = grid; Count = grid.CellCount;
             T = new float[Count]; SurfaceT = new float[Count]; AirT = new float[Count]; Albedo = new float[Count]; Frozen = new float[Count];
             SnowLand = new float[Count]; IceSea = new float[Count]; IceThick = new float[Count]; AnnualMean = new float[Count]; Insolation = new float[Count];
-            OceanVX = new float[Count]; OceanVY = new float[Count]; OceanVZ = new float[Count]; EkmanX = new float[Count]; EkmanY = new float[Count]; EkmanZ = new float[Count]; Upwelling = new float[Count]; ThermoclineDepth = new float[Count];
+            OceanVX = new float[Count]; OceanVY = new float[Count]; OceanVZ = new float[Count]; EkmanX = new float[Count]; EkmanY = new float[Count]; EkmanZ = new float[Count]; OceanEdgeQ = new float[4 * Count]; Upwelling = new float[Count]; ThermoclineDepth = new float[Count];
             for (int c = 0; c < Count; c++) ThermoclineDepth[c] = 400f;
             _next = new float[Count]; _annualAcc = new float[Count]; _snowCov = new float[Count]; _openSea = new float[Count];
             _mixFrac = new float[Count]; _carryFrac = new float[Count]; _deepFrac = new float[Count]; _depth = new float[Count];
@@ -590,6 +604,7 @@ namespace Planeta
             Add(SolarConstant); Add(Co2Ppm); Add((float)RadiusM); Add(WindSpeed); Add(RotationSign); Add(OceanHeatFactor); Add(DeepOceanHeat); Add(UpwellT); Add(UpwellScaleM); Add(StartT != null ? 1f : 0f); Add(InversionDecoupling); Add(CoastDiffFactor); Add(SurfaceInversionK); Add(InversionSunWm2); Add(UpwellFactor);
             if (ConservativeAdvection) Add(4f);   // só na chave quando ligada
             if (EkmanHeatSplit) Add(5f);
+            if (UseEdgeFlux) Add(6f);
             if (SeasonalMixedLayer) { Add(3f); Add(MldMinFrac); Add(MldShoalDays); Add(MldDeepenDays); Add(MldStratT); }   // só na chave quando ligada
             if (BasinSillM > 0f) { Add(2f); Add(BasinSillM); Add(BasinColdFrac); Add(BasinMaxFrac); }   // bacias no modo simples (só na chave quando ligado)
             if (AtmosphereFluxes) { Add(1f); Add(OceanDiffusion); Add(ChannelBlock); Add(IceDiffBlock); Add(ChannelWidenDeg); Add(UpwellTAtm); Add(ChannelTaperDeg); Add(BasinSillM); if (ConsAtm) Add(4f); }   // só entra na chave quando ligado: não invalida as partidas salvas sem atmosfera

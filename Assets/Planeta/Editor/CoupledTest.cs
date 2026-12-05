@@ -101,6 +101,7 @@ namespace Planeta
             if (Environment.GetEnvironmentVariable("PLANETA_MLD") == "1") climate.SeasonalMixedLayer = true;
             if (Environment.GetEnvironmentVariable("PLANETA_ADV_CONS") == "1") climate.ConservativeAdvection = true;
             if (Environment.GetEnvironmentVariable("PLANETA_EK_SPLIT") == "1") climate.EkmanHeatSplit = true;
+            if (Environment.GetEnvironmentVariable("PLANETA_EDGE_FLUX") == "1") climate.UseEdgeFlux = true;
             if (float.TryParse(Environment.GetEnvironmentVariable("PLANETA_EKMAN"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float ekf)) climate.UpwellFactor = ekf;
             climate.MldMinFrac = Env("PLANETA_MLD_MIN", climate.MldMinFrac);
             climate.UpdateChannels();

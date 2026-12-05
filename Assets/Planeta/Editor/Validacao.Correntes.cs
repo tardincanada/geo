@@ -90,6 +90,13 @@ namespace Planeta
                         float t = cl.IceThick[up] > 0f ? -1.8f : cl.T[up];
                         float carry = _carryDepth * (_carry != null ? Math.Min(_carry[c], _carry[j]) : 1f);
                         double v = carry * un * cg.EdgeLen[s] * Rc;
+                        if (cl.UseEdgeFlux)
+                        {
+                            // mesma vazão que o clima usa (somada pelas arestas do oceano)
+                            v = cl.OceanEdgeQ[s] * carry / 400.0;
+                            up = v > 0 ? c : j;
+                            t = cl.IceThick[up] > 0f ? -1.8f : cl.T[up];
+                        }
                         double q = 4.0e6 * v * t;
                         if (cl.EkmanHeatSplit)
                         {
