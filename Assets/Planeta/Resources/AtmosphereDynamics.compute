@@ -71,7 +71,8 @@ float StrFrac, StrKappa, StrPresN;
 float QAdvV;
 float DryPresN;
 float SeaHeatLogN;
-float BmSrcDry;   // correção logarítmica do coeficiente de calor/evaporação do mar   // opacidade dos gases bem misturados ~ sigma^DryPresN   // transporte vertical da umidade: 0 contra o vento, 1 van Leer
+float BmSrcDry;
+float LtsRainMax;   // estratos pela estabilidade só onde chove menos que isso (mm/dia)   // correção logarítmica do coeficiente de calor/evaporação do mar   // opacidade dos gases bem misturados ~ sigma^DryPresN   // transporte vertical da umidade: 0 contra o vento, 1 van Leer
 float EvapScale;
 float HsRad;          // 1: a radiação não aquece o ar (só a superfície); o ar relaxa para o perfil do Held-Suarez (teste híbrido)      // multiplica a evaporação da superfície (1 normal; 0 = planeta seco, para testes)   // faixa forte do vapor (rotação, 6,3 µm): fração do espectro e absorção (m²/kg); 0 desliga
 float VegOn;          // 1: vegetação por célula (floresta, campo, chão nu) muda raízes, albedo e rugosidade
@@ -521,12 +522,12 @@ void PhysicsCells(uint3 id : SV_DispatchThreadID)
     if (ConvCloud > 0 && prevP > 0.2) cLow = max(cLow, ConvCloud * saturate(0.245 + 0.125 * log(prevP)));
     // estratos a oeste dos continentes: ar quente por cima de ar frio do mar segura a umidade numa camada nublada
     float pAvg = LandRW[c].x;   // no mar, land.x guarda a chuva média de ~3 dias (mm/dia); a terra usa x para o solo
-    if (LtsCloud > 0 && kind < 0.5 && SstIn[c] > SeaIceT + 0.05 && pAvg < 1.5)   // só onde o ar desce e quase não chove
+    if (LtsCloud > 0 && kind < 0.5 && SstIn[c] > SeaIceT + 0.05 && pAvg < LtsRainMax)   // só onde quase não chove (LtsRainMax mm/dia; acima disso a nuvem vem da UR)
     {
         int k7 = 0; float dmin = 1;
         [unroll] for (int kq = 0; kq < K; kq++) { float dd = abs(SigmaMid[kq] - 0.7); if (dd < dmin) { dmin = dd; k7 = kq; } }
         float lts = T[k7] / ex[k7] - T[K - 1] / ex[K - 1];
-        cLow = max(cLow, LtsCloud * saturate(0.057 * lts - 0.5573) * saturate(1.5 - pAvg));
+        cLow = max(cLow, LtsCloud * saturate(0.057 * lts - 0.5573) * saturate((LtsRainMax - pAvg) / LtsRainMax * 1.5));
     }
     float cloud = 1 - (1 - cLow) * (1 - cHigh);
 
