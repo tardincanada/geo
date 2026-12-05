@@ -411,6 +411,23 @@ namespace Planeta
                 if (atm.HeatDiag)
                 {
                     var hb = atm.ReadHeatBudget();
+                    {
+                        // nuvens baixas e altas (espaços 6 e 7): média simples e pesada pelo sol, e refletividade pesada pelo sol
+                        sb.Clear();
+                        sb.AppendLine("nuvens por faixa, segunda metade: parte baixa/alta da soma (sem peso) | baixa, alta e refletividade pesadas pelo sol");
+                        for (int b = 0; b < nb; b++)
+                        {
+                            double lo = 0, hi = 0, loS = 0, hiS = 0, sS = 0, rS = 0;
+                            for (int c = 0; c < atm.NC; c++)
+                            {
+                                if (Band(g.Lat[c]) != b) continue;
+                                var v0 = hb[(0 * 2 + 1) * atm.NC + c]; var v1 = hb[(1 * 2 + 1) * atm.NC + c]; var v2 = hb[(2 * 2 + 1) * atm.NC + c];
+                                loS += v0.z; hiS += v0.w; sS += v1.z; rS += v1.w; lo += v2.z; hi += v2.w;
+                            }
+                            sb.AppendLine($"{-85 + 10 * b,+5}  baixa/alta {lo / Math.Max(1e-9, lo + hi):0.00}/{hi / Math.Max(1e-9, lo + hi):0.00} | sol: baixa {loS / Math.Max(1e-9, sS):0.00} alta {hiS / Math.Max(1e-9, sS):0.00} refl {rS / Math.Max(1e-9, sS):0.00}");
+                        }
+                        Log(sb.ToString());
+                    }
                     string[] pn = { "radiação", "chão e camada limite", "condensação em grande escala e orográfica", "Betts-Miller", "Manabe", "convecção seca", "reevaporação da chuva" };
                     for (int pi = 0; pi < pn.Length; pi++)
                     {
