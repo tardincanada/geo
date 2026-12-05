@@ -16,6 +16,9 @@ namespace Planeta
         const int TexW = 360, TexH = 180;   // textura lat-lon que o shader lê; cada texel aponta para uma célula
         Material _mat;
         int[] _texClimate, _texOcean, _texV;   // por texel: célula do clima, célula do oceano, 4 vértices do oceano
+        int[] _texCV; float[] _texCW;          // por texel: 4 vértices do clima e pesos (neve e gelo interpolados, sem a malha)
+        CubeGrid _climateGrid;
+        float[] _vSnow, _vMelt;
         int[] _texClimateGeo;                  // por texel: célula do clima na geografia de sempre (sem girar o eixo), para comparar com a Terra
         float[] _texW;                         // 4 pesos por texel
         double _lastDay = -1; DataLayer _lastLayer; bool _lastAnnual;
@@ -194,6 +197,8 @@ namespace Planeta
         public void SetGrids(CubeGrid climate, CubeGrid ocean, Scenario scenario = null)
         {
             int n = TexW * TexH;
+            _climateGrid = climate; _texCV = new int[4 * n]; _texCW = new float[4 * n];
+            _vSnow = new float[climate.VertexCount]; _vMelt = new float[climate.VertexCount];
             _texClimate = new int[n]; _texOcean = new int[n]; _texV = new int[4 * n]; _texW = new float[4 * n]; _texClimateGeo = new int[n];
             for (int r = 0; r < TexH; r++)
             for (int c = 0; c < TexW; c++)
@@ -203,7 +208,10 @@ namespace Planeta
                 double lat = glat, lon = glon;
                 if (scenario != null) scenario.GeoToPhys(glat, glon, out lat, out lon);
                 int k = r * TexW + c;
-                _texClimate[k] = climate.LocateLatLon(lat, lon, out _, out _);
+                int cc = climate.LocateLatLon(lat, lon, out float ci, out float cj);
+                _texClimate[k] = cc;
+                for (int q = 0; q < 4; q++) _texCV[4 * k + q] = climate.CellVert[4 * cc + q];
+                _texCW[4 * k] = (1 - ci) * (1 - cj); _texCW[4 * k + 1] = ci * (1 - cj); _texCW[4 * k + 2] = ci * cj; _texCW[4 * k + 3] = (1 - ci) * cj;
                 _texClimateGeo[k] = climate.LocateLatLon(glat, glon, out _, out _);
                 int oc = ocean.LocateLatLon(lat, lon, out float fi, out float fj);
                 _texOcean[k] = oc;
@@ -348,6 +356,20 @@ namespace Planeta
             _lastDay = m.Day; _lastLayer = layer; _lastAnnual = m.HasAnnualMean;
             float[] T = m.SurfaceT;
             float[] annual = m.HasAnnualMean ? m.AnnualMean : m.SurfaceT;
+            // neve e manto que derreteu: das células para os vértices, interpolados em cada texel (bordas sem blocos)
+            var cg = _climateGrid;
+            for (int v = 0; v < cg.VertexCount; v++)
+            {
+                float ss = 0f, sm = 0f; int nk = 0;
+                for (int q = 0; q < 4; q++)
+                {
+                    int c = cg.VCells[4 * v + q]; if (c < 0) continue;
+                    ss += m.SnowLand[c];
+                    sm += m.Ice0[c] > 100f ? Mathf.Clamp01(1f - m.IceH[c] / 100f) : 0f;
+                    nk++;
+                }
+                _vSnow[v] = nk > 0 ? ss / nk : 0f; _vMelt[v] = nk > 0 ? sm / nk : 0f;
+            }
             for (int k = 0; k < _simPixels.Length; k++)
             {
                 int i = _texClimate[k];
@@ -387,8 +409,9 @@ namespace Planeta
                 }
                 // g = neve sobre terra, a = gelo sobre o mar; o shader escolhe pela máscara de alta resolução
                 // manto de gelo que derreteu: a imagem do relevo ainda mostra gelo; g < 0 pede rocha exposta
-                float g = m.SnowLand[i];
-                if (m.Ice0[i] > 100f && m.IceH[i] < 100f && g < 0.05f) g = -(1f - m.IceH[i] / 100f);
+                float g = 0f, melt = 0f;
+                for (int q = 0; q < 4; q++) { float w = _texCW[4 * k + q]; int vv = _texCV[4 * k + q]; g += w * _vSnow[vv]; melt += w * _vMelt[vv]; }
+                if (melt > 0.05f && g < 0.05f) g = -melt;
                 _simPixels[k] = new Color(v, g, ins / 500f, m.IceSea[i]);
             }
             _simTex.SetPixels(_simPixels);
