@@ -46,13 +46,13 @@ namespace Planeta
         // ---------- Radiação, superfície, água, convecção ----------
         public float Lv = 2.501e6f, Ls = 2.834e6f, Lf = 3.34e5f, Rv = 461.5f;
         public float RefClear = 0.08f;        // sol refletido pelo ar limpo
-        public float CloudAlb = 0.35f;        // refletividade de uma cobertura total de nuvens (2026-12-04, com a convecção nova: CERES)
+        public float CloudAlb = 0.32f;        // refletividade de uma cobertura total de nuvens (2026-12-04: 0,32 com RhCloudHigh 0,80, OLR e SW perto do CERES)
         public float AbsSwDry = 0.08f, AbsSwVap = 0.28f;   // calibrado contra o CERES (sol no chão 181 contra 187 W/m²)
         public float TauDry = 0.8f;           // infravermelho dos gases bem misturados com CO2 de 280 ppm (0,8 com DryPresN 1, 2026-12-04)
         public float TauCo2PerLn = 0.2f;      // acréscimo por ln(CO2/280)
-        public float KappaVap = 0.025f;       // m²/kg de vapor (0,045 antes da faixa forte, 2026-12-04)
+        public float KappaVap = 0.04f;        // m²/kg de vapor (0,04 em 2026-12-04: o ar úmido perto do mar devolve o infravermelho real)
         public float CloudTau = 1.5f;
-        public float RhCloud = 0.62f, RhCloudHigh = 0.70f, RhConv = 1.0f;   // RhConv 1: Manabe desligado (esquentava 500 hPa); 0,62/0,70 com o vapor sem vazamento (QAdvV 1): OLR e SW perto do CERES
+        public float RhCloud = 0.62f, RhCloudHigh = 0.80f, RhConv = 1.0f;   // RhConv 1: Manabe desligado (esquentava 500 hPa); 0,62/0,70 com o vapor sem vazamento (QAdvV 1): OLR e SW perto do CERES
         public float CdSea = 1.3e-3f, CdLand = 3e-3f, Gust = 2f;
         /// <summary>Multiplica o arrasto só no vento de baixo (calor e evaporação ficam com o coeficiente cheio).</summary>
         public float DragScale = 1f;
@@ -145,7 +145,7 @@ namespace Planeta
         public float FreezeDryQ = 0.003f;   // ligado: inverno polar com céu aberto (AMIP: RMS terra DJF 5,5 → 4,1)
         CubeTerrain _terrain;
         ComputeBuffer _block, _oro;
-        public float WinFrac = 0.12f, WinKappa = 0.02f, WinTauDry = 0.05f;
+        public float WinFrac = 0.12f, WinKappa = 0.1f, WinTauDry = 0.05f;
         /// <summary>Faixa forte do vapor no infravermelho: fração do espectro (0 desliga) e absorção (m²/kg). Leva o resfriamento para o meio da troposfera.</summary>
         public float StrFrac = 0.3f, StrKappa = 1f;   // 2026-12-04: resfriamento a 500 hPa nas latitudes médias, tempestades do sul +25%
         /// <summary>Multiplica a evaporação da superfície (0 = atmosfera seca, para testes de diagnóstico).</summary>
@@ -156,7 +156,7 @@ namespace Planeta
         /// <summary>Opacidade dos gases bem misturados por camada proporcional a sigma^DryPresN (0 = uniforme em sigma).</summary>
         public float DryPresN = 1f;
         /// <summary>Calor sensível e evaporação do mar: CdSea (de 10 m) vezes [ln(10/z0)/ln(z/z0)]^n com o vento da camada de baixo (0 = sem correção).</summary>
-        public float SeaHeatLogN = 0f;
+        public float SeaHeatLogN = 1f;
         /// <summary>Betts-Miller: 1 = a camada de baixo (origem da parcela) também relaxa para BmRh; 0 = só as de cima (a camada de mistura fica úmida como a real).</summary>
         public float BmSrcDry = 1f;
         public float EvapScale = 1f;
