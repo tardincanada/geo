@@ -103,6 +103,11 @@ namespace Planeta
             atm.StrPresN = Env("PLANETA_ATMOS_STRPRES", atm.StrPresN);
             atm.QAdvV = Env("PLANETA_ATMOS_QADVV", atm.QAdvV);
             atm.DryPresN = Env("PLANETA_ATMOS_DRYPRES", atm.DryPresN);
+            atm.SeaHeatLogN = Env("PLANETA_ATMOS_SEAHEATLOG", atm.SeaHeatLogN);
+            atm.BmSrcDry = Env("PLANETA_ATMOS_BMSRCDRY", atm.BmSrcDry);
+            atm.LtsRainMax = Env("PLANETA_ATMOS_LTSRAIN", atm.LtsRainMax);
+            atm.CloudMuK = Env("PLANETA_ATMOS_CLOUDMU", atm.CloudMuK);
+            atm.BmRh = Env("PLANETA_ATMOS_BMRH", atm.BmRh);
             atm.EvapScale = Env("PLANETA_ATMOS_EVAP", atm.EvapScale);
             atm.HsRad = Environment.GetEnvironmentVariable("PLANETA_ATMOS_HSRAD") == "1";
             atm.VapPresN = Env("PLANETA_ATMOS_VAPPRES", atm.VapPresN);
@@ -132,7 +137,7 @@ namespace Planeta
             double mass0 = atm.TotalMass();
             Log($"--- {(hs ? "Held-Suarez" : "física real, mar prescrito")}, rotação {(sign > 0 ? "normal" : "INVERTIDA")}, {days} dias, passo {dt} s, " +
                 $"{g.CellCount} células, {AtmosphereModel.Layers} camadas, relevo {(flat ? "não" : "sim")}; " +
-                $"tauDry {atm.TauDry}, kVap {atm.KappaVap}, faixa forte {atm.StrFrac} kappa {atm.StrKappa} pressão {atm.StrPresN}, umidade vertical {atm.QAdvV}, gases x pressão {atm.DryPresN}, vapor x pressão {atm.VapPresN}, nuvens alb {atm.CloudAlb} tau {atm.CloudTau} UR baixas {atm.RhCloud} altas {atm.RhCloudHigh}, UR conv {atm.RhConv}, cúmulos {atm.ConvCloud}, entranhamento {atm.BmEntrain} topo puro {atm.BmTopPure} correção livre {atm.BmOffFree}, neve alb {atm.AlbSnow} C {atm.CSnow:0}, ar estável K {atm.StableK} mín {atm.StableMin}, camada limite até sigma {atm.PblSigma} ---");
+                $"tauDry {atm.TauDry}, kVap {atm.KappaVap}, faixa forte {atm.StrFrac} kappa {atm.StrKappa} pressão {atm.StrPresN}, umidade vertical {atm.QAdvV}, gases x pressão {atm.DryPresN}, troca mar log {atm.SeaHeatLogN}, BM seca origem {atm.BmSrcDry} UR {atm.BmRh}, estratos até chuva {atm.LtsRainMax}, nuvem x sol {atm.CloudMuK}, cúmulos {atm.ConvCloud}, vapor x pressão {atm.VapPresN}, nuvens alb {atm.CloudAlb} tau {atm.CloudTau} UR baixas {atm.RhCloud} altas {atm.RhCloudHigh}, UR conv {atm.RhConv}, cúmulos {atm.ConvCloud}, entranhamento {atm.BmEntrain} topo puro {atm.BmTopPure} correção livre {atm.BmOffFree}, neve alb {atm.AlbSnow} C {atm.CSnow:0}, ar estável K {atm.StableK} mín {atm.StableMin}, camada limite até sigma {atm.PblSigma} ---");
 
             int L = AtmosphereModel.Layers;
             const int nb = 18;
@@ -147,6 +152,7 @@ namespace Planeta
             int[] edK = { 4, 6 };   // sigma 0,51 e 0,835
             var edTT = new double[2, nb]; var edN = new double[2, nb]; var edQT = new double[2, nb, 7]; var tvAll = new double[L, nb]; var vtAll = new double[L, nb]; var rhAll = new double[L, nb]; var tAll = new double[L, nb]; var qAll = new double[L, nb];
             var pr = new double[nb]; var evap = new double[nb]; var cld = new double[nb]; var pwb = new double[nb];
+            var oSw = new double[nb]; var oLw = new double[nb]; var oLe = new double[nb]; var oNet = new double[nb]; var oN = new double[nb];   // balanço na superfície do mar
             double gTs = 0, gOlr = 0, gIns = 0, gRef = 0, gArea = 0, gNet = 0, gP = 0, gE = 0, gC = 0, gPw = 0;
             int stepsPerDay = Mathf.RoundToInt(86400f / dt);
             int total = Mathf.RoundToInt(days * stepsPerDay);
@@ -317,6 +323,7 @@ namespace Planeta
                     olr[b] += d1.y; refl[b] += d2.w; ins[b] += atm.InsolationTop[c];
                     var d3 = atm.SfcDiag3[c];
                     pr[b] += d3.x; evap[b] += d3.y; cld[b] += d3.z; pwb[b] += d3.w;
+                    if (atm.SurfaceKind[c] < 0.5f) { oSw[b] += d2.x; oLw[b] += d2.y; oLe[b] += 2.5e6 * d3.y; oNet[b] += d2.z; oN[b]++; }
                     double a = g.Area[c];
                     gTs += d1.x * a; gOlr += d1.y * a; gIns += atm.InsolationTop[c] * a; gRef += d2.w * a; gNet += d2.z * a; gArea += a;
                     gP += d3.x * a; gE += d3.y * a; gC += d3.z * a; gPw += d3.w * a;
@@ -454,6 +461,15 @@ namespace Planeta
                                   $"{uSfc[b] / n0,7:0.0} {vSfc[b] / n0,7:0.00}  {ts[0, b] / c0 - 273.15,6:0.0} {ts[1, b] / Math.Max(1, nC[1, b]) - 273.15,7:0.0} {ts[2, b] / Math.Max(1, nC[2, b]) - 273.15,7:0.0} " +
                                   $"{tair[b] / c0 - 273.15,6:0.0} {olr[b] / c0,6:0} {refl[b] / Math.Max(1e-6, ins[b]),7:0.00} " +
                                   $"{pr[b] / c0 * 86400,6:0.0} {evap[b] / c0 * 86400,5:0.0} {cld[b] / c0,7:0.00} {pwb[b] / c0,5:0}");
+                }
+                Log(sb.ToString());
+                sb.Clear();
+                sb.AppendLine("superfície do mar por latitude (segunda metade, W/m², positivo = para o mar): sol absorvido, infravermelho líquido, latente, sensível, líquido");
+                for (int b = 0; b < nb; b++)
+                {
+                    if (oN[b] < 1) continue;
+                    double oNb = oN[b], oSwB = oSw[b] / oNb, oLwB = oLw[b] / oNb, oLeB = oLe[b] / oNb, oNetB = oNet[b] / oNb;
+                    sb.AppendLine($"{-85 + 10 * b,+5} {oSwB,6:0} {oLwB,6:0} {-oLeB,6:0} {-(oSwB + oLwB - oLeB - oNetB),6:0} {oNetB,6:+0;-0}");
                 }
                 Log(sb.ToString());
                 Log($"médias globais: Ts {gTs / gArea - 273.15:0.0} °C (Terra ~15), OLR {gOlr / gArea:0} W/m² (Terra ~240), albedo planetário {gRef / gIns:0.000} (Terra ~0,30), " +

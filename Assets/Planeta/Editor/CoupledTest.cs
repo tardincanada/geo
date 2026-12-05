@@ -137,6 +137,11 @@ namespace Planeta
             atm.StrPresN = Env("PLANETA_ATMOS_STRPRES", atm.StrPresN);
             atm.QAdvV = Env("PLANETA_ATMOS_QADVV", atm.QAdvV);
             atm.DryPresN = Env("PLANETA_ATMOS_DRYPRES", atm.DryPresN);
+            atm.SeaHeatLogN = Env("PLANETA_ATMOS_SEAHEATLOG", atm.SeaHeatLogN);
+            atm.BmSrcDry = Env("PLANETA_ATMOS_BMSRCDRY", atm.BmSrcDry);
+            atm.LtsRainMax = Env("PLANETA_ATMOS_LTSRAIN", atm.LtsRainMax);
+            atm.CloudMuK = Env("PLANETA_ATMOS_CLOUDMU", atm.CloudMuK);
+            atm.BmRh = Env("PLANETA_ATMOS_BMRH", atm.BmRh);
             atm.VapPresN = Env("PLANETA_ATMOS_VAPPRES", atm.VapPresN);
             atm.KappaVap = Env("PLANETA_ATMOS_KVAP", atm.KappaVap);
             atm.Diurnal = Environment.GetEnvironmentVariable("PLANETA_ATMOS_DIURNAL") == "1";
@@ -202,6 +207,7 @@ namespace Planeta
                 for (int m = 0; m < 12; m++) { Array.Clear(modM[m], 0, atm.NC); Array.Clear(modIce[m], 0, atm.NC); modN[m] = 0; }
                 var janSum = new double[cities.Length]; var julSum = new double[cities.Length]; int janN = 0, julN = 0;
                 var tauE = new double[nb]; var tauA = new double[nb];
+                var u835 = new double[nb]; var u835N = new double[nb];   // vento leste perto do chão (sigma 0,835), a cada 5 dias
                 var prJJA = new double[atm.NC]; var prDJF = new double[atm.NC]; int nJJA = 0, nDJF = 0;
                 var gulf = new (string n, float lat, float lon)[] { ("Houston", 29.8f, -95.4f), ("Nova Orleans", 30.0f, -90.1f), ("Tampa", 28.0f, -82.5f), ("Monterrey", 25.7f, -100.3f) };
                 // vento de baixo no inverno (dez-fev): planícies e costa do Golfo; de onde vem o frio
@@ -335,6 +341,16 @@ namespace Planeta
                             int b = Band(g.VLat[v]);
                             tauE[b] += e; tauA[b] += 1;
                         }
+                        if ((h / 24) % 5 == 0)
+                        {
+                            atm.ReadBack();
+                            for (int v = 0; v < atm.NV; v++)
+                            {
+                                atm.WindEN(AtmosphereModel.Layers - 2, v, out float ue, out _);
+                                int b = Band(g.VLat[v]);
+                                u835[b] += ue; u835N[b] += 1;
+                            }
+                        }
                         n++;
                     }
                     if (h % (24 * 30) == 0 && h > 0)
@@ -349,6 +365,9 @@ namespace Planeta
                 var ts = new System.Text.StringBuilder("  tensão do vento leste média por faixa (N/m², 85S..85N):");
                 for (int b = 0; b < nb; b++) ts.Append($" {(b * 10 - 85):0}:{tauE[b] / Math.Max(1, tauA[b]):0.000}");
                 Log(ts.ToString());
+                var us = new System.Text.StringBuilder("  vento leste sigma 0,835 médio por faixa (m/s, 85S..85N):");
+                for (int b = 0; b < nb; b++) us.Append($" {(b * 10 - 85):0}:{u835[b] / Math.Max(1, u835N[b]):0.0}");
+                Log(us.ToString());
                 var zb = new System.Text.StringBuilder("  por faixa (85S..85N) T sup média anual °C / fração de gelo no mar / calor para o mar aberto W/m²:");
                 for (int b = 0; b < nb; b++)
                     zb.Append($" {(b * 10 - 85):0}:{bandTs[b] / Math.Max(bandA[b], 1e-12):0.0}/{bandIce[b] / Math.Max(bandOA[b], 1e-12):0.00}/{bandHeat[b] / Math.Max(bandOA[b] - bandIce[b], 1e-12):0}");
