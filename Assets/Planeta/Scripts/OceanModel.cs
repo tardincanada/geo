@@ -264,6 +264,7 @@ namespace Planeta
             foreach (var b in BitConverter.GetBytes(UniformUpwelling ? 1f : 0f)) Add(b);
             for (int i = 0; i < Wet.Length; i++) Add(Wet[i] ? (byte)1 : (byte)0);
             Add(OmegaRadS >= 0 ? (byte)1 : (byte)0);
+            if (Math.Abs(Math.Abs(OmegaRadS) - 7.292e-5) > 1e-8) foreach (var b in BitConverter.GetBytes((float)Math.Abs(OmegaRadS))) Add(b);   // outra duração do dia (só na chave quando muda)
             Add(UsingObservedWind ? (byte)1 : (byte)0);
             if (AtmosphereCoupled) Add((byte)7);   // só entra na chave quando ligado
             if (MomentumAdvection) Add((byte)13);

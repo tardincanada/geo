@@ -44,6 +44,7 @@ namespace Planeta
             _relief = ReliefMap.LoadEarth();
             if (_relief == null) { Debug.LogWarning("Planeta: noaa_etopo não encontrado; editor de relevo desligado."); return; }
             _relief.PlanetRadiusM = GlobeRenderer.EarthRadiusM;
+            _earthRelief = _relief;
             _appliedVersion = _relief.Version;
             // planeta editado da última vez: volta com as mesmas edições (a física recebe o relevo
             // logo depois da partida da Terra e segue dali)
@@ -75,8 +76,36 @@ namespace Planeta
             }
         }
 
-        /// <summary>A física passa a usar o relevo do mapa mestre; o clima segue do estado atual.</summary>
-        static string EditsPath => System.IO.Path.Combine(Application.persistentDataPath, "relevo", "planeta_editado.bytes");
+        /// <summary>Relevo da Terra atual (com as edições dela); o de uma era fica em _relief enquanto ela está aberta.</summary>
+        ReliefMap _earthRelief;
+
+        /// <summary>Planeta editado: um arquivo para a Terra atual (e os cenários sobre ela) e um por era.</summary>
+        string EditsPath => System.IO.Path.Combine(Application.persistentDataPath, "relevo",
+            _scenario.Type == Scenario.Kind.Era ? $"planeta_editado_{_scenario.FileTag}.bytes" : "planeta_editado.bytes");
+
+        /// <summary>
+        /// Troca o mapa mestre ao mudar de cenário: o relevo da era (com as edições salvas dela) ou de volta o da Terra.
+        /// Chamado depois de _scenario mudar e antes de a simulação nova começar.
+        /// </summary>
+        void SwitchReliefForScenario()
+        {
+            if (_earthRelief == null) return;
+            if (_scenario.Type == Scenario.Kind.Era && _scenario.Era != null)
+            {
+                var m = ReliefMap.LoadEarth(_scenario.Era.Resource);
+                if (m == null) { Debug.LogWarning($"Planeta: relevo da era {_scenario.Era.Resource} não encontrado."); return; }
+                m.PlanetRadiusM = GlobeRenderer.EarthRadiusM;
+                if (!CleanRelief && System.IO.File.Exists(EditsPath)) m.LoadEdits(EditsPath);
+                _relief = m;
+                _globe.AttachRelief(_relief, true);
+            }
+            else if (_relief != _earthRelief)
+            {
+                _relief = _earthRelief;
+                _globe.AttachRelief(_relief);
+            }
+            _appliedVersion = _relief.Version;
+        }
         bool _editsLoaded;
         /// <summary>Testes: começa da Terra original e não grava edições (PLANETA_RELEVO_LIMPO=1).</summary>
         static bool CleanRelief => System.Environment.GetEnvironmentVariable("PLANETA_RELEVO_LIMPO") == "1";

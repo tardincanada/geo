@@ -26,10 +26,21 @@ namespace Planeta
         LineRenderer _cursor;
         const int CursorPts = 72;
 
-        /// <summary>Liga o mapa mestre: a partir daqui a textura e a malha seguem as edições.</summary>
-        public void AttachRelief(ReliefMap map)
+        /// <summary>
+        /// Relevo todo diferente da imagem de alta resolução (outra era): o globo inteiro usa as cores por altitude,
+        /// não só onde houve edição.
+        /// </summary>
+        bool _fullRelief;
+
+        /// <summary>Liga o mapa mestre: a partir daqui a textura e a malha seguem as edições.
+        /// fullRelief: o mapa não é a Terra da imagem (era geológica), então o globo inteiro usa as cores do relevo.</summary>
+        public void AttachRelief(ReliefMap map, bool fullRelief = false)
         {
             _relief = map;
+            _fullRelief = fullRelief;
+            if (_natTex != null) Destroy(_natTex);
+            if (_editTex != null) Destroy(_editTex);
+            if (_editMask != null) Destroy(_editMask);
             int w = map.W, h = map.H;
             _editPx = new Color32[w * h];
             _natPx = new Color32[w * h];
@@ -67,7 +78,7 @@ namespace Planeta
                     _editPx[ty * w + c] = Hypsometric(m, r, c, i, isSea, shade);
                     _natPx[ty * w + c] = Natural(m, i, isSea, shade);
                     // peso da edição: cresce com o tamanho da mudança, para a borda do pincel sumir suave na imagem
-                    _maskPx[ty * w + c] = (byte)Mathf.Clamp(Mathf.Abs(m.Delta[i]) / 300f * 255f, 0f, 255f);
+                    _maskPx[ty * w + c] = _fullRelief ? (byte)255 : (byte)Mathf.Clamp(Mathf.Abs(m.Delta[i]) / 300f * 255f, 0f, 255f);
                 }
             }
             _editTex.SetPixelData(_editPx, 0);
