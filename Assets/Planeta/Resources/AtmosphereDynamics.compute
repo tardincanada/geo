@@ -572,11 +572,12 @@ void PhysicsCells(uint3 id : SV_DispatchThreadID)
     float sw = S * (1 - refl);
     if (HeatDiag > 0)
     {
-        // diagnóstico das nuvens (espaços 6 e 7 do HeatW): camada 0 = nuvem baixa e alta pesadas pelo sol,
-        // camada 1 = sol e refletividade das nuvens pesada pelo sol, camada 2 = nuvem baixa e alta sem peso
-        HeatW[(0 * 2 + 1) * NC + c] += float4(0, 0, cLow * S, cHigh * S);
-        HeatW[(1 * 2 + 1) * NC + c] += float4(0, 0, S, refl * S);
-        HeatW[(2 * 2 + 1) * NC + c] += float4(0, 0, cLow, cHigh);
+        // diagnóstico das nuvens no espaço 6 (reevaporação, que só age na metade de baixo) das camadas 0-3:
+        // nuvem baixa x sol, nuvem alta x sol, sol, refletividade x sol (o w é a contagem de passos: não mexer)
+        HeatW[(0 * 2 + 1) * NC + c].z += cLow * S;
+        HeatW[(1 * 2 + 1) * NC + c].z += cHigh * S;
+        HeatW[(2 * 2 + 1) * NC + c].z += S;
+        HeatW[(3 * 2 + 1) * NC + c].z += refl * S;
     }
     float absFrac = AbsSwDry + AbsSwVap * pw / (pw + 15.0);
     float swSfcIn = sw * (1 - absFrac);
