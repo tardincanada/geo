@@ -156,7 +156,7 @@ namespace Planeta
         /// <summary>Opacidade dos gases bem misturados por camada proporcional a sigma^DryPresN (0 = uniforme em sigma).</summary>
         public float DryPresN = 1f;
         /// <summary>Calor sensível e evaporação do mar: CdSea (de 10 m) vezes [ln(10/z0)/ln(z/z0)]^n com o vento da camada de baixo (0 = sem correção).</summary>
-        public float SeaHeatLogN = 1f;
+        public float SeaHeatLogN = 2f;
         /// <summary>Betts-Miller: 1 = a camada de baixo (origem da parcela) também relaxa para BmRh; 0 = só as de cima (a camada de mistura fica úmida como a real).</summary>
         public float BmSrcDry = 1f;
         /// <summary>Estratos pela estabilidade (LtsCloud) só sobre mar com chuva média abaixo disto (mm/dia). 1,5 = antigo (subtrópicos); maior inclui as latitudes médias.</summary>
