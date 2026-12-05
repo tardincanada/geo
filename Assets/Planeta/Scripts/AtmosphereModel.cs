@@ -52,7 +52,7 @@ namespace Planeta
         public float TauCo2PerLn = 0.2f;      // acréscimo por ln(CO2/280)
         public float KappaVap = 0.04f;        // m²/kg de vapor (0,04 em 2026-12-04: o ar úmido perto do mar devolve o infravermelho real)
         public float CloudTau = 1.5f;
-        public float RhCloud = 0.62f, RhCloudHigh = 0.80f, RhConv = 1.0f;   // RhConv 1: Manabe desligado (esquentava 500 hPa); 0,62/0,70 com o vapor sem vazamento (QAdvV 1): OLR e SW perto do CERES
+        public float RhCloud = 0.75f, RhCloudHigh = 0.80f, RhConv = 1.0f;   // RhConv 1: Manabe desligado (esquentava 500 hPa); baixas 0,75 com BmOffFree 1 (camada de baixo úmida como a real, 2026-12-05)
         public float CdSea = 1.3e-3f, CdLand = 3e-3f, Gust = 2f;
         /// <summary>Multiplica o arrasto só no vento de baixo (calor e evaporação ficam com o coeficiente cheio).</summary>
         public float DragScale = 1f;
@@ -120,7 +120,7 @@ namespace Planeta
         public float BmTopPure = 1f;
         /// <summary>1 = a correção de energia do Betts-Miller vai só para as camadas da nuvem, não para a camada de baixo
         /// (de onde a parcela sai). Com 0 essa camada esquentava 6-7 K/dia nos trópicos com entranhamento.</summary>
-        public float BmOffFree = 0f;
+        public float BmOffFree = 1f;   // 2026-12-05: a camada de origem só perde vapor; sem isso o ar sobre o mar tropical ficava com UR 0,56 (real ~0,78)
         /// <summary>Diagnóstico: soma o aquecimento de cada camada por processo (radiação, chão e camada limite,
         /// condensação, Betts-Miller, Manabe, convecção seca, reevaporação). Ler com ReadHeatBudget.</summary>
         public bool HeatDiag;
@@ -163,7 +163,7 @@ namespace Planeta
         public float LtsRainMax = 1.5f;
         /// <summary>Refletividade das nuvens pelo ângulo do sol (duas correntes): CloudAlb vale para μ = 0,5; cada nuvem reflete
         /// t/(t + 2μ) com t = CloudMuK. 0 = desligado (refletividade fixa).</summary>
-        public float CloudMuK = 0f;
+        public float CloudMuK = 1f;
         public float EvapScale = 1f;
         /// <summary>Teste híbrido: o ar relaxa para o perfil do Held-Suarez em vez de receber a radiação (a superfície continua com a radiação). Só diagnóstico.</summary>
         public bool HsRad;
