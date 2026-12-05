@@ -135,8 +135,8 @@ namespace Planeta
             if (_koppenCells != null)
             {
                 float f = _globe.KoppenChangedFraction;
-                string refName = _koppenBaseline != null ? "a Terra atual no modelo" : "o mapa real (inclui erros do modelo)";
-                return f >= 0f ? $"Zonas dos últimos 12 meses. Mudou {F(100f * f, "0")}% da terra\nem relação a {refName}." : "Zonas dos últimos 12 meses.";
+                string refName = _koppenBaseline != null ? "à Terra atual no modelo" : "ao mapa real (inclui erros do modelo)";
+                return f >= 0f ? $"Zonas dos últimos 12 meses. Mudou {F(100f * f, "0")}% da terra\nem relação {refName}." : "Zonas dos últimos 12 meses.";
             }
             if (!AtmosphereOn) return "As zonas precisam da chuva da atmosfera:\nligue a atmosfera (aba Tempo).";
             if (AtmosphereWarming || !_runner.AtmosphereActive) return "Aquecendo a atmosfera; depois são 12 meses\nsimulados até o primeiro mapa.";
@@ -156,8 +156,9 @@ namespace Planeta
             {
                 ui.Text(new Rect(a.x, y, a.width, 9f), (string.IsNullOrEmpty(_runner.Status) ? "iniciando" : _runner.Status) +
                     "...\nNa primeira vez cada cenário leva alguns minutos.", 3.0f, UiPanel.TextCol, TextAnchor.UpperLeft);
+                y += 10f;
             }
-            y += 10f;
+            else y += 1f;
 
             float hw = (a.width - 1f) * 0.5f;
             if (ui.Button(new Rect(a.x, y, hw, 9f), "Terra atual", _scenario.Type == Scenario.Kind.Earth, 3.3f) && _scenario.Type != Scenario.Kind.Earth)
@@ -180,8 +181,8 @@ namespace Planeta
             }
             else
             {
-                ui.Text(new Rect(a.x, y, a.width, 9f), _vr ? "Aponte para um lugar do globo e aperte o gatilho." : "Clique num lugar do globo para escolher o ponto.", 3.0f, UiPanel.TextCol, TextAnchor.UpperLeft);
-                y += 17f;
+                ui.Text(new Rect(a.x, y, a.width, 5f), _vr ? "Aponte para um lugar do globo e aperte o gatilho." : "Clique num lugar do globo para escolher o ponto.", 3.0f, UiPanel.TextCol, TextAnchor.UpperLeft);
+                y += 7f;
             }
 
             y += 2f;

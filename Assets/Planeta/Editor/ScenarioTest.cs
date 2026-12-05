@@ -78,8 +78,12 @@ namespace Planeta
             if (runner.TakeKoppen(out _) == null) return;
             if (_stage < 0)
             {
+                // espera o controlador entregar o mapa ao globo (senão a fração de mudança ainda é -1)
+                var gl = (GlobeRenderer)t.GetField("_globe", bf).GetValue(ctrl);
+                if (!gl.HasKoppenModel) return;
                 Debug.Log($"[ScenarioTest] mapa de zonas pronto em {now - _start:0} s, dia {snap.Day:0}");
                 LogKoppen(runner, ctrl, t, bf);
+                if (sc.Rotated) t.GetField("_camPitch", bf).SetValue(ctrl, 50f);   // olha para o polo novo
                 _stage = 0;
             }
             if (Shots(ctrl, t, bf, false)) Finish(0);
@@ -87,6 +91,7 @@ namespace Planeta
 
         static void LogKoppen(SimulationRunner runner, SimulationController ctrl, Type t, BindingFlags bf)
         {
+            var sc0 = (Scenario)t.GetField("_scenario", bf).GetValue(ctrl);
             var cells = runner.TakeKoppen(out _);
             var counts = new int[KoppenGeiger.ClassCount + 1];
             var g = runner.Climate.Grid;
@@ -101,7 +106,36 @@ namespace Planeta
             }
             Debug.Log($"[ScenarioTest] zonas (área da terra): A {100 * area[0] / land:0}% · B {100 * area[1] / land:0}% · C {100 * area[2] / land:0}% · D {100 * area[3] / land:0}% · E {100 * area[4] / land:0}%");
             var globe = (GlobeRenderer)t.GetField("_globe", bf).GetValue(ctrl);
-            Debug.Log($"[ScenarioTest] terra com zona diferente da referência: {100 * globe.KoppenChangedFraction:0}%");
+            var baseline = t.GetField("_koppenBaseline", bf).GetValue(ctrl);
+            Debug.Log($"[ScenarioTest] terra com zona diferente da referência ({(baseline != null ? "Terra no modelo" : "mapa real")}): {100 * globe.KoppenChangedFraction:0}%");
+
+            // médias do ano por faixa de latitude no referencial do eixo (terra e mar)
+            var c = runner.Climate;
+            var sb = new System.Text.StringBuilder("[ScenarioTest] T média do ano por latitude (eixo):");
+            for (int b0 = -90; b0 < 90; b0 += 15)
+            {
+                double sT = 0, sA = 0, sL = 0;
+                for (int i = 0; i < c.Count; i++)
+                {
+                    if (g.Lat[i] < b0 || g.Lat[i] >= b0 + 15) continue;
+                    sT += c.AnnualMean[i] * g.Area[i]; sA += g.Area[i]; if (!c.IsOcean(i)) sL += g.Area[i];
+                }
+                if (sA > 0) sb.Append($" {b0}..{b0 + 15}: {sT / sA:0.0} °C ({100 * sL / sA:0}% terra);");
+            }
+            Debug.Log(sb.ToString());
+            // lugares (geografia) e onde caem no eixo do cenário
+            var sites = new (string, float, float)[]
+            {
+                ("Austrália central", -25f, 134f), ("Norte da Austrália", -15f, 133f), ("Antártida", -80f, 0f), ("Brasília", -15.8f, -47.9f),
+                ("Amazônia", -3f, -60f), ("Saara", 23f, 10f), ("Paris", 48.9f, 2.3f), ("Sibéria", 62f, 130f), ("Índia", 22f, 78f), ("EUA centro", 39f, -98f),
+            };
+            foreach (var (name, la, lo) in sites)
+            {
+                sc0.GeoToPhys(la, lo, out double pla, out double plo);
+                int i = g.LocateLatLon(pla, plo, out _, out _);
+                int k = cells[i];
+                Debug.Log($"[ScenarioTest] {name}: latitude no eixo {pla:0}°, {(c.IsOcean(i) ? "mar" : "terra")}, T do ano {c.AnnualMean[i]:0.0} °C, zona {(k > 0 && k <= KoppenGeiger.ClassCount ? KoppenGeiger.Codes[k] : "-")}");
+            }
         }
 
         static readonly (string name, DataLayer layer, bool scenTab)[] Plan =
