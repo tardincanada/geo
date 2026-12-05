@@ -1,0 +1,200 @@
+using System;
+using UnityEngine;
+
+namespace Planeta
+{
+    /// <summary>
+    /// Cenários "E se...?" (rotação invertida, novo polo num ponto escolhido) e as zonas climáticas de
+    /// Köppen calculadas pela simulação, com o destaque do que mudou em relação à Terra.
+    /// Trocar de cenário refaz a simulação: cada cenário calcula o próprio equilíbrio na primeira vez e o
+    /// guarda no PC (as próximas partidas são rápidas). A atmosfera é ligada nos cenários porque a chuva,
+    /// que decide as zonas, vem dela.
+    /// </summary>
+    public partial class SimulationController
+    {
+        Scenario _scenario = Scenario.Earth;
+        /// <summary>Rotação da geografia (malha do globo) para o referencial físico: q * local(geo) = local(físico).</summary>
+        Quaternion _frameQ = Quaternion.identity;
+
+        // zonas calculadas
+        int _koppenSeen = -1;
+        byte[] _koppenCells;
+        byte[] _koppenBaseline;      // modelo na Terra atual, por célula do clima (null = compara com o mapa real)
+        bool _koppenBaselineTried;
+
+        static string BaselineFile => System.IO.Path.Combine("clima", "koppen_terra_modelo.bytes");
+
+        static Quaternion FrameQuat(Scenario sc)
+        {
+            if (sc == null || !sc.Rotated) return Quaternion.identity;
+            // dois pontos bastam: a rotação leva (0°, 0°) e o polo norte geográfico às suas imagens
+            Vector3 a = GlobeRenderer.LatLonToLocal(0f, 0f), b = GlobeRenderer.LatLonToLocal(90f, 0f);
+            sc.GeoToPhys(0, 0, out double la, out double loa);
+            sc.GeoToPhys(90, 0, out double lb, out double lob);
+            Vector3 a2 = GlobeRenderer.LatLonToLocal((float)la, (float)loa), b2 = GlobeRenderer.LatLonToLocal((float)lb, (float)lob);
+            return Quaternion.LookRotation(a2, b2) * Quaternion.Inverse(Quaternion.LookRotation(a, b));
+        }
+
+        /// <summary>Posição geográfica (graus) para o referencial da simulação.</summary>
+        void ToPhys(float lat, float lon, out float plat, out float plon)
+        {
+            _scenario.GeoToPhys(lat, lon, out double a, out double b);
+            plat = (float)a; plon = (float)b;
+        }
+
+        /// <summary>Inclinação do eixo (obliquidade) e o eixo novo do cenário.</summary>
+        Quaternion GlobeBaseRotation() => Quaternion.Euler(0f, 0f, -_model.ObliquityDeg) * _frameQ;
+
+        void ApplyScenario(Scenario sc)
+        {
+            if (_editMode) SetEditMode(false);
+            bool atmWasOn = UseAtmosphere;
+            UseAtmosphere = false;
+            StopAtmosphere();
+            _atmRestartAt = -1;
+            _runner.Dispose();
+
+            _scenario = sc;
+            _runner = SimulationRunner.ForEarth(_earth, SpinupYears, sc);
+            _runner.BakedDir = System.IO.Path.Combine(Application.streamingAssetsPath, "partida");
+            _runner.CacheDir = System.IO.Path.Combine(Application.persistentDataPath, "equilibrio");
+            _model = _runner.Climate;
+            _frameQ = FrameQuat(sc);
+            _globeT.rotation = GlobeBaseRotation();
+            _globe.SetGrids(_runner.Climate.Grid, _runner.Ocean.Grid, sc);
+            if (_particles != null) Destroy(_particles.gameObject);
+            BuildParticles();
+            _snap = null;
+            _history.Clear();
+            _koppenSeen = -1; _koppenCells = null;
+            if (_relief != null && _relief.HasEdits) { _runner.RequestTerrain(_relief); _appliedVersion = _relief.Version; }
+            _runner.Start();
+            // cenários: atmosfera ligada (a chuva decide as zonas climáticas); na Terra, como estava
+            UseAtmosphere = sc.Type != Scenario.Kind.Earth || atmWasOn;
+            Debug.Log($"Planeta: cenário {sc.Name}");
+        }
+
+        bool EarthDefaults =>
+            _scenario.Type == Scenario.Kind.Earth && Mathf.Abs(_model.ObliquityDeg - 23.44f) < 0.05f && Mathf.Abs(_model.Co2Ppm - 420f) < 1f &&
+            Mathf.Abs(_model.SolarConstant - 1361f) < 1f && Mathf.Abs(_model.Eccentricity - 0.0167f) < 0.0005f && (_relief == null || !_relief.HasEdits);
+
+        void LoadKoppenBaseline()
+        {
+            if (_koppenBaselineTried) return;
+            _koppenBaselineTried = true;
+            foreach (var dir in new[] { Application.persistentDataPath, Application.streamingAssetsPath })
+            {
+                try
+                {
+                    string path = System.IO.Path.Combine(dir, BaselineFile);
+                    if (!System.IO.File.Exists(path)) continue;
+                    var b = System.IO.File.ReadAllBytes(path);
+                    int n = _runner.Climate.Count;
+                    if (b.Length != 8 + n || b[0] != 'K' || b[1] != 'G' || b[2] != 'M' || b[3] != '1' || BitConverter.ToInt32(b, 4) != n) continue;
+                    _koppenBaseline = new byte[n];
+                    Buffer.BlockCopy(b, 8, _koppenBaseline, 0, n);
+                    Debug.Log("Planeta: zonas de referência do modelo lidas de " + path);
+                    return;
+                }
+                catch (Exception) { }
+            }
+        }
+
+        void SaveKoppenBaseline(byte[] cells)
+        {
+            _koppenBaseline = (byte[])cells.Clone();
+            try
+            {
+                string path = System.IO.Path.Combine(Application.persistentDataPath, BaselineFile);
+                System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(path));
+                var b = new byte[8 + cells.Length];
+                b[0] = (byte)'K'; b[1] = (byte)'G'; b[2] = (byte)'M'; b[3] = (byte)'1';
+                Buffer.BlockCopy(BitConverter.GetBytes(cells.Length), 0, b, 4, 4);
+                Buffer.BlockCopy(cells, 0, b, 8, cells.Length);
+                System.IO.File.WriteAllBytes(path, b);
+            }
+            catch (Exception e) { Debug.LogWarning("Planeta: não deu para salvar as zonas de referência: " + e.Message); }
+        }
+
+        /// <summary>Pega o mapa novo da simulação (um por mês simulado, depois de 12 meses com chuva).</summary>
+        void UpdateKoppen()
+        {
+            LoadKoppenBaseline();
+            var cells = _runner.TakeKoppen(out int ver);
+            if (ver == _koppenSeen) return;
+            _koppenSeen = ver;
+            _koppenCells = cells;
+            if (cells == null) { _globe.ClearKoppenModel(); return; }
+            // a Terra atual com os valores de sempre vira a referência das mudanças
+            if (EarthDefaults) SaveKoppenBaseline(cells);
+            _globe.SetKoppenModel(cells, _koppenBaseline, KoppenGeiger.Observed);
+        }
+
+        string KoppenStatus()
+        {
+            if (_koppenCells != null)
+            {
+                float f = _globe.KoppenChangedFraction;
+                string refName = _koppenBaseline != null ? "a Terra atual no modelo" : "o mapa real (inclui erros do modelo)";
+                return f >= 0f ? $"Zonas dos últimos 12 meses. Mudou {F(100f * f, "0")}% da terra\nem relação a {refName}." : "Zonas dos últimos 12 meses.";
+            }
+            if (!AtmosphereOn) return "As zonas precisam da chuva da atmosfera:\nligue a atmosfera (aba Tempo).";
+            if (AtmosphereWarming || !_runner.AtmosphereActive) return "Aquecendo a atmosfera; depois são 12 meses\nsimulados até o primeiro mapa.";
+            return $"Juntando médias mensais: {_runner.KoppenMonthsReady} de 12 meses\n(o primeiro mês incompleto não conta).";
+        }
+
+        // ----- Aba Cenários -----
+
+        void DrawScenarios(UiPanel ui, Rect a)
+        {
+            float y = a.y;
+            ui.Text(new Rect(a.x, y, a.width, 5f), "Cenário atual", 3.0f, UiPanel.TextDim);
+            y += 5f;
+            ui.Text(new Rect(a.x, y, a.width, 7f), _scenario.Name, 4.6f, UiPanel.Accent);
+            y += 8f;
+            if (!Ready)
+            {
+                ui.Text(new Rect(a.x, y, a.width, 9f), (string.IsNullOrEmpty(_runner.Status) ? "iniciando" : _runner.Status) +
+                    "...\nNa primeira vez cada cenário leva alguns minutos.", 3.0f, UiPanel.TextCol, TextAnchor.UpperLeft);
+            }
+            y += 10f;
+
+            float hw = (a.width - 1f) * 0.5f;
+            if (ui.Button(new Rect(a.x, y, hw, 9f), "Terra atual", _scenario.Type == Scenario.Kind.Earth, 3.3f) && _scenario.Type != Scenario.Kind.Earth)
+                ApplyScenario(Scenario.Earth);
+            if (ui.Button(new Rect(a.x + hw + 1f, y, hw, 9f), "Rotação invertida", _scenario.Type == Scenario.Kind.ReversedRotation, 3.3f) && _scenario.Type != Scenario.Kind.ReversedRotation)
+                ApplyScenario(new Scenario { Type = Scenario.Kind.ReversedRotation });
+            y += 11f;
+
+            ui.Text(new Rect(a.x, y, a.width, 5f), "Mover o eixo: o ponto escolhido vira um polo", 3.0f, UiPanel.TextDim);
+            y += 5.5f;
+            if (_hasPick)
+            {
+                ui.Text(new Rect(a.x, y, a.width, 5f), "Ponto escolhido: " + Scenario.LatLonText(_pickLat, _pickLon), 3.1f, UiPanel.TextCol);
+                y += 6f;
+                if (ui.Button(new Rect(a.x, y, hw, 9f), "Vira o polo norte", false, 3.2f))
+                    ApplyScenario(new Scenario { Type = Scenario.Kind.NewPole, PoleLat = _pickLat, PoleLon = _pickLon });
+                if (ui.Button(new Rect(a.x + hw + 1f, y, hw, 9f), "Vira o polo sul", false, 3.2f))
+                    ApplyScenario(new Scenario { Type = Scenario.Kind.NewPole, PoleLat = _pickLat, PoleLon = _pickLon, PoleIsSouth = true });
+                y += 11f;
+            }
+            else
+            {
+                ui.Text(new Rect(a.x, y, a.width, 9f), _vr ? "Aponte para um lugar do globo e aperte o gatilho." : "Clique num lugar do globo para escolher o ponto.", 3.0f, UiPanel.TextCol, TextAnchor.UpperLeft);
+                y += 17f;
+            }
+
+            y += 2f;
+            ui.Text(new Rect(a.x, y, a.width, 5f), "Zonas climáticas calculadas (Köppen)", 3.0f, UiPanel.TextDim);
+            y += 5.5f;
+            ui.Text(new Rect(a.x, y, a.width, 9f), KoppenStatus(), 2.9f, UiPanel.TextCol, TextAnchor.UpperLeft);
+            y += 10f;
+            if (ui.Button(new Rect(a.x, y, hw, 8f), "Ver as zonas", _layer == DataLayer.KoppenModel, 3.0f)) _layer = DataLayer.KoppenModel;
+            if (ui.Button(new Rect(a.x + hw + 1f, y, hw, 8f), "Ver o que mudou", _layer == DataLayer.KoppenChange, 3.0f)) _layer = DataLayer.KoppenChange;
+            y += 10f;
+            ui.Text(new Rect(a.x, y, a.width, 14f),
+                "Rotação invertida: Coriolis, ventos e correntes trocam de\nsentido. Novo polo: relevo, mares e gelo continuam onde\nestão; o eixo, as estações e os ventos se reorganizam.",
+                2.7f, UiPanel.TextDim, TextAnchor.UpperLeft);
+        }
+    }
+}

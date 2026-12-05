@@ -13,10 +13,13 @@ namespace Planeta
         public short[] HiResSurface;
         public int HiW, HiH;
 
-        public static PlanetGrids Earth(PlanetData fallback)
+        /// <summary>Cenário da geografia (novo polo gira o relevo para o referencial físico).</summary>
+        public Scenario Scenario = Scenario.Earth;
+
+        public static PlanetGrids Earth(PlanetData fallback, Scenario scenario = null)
         {
-            var p = new PlanetGrids { ClimateGrid = new CubeGrid(ClimateN), OceanGrid = new CubeGrid(OceanN) };
-            p.OceanTerrain = CubeTerrain.LoadEarth(p.OceanGrid, fallback, out p.HiResSurface, out p.HiW, out p.HiH);
+            var p = new PlanetGrids { ClimateGrid = new CubeGrid(ClimateN), OceanGrid = new CubeGrid(OceanN), Scenario = scenario ?? Scenario.Earth };
+            p.OceanTerrain = CubeTerrain.LoadEarth(p.OceanGrid, fallback, out p.HiResSurface, out p.HiW, out p.HiH, p.Scenario);
             p.ClimateTerrain = p.OceanTerrain.Coarsen(p.OceanGrid, p.ClimateGrid);
             return p;
         }
@@ -104,16 +107,30 @@ namespace Planeta
         /// <summary>É a Terra com os dados observados (a atmosfera parte da vegetação real).</summary>
         public bool IsEarth { get; private set; }
 
+        /// <summary>Cenário "E se...?" desta simulação (Terra, rotação invertida, novo polo).</summary>
+        public Scenario Scenario { get; private set; } = Scenario.Earth;
+
         /// <summary>A Terra com os dados observados (vento, relevo fino, sal), pronta para Start ou PrepareBlocking.</summary>
-        public static SimulationRunner ForEarth(PlanetData earth, int spinupYears)
+        public static SimulationRunner ForEarth(PlanetData earth, int spinupYears, Scenario scenario = null)
         {
-            var grids = PlanetGrids.Earth(earth);
+            scenario = scenario ?? Scenario.Earth;
+            var grids = PlanetGrids.Earth(earth, scenario);
             var r = new SimulationRunner(grids, null, spinupYears);
-            r.IsEarth = true;
-            UseObservedStart(r.Climate);
-            r.Ocean.SetObservedWind(NoaaField.Load("noaa_taux"), NoaaField.Load("noaa_tauy"));
+            r.Scenario = scenario;
+            if (scenario.Reversed)
+            {
+                // gira ao contrário: Coriolis, ventos prescritos, ciclo do dia e a atmosfera seguem o sinal
+                r.Ocean.OmegaRadS = -Math.Abs(r.Ocean.OmegaRadS);
+                CoupleOceanToClimate(r.Ocean, r.Climate, grids);
+            }
+            // a Terra com a geografia de sempre parte do mapa real de vegetação (a atmosfera usa)
+            r.IsEarth = !scenario.Rotated;
+            // partida observada (janeiro real) só com a geografia de sempre; o novo polo parte do clima inventado
+            if (!scenario.Rotated) UseObservedStart(r.Climate);
+            // vento real só na Terra de verdade: com outra rotação ou outro eixo ele não vale (fica o vento aproximado, que segue a rotação)
+            if (scenario.Type == Scenario.Kind.Earth) r.Ocean.SetObservedWind(NoaaField.Load("noaa_taux"), NoaaField.Load("noaa_tauy"));
             r.Ocean.SetHighResElevation(grids.HiResSurface, grids.HiW, grids.HiH);
-            r.SaltEvap = NoaaField.Load("noaa_evap"); r.SaltPrecip = NoaaField.Load("noaa_precip"); r.SaltObs = NoaaField.Load("noaa_woa_salt");
+            r.SaltEvap = scenario.Remap(NoaaField.Load("noaa_evap")); r.SaltPrecip = scenario.Remap(NoaaField.Load("noaa_precip")); r.SaltObs = scenario.Remap(NoaaField.Load("noaa_woa_salt"));
             r.Ocean.SetSaltData(r.SaltEvap, r.SaltPrecip, r.SaltObs);
             return r;
         }
@@ -226,6 +243,7 @@ namespace Planeta
                         // o aquecimento e as partidas salvas são do clima sem atmosfera
                         Climate.AtmosphereFluxes = false; Ocean.AtmosphereCoupled = false;
                         Reset();
+                        KoppenReset();
                         if (_atm != null) StartAtmosphereHours();
                         Publish(); Ready = true; _startedOnce = true; continue;
                     }
@@ -247,10 +265,11 @@ namespace Planeta
                             if (!_atm.TryTakeFluxes(_atmHour, out var d)) break;
                             _atm.Apply(d, Climate, Ocean);
                             StepAll(true);
+                            KoppenStep(d.Precip, ClimateModel.StepSeconds / 3600.0);
                             _atmHour++;
                             _atm.PostSeaState(_atmHour, Climate);
                         }
-                        else StepAll(true);
+                        else { StepAll(true); KoppenStep(null, ClimateModel.StepSeconds / 3600.0); }
                         done++;
                     }
                     if (done < steps) lock (_lock) _pendingSeconds += (steps - done) * ClimateModel.StepSeconds;

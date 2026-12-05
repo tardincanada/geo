@@ -12,8 +12,8 @@ namespace Planeta
     /// </summary>
     public partial class SimulationController
     {
-        enum Tab { Layers, Time, Params, Data, Point, Relief }
-        static readonly string[] TabNames = { "Camadas", "Tempo", "Parâmetros", "Dados", "Ponto", "Relevo" };
+        enum Tab { Layers, Time, Params, Data, Point, Relief, Scenarios }
+        static readonly string[] TabNames = { "Camadas", "Tempo", "Parâmetros", "Dados", "Ponto", "Relevo", "Cenários" };
 
         Tab _tab = Tab.Layers;
         UiPanel _panel;
@@ -41,7 +41,7 @@ namespace Planeta
 
             var go = new GameObject("Painel");
             _panel = go.AddComponent<UiPanel>();
-            _panel.Width = 110f; _panel.Height = 150f;
+            _panel.Width = 110f; _panel.Height = 160f;
             _panel.Init(font, new Material(Shader.Find("Planeta/Unlit")));
 
             var mat = new Material(Shader.Find("Planeta/Unlit"));
@@ -180,7 +180,7 @@ namespace Planeta
             _pickLat = Mathf.Asin(Mathf.Clamp(local.y, -1f, 1f)) * Mathf.Rad2Deg;
             _pickLon = Mathf.Atan2(local.x, -local.z) * Mathf.Rad2Deg;
             _hasPick = true;
-            _tab = Tab.Point;
+            if (_tab != Tab.Scenarios) _tab = Tab.Point;   // escolhendo o ponto de um novo polo, fica na aba Cenários
             _panelVisible = true;
             latLon = new Vector2(_pickLat, _pickLon);
             return true;
@@ -243,7 +243,7 @@ namespace Planeta
                 if (ui.Button(new Rect(4 + i * (tw + 1f), 11, tw, 8), TabNames[i], (int)_tab == i, 2.8f)) _tab = (Tab)i;
 
             var area = new Rect(4, 22, W - 8, H - 22 - 13);
-            if (!Ready && _tab != Tab.Layers && _tab != Tab.Time && _tab != Tab.Relief)
+            if (!Ready && _tab != Tab.Layers && _tab != Tab.Time && _tab != Tab.Relief && _tab != Tab.Scenarios)
             {
                 ui.Text(new Rect(area.x, area.y, area.width, 8), string.IsNullOrEmpty(_runner.Status) ? "iniciando..." : _runner.Status, 3.6f, UiPanel.TextCol);
             }
@@ -257,6 +257,7 @@ namespace Planeta
                     case Tab.Data: DrawData(ui, area); break;
                     case Tab.Point: DrawPoint(ui, area); break;
                     case Tab.Relief: DrawRelief(ui, area); break;
+                    case Tab.Scenarios: DrawScenarios(ui, area); break;
                 }
             }
 
@@ -334,6 +335,10 @@ namespace Planeta
                 case DataLayer.KoppenObserved:
                     text = _globe.HasKoppen ? "Zonas climáticas reais, 1991-2020 (Beck et al. 2023).\nToque num lugar para ver o nome da zona."
                          : "Mapa de Köppen não encontrado no projeto\n(rode Tools/fetch_camadas_reais.py)."; break;
+                case DataLayer.KoppenModel:
+                case DataLayer.KoppenChange:
+                    text = (_layer == DataLayer.KoppenChange ? "Coloridas: zonas que mudaram (cor = zona nova).\nCinza: igual. " : "Calculadas do clima simulado. ") + KoppenStatus();
+                    break;
                 case DataLayer.RealEarth:
                     if (!_imagery.Available) text = "Imagens não encontradas no projeto\n(rode Tools/fetch_camadas_reais.py).";
                     else if (_imagery.Loaded < SurfaceImagery.Months)
@@ -358,7 +363,7 @@ namespace Planeta
             }
             y += rowsN * 7.3f;
             y += 2f;
-            if (_layer == DataLayer.KoppenObserved && _globe.HasKoppen) y = DrawKoppenLegend(ui, a, y);
+            if ((_layer == DataLayer.KoppenObserved && _globe.HasKoppen) || ((_layer == DataLayer.KoppenModel || _layer == DataLayer.KoppenChange) && _globe.HasKoppenModel)) y = DrawKoppenLegend(ui, a, y);
             if (_layer == DataLayer.RealEarth) y = DrawMonthPicker(ui, a, y);
             Legend(out var stops, out var lo, out var hi, out var text);
             if (stops != null)
@@ -562,7 +567,8 @@ namespace Planeta
             y += 9f;
 
             // relevo e máscara exatamente como a simulação vê (célula da malha do oceano)
-            int i1 = _runner.Ocean.Grid.LocateLatLon(lat, lon, out _, out _);
+            ToPhys(lat, lon, out float plat, out float plon);   // a simulação usa o referencial do eixo (novo polo)
+            int i1 = _runner.Ocean.Grid.LocateLatLon(plat, plon, out _, out _);
             var terr = _runner.Planet.OceanTerrain;
             float bed = terr.Bed[i1], ice = terr.Ice[i1];
             bool ocean = _runner.Ocean.Ocean[i1];
@@ -570,7 +576,7 @@ namespace Planeta
                         : ocean ? $"Oceano, {F(-bed, "0")} m de profundidade"
                         : $"Terra, {F(bed, "0")} m de altitude";
 
-            int i2 = _runner.Climate.Grid.LocateLatLon(lat, lon, out _, out _);
+            int i2 = _runner.Climate.Grid.LocateLatLon(plat, plon, out _, out _);
             var s = _snap;
 
             var rows = new List<(string, string)>
@@ -586,15 +592,24 @@ namespace Planeta
             var kg = KoppenGeiger.Observed;
             int kc = kg != null ? kg.Sample(lat, lon) : 0;
             if (kc > 0 && kc <= KoppenGeiger.ClassCount) rows.Add(("Zona climática real (Köppen)", $"{KoppenGeiger.Codes[kc]} · {KoppenGeiger.Names[kc]}"));
+            if (!ocean && _koppenCells != null)
+            {
+                int km = _koppenCells[i2];
+                _globe.KoppenAt(lat, lon, out _, out int kb);
+                string label = km > 0 && km <= KoppenGeiger.ClassCount ? $"{KoppenGeiger.Codes[km]} · {KoppenGeiger.Names[km]}" : "sem zona";
+                if (kb > 0 && kb != km && kb <= KoppenGeiger.ClassCount) label += $" (era {KoppenGeiger.Codes[kb]})";
+                rows.Add(("Zona climática calculada (modelo)", label));
+            }
+            if (_scenario.Rotated) rows.Add(("Latitude em relação ao eixo novo", F(Mathf.Abs(plat), "0.0") + "° " + (plat >= 0 ? "N" : "S")));
             rows.Add(("Sol (média do dia) · albedo", F(s.Insolation[i2], "0") + " W/m² · " + F(s.Albedo[i2], "0.00")));
             string cover = s.SnowLand[i2] > 0.5f && !ocean ? "neve" : s.IceSea[i2] > 0.5f && ocean ? "gelo marinho" : "nenhuma";
             rows.Add(("Neve / gelo", ice > 100f ? "gelo continental" : cover));
-            if (ocean && SampleCurrent(lat, lon, out float u, out float v))
+            if (ocean && SampleCurrent(plat, plon, out float u, out float v))
             {
                 float sp = Mathf.Sqrt(u * u + v * v);
                 rows.Add(("Corrente", sp < 0.005f ? "quase parada" : $"{F(sp, "0.00")} m/s para {Compass(u, v)}"));
-                float hh = s.OceanH[_runner.Ocean.Grid.LocateLatLon(lat, lon, out _, out _)];
- int io = _runner.Ocean.Grid.LocateLatLon(lat, lon, out _, out _);
+                int io = _runner.Ocean.Grid.LocateLatLon(plat, plon, out _, out _);
+                float hh = s.OceanH[io];
                 rows.Add(("Salinidade e densidade", $"{F(s.OceanS[io], "0.00")} g/kg · {F(1000f + s.OceanSigma[io], "0.00")} kg/m³" + (s.OceanSink[io] > 0f ? " · afundando" : "")));
                 rows.Add(("Termoclina", Mathf.Abs(hh) < 5f ? "no normal" : $"{F(Mathf.Abs(hh), "0")} m mais {(hh > 0 ? "funda" : "rasa")} que o normal"));
             }

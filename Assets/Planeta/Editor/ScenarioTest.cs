@@ -1,0 +1,165 @@
+using System;
+using System.IO;
+using System.Reflection;
+using UnityEditor;
+using UnityEngine;
+
+namespace Planeta
+{
+    /// <summary>
+    /// Testa um cenário "E se...?" rodando o jogo de verdade (modo Play, com a atmosfera na placa) até sair o
+    /// mapa de zonas climáticas calculado, e tira imagens do globo (zonas, mudanças, temperatura) e da aba Cenários.
+    /// Uso (sem -nographics e sem -quit):
+    /// Unity.exe -batchmode -projectPath ... -executeMethod Planeta.ScenarioTest.Run -logFile log.txt
+    /// Variáveis: PLANETA_CENARIO (invertida | polo:lat,lon[,S]; vazio = Terra), PLANETA_TESTE_MIN (limite, padrão 40),
+    /// PLANETA_SHOT_DIR (pasta das imagens). Liga PLANETA_ATMOSPHERE=1 sozinho.
+    /// </summary>
+    [InitializeOnLoad]
+    public static class ScenarioTest
+    {
+        const string Key = "Planeta.ScenarioTest";
+        static double _start, _readyAt = -1, _lastLog;
+        static int _stage = -1;
+
+        static ScenarioTest()
+        {
+            if (SessionState.GetBool(Key, false)) EditorApplication.update += Tick;
+        }
+
+        public static void Run()
+        {
+            Environment.SetEnvironmentVariable("PLANETA_ATMOSPHERE", "1");
+            SessionState.SetBool(Key, true);
+            EditorApplication.update += Tick;
+            EditorApplication.EnterPlaymode();
+        }
+
+        static string OutDir()
+        {
+            var d = Environment.GetEnvironmentVariable("PLANETA_SHOT_DIR");
+            if (string.IsNullOrEmpty(d)) d = Path.Combine(Directory.GetCurrentDirectory(), "Capturas");
+            Directory.CreateDirectory(d);
+            return d;
+        }
+
+        static void Tick()
+        {
+            if (!EditorApplication.isPlaying) { if (_start == 0) _start = EditorApplication.timeSinceStartup; return; }
+            if (_start == 0) _start = EditorApplication.timeSinceStartup;
+            double now = EditorApplication.timeSinceStartup;
+            double limit = 60.0 * (double.TryParse(Environment.GetEnvironmentVariable("PLANETA_TESTE_MIN"), out double m) ? m : 40.0);
+
+            var ctrl = UnityEngine.Object.FindFirstObjectByType<SimulationController>();
+            if (ctrl == null) return;
+            var t = typeof(SimulationController);
+            const BindingFlags bf = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
+            var runner = (SimulationRunner)t.GetField("_runner", bf).GetValue(ctrl);
+            if (runner == null) return;
+            if (runner.Error != null) { Debug.LogError("[ScenarioTest] erro na simulação: " + runner.Error); Finish(1); return; }
+            var sc = (Scenario)t.GetField("_scenario", bf).GetValue(ctrl);
+            var snap = (Snapshot)t.GetField("_snap", bf).GetValue(ctrl);
+
+            if (now - _lastLog > 30)
+            {
+                _lastLog = now;
+                string st = runner.Ready && snap != null
+                    ? $"dia {snap.Day:0} · {runner.MeasuredDaysPerSecond:0.0} dias/s · T global {snap.GlobalMeanT:0.00} °C · gelo N {100 * snap.FrozenN:0}% S {100 * snap.FrozenS:0}% · atmosfera {(runner.AtmosphereActive ? "acoplada" : "não")} · meses Köppen {runner.KoppenMonthsReady}"
+                    : runner.Status;
+                Debug.Log($"[ScenarioTest] {now - _start:0} s · {sc.Name} · {st}");
+            }
+            if (now - _start > limit) { Debug.LogError("[ScenarioTest] tempo esgotado"); Shots(ctrl, t, bf, true); Finish(1); return; }
+            if (!runner.Ready || snap == null) return;
+            if (_readyAt < 0)
+            {
+                _readyAt = now;
+                t.GetField("_speedIndex", bf).SetValue(ctrl, 7);   // o mais rápido possível (a placa limita)
+                Debug.Log($"[ScenarioTest] {sc.Name}: simulação pronta em {now - _start:0} s (partida: {(string.IsNullOrEmpty(runner.LoadedStartFrom) ? "calculada agora" : runner.LoadedStartFrom)})");
+            }
+            if (runner.TakeKoppen(out _) == null) return;
+            if (_stage < 0)
+            {
+                Debug.Log($"[ScenarioTest] mapa de zonas pronto em {now - _start:0} s, dia {snap.Day:0}");
+                LogKoppen(runner, ctrl, t, bf);
+                _stage = 0;
+            }
+            if (Shots(ctrl, t, bf, false)) Finish(0);
+        }
+
+        static void LogKoppen(SimulationRunner runner, SimulationController ctrl, Type t, BindingFlags bf)
+        {
+            var cells = runner.TakeKoppen(out _);
+            var counts = new int[KoppenGeiger.ClassCount + 1];
+            var g = runner.Climate.Grid;
+            var area = new double[6];   // A B C D E
+            double land = 0;
+            for (int i = 0; i < cells.Length; i++)
+            {
+                if (cells[i] == 0) continue;
+                counts[cells[i]]++;
+                int grp = cells[i] <= 3 ? 0 : cells[i] <= 7 ? 1 : cells[i] <= 16 ? 2 : cells[i] <= 28 ? 3 : 4;
+                area[grp] += g.Area[i]; land += g.Area[i];
+            }
+            Debug.Log($"[ScenarioTest] zonas (área da terra): A {100 * area[0] / land:0}% · B {100 * area[1] / land:0}% · C {100 * area[2] / land:0}% · D {100 * area[3] / land:0}% · E {100 * area[4] / land:0}%");
+            var globe = (GlobeRenderer)t.GetField("_globe", bf).GetValue(ctrl);
+            Debug.Log($"[ScenarioTest] terra com zona diferente da referência: {100 * globe.KoppenChangedFraction:0}%");
+        }
+
+        static readonly (string name, DataLayer layer, bool scenTab)[] Plan =
+        {
+            ("zonas", DataLayer.KoppenModel, true), ("mudancas", DataLayer.KoppenChange, false), ("temperatura_ano", DataLayer.AnnualTemperature, false), ("correntes", DataLayer.Currents, false),
+        };
+
+        /// <summary>Uma imagem por chamada (o painel precisa de um quadro para redesenhar). true quando acabou.</summary>
+        static bool Shots(SimulationController ctrl, Type t, BindingFlags bf, bool all)
+        {
+            var cam = Camera.main;
+            if (cam == null) return true;
+            cam.aspect = 1600f / 900f;
+            if (all) _stage = Math.Max(_stage, 0);
+            while (true)
+            {
+                int k = _stage / 2;
+                if (k >= Plan.Length) return true;
+                var p = Plan[k];
+                if (_stage % 2 == 0)
+                {
+                    t.GetField("_layer", bf).SetValue(ctrl, p.layer);
+                    var tabField = t.GetField("_tab", bf);
+                    tabField.SetValue(ctrl, Enum.Parse(tabField.FieldType, p.scenTab ? "Scenarios" : "Layers"));
+                    _stage++;
+                    if (!all) return false;
+                }
+                Capture(cam, Path.Combine(OutDir(), $"cenario_{p.name}.png"));
+                _stage++;
+                if (!all) return false;
+            }
+        }
+
+        static void Capture(Camera cam, string path)
+        {
+            const int w = 1600, h = 900;
+            var rt = new RenderTexture(w, h, 24);
+            var prev = cam.targetTexture;
+            cam.targetTexture = rt;
+            cam.Render();
+            RenderTexture.active = rt;
+            var tex = new Texture2D(w, h, TextureFormat.RGB24, false);
+            tex.ReadPixels(new Rect(0, 0, w, h), 0, 0);
+            tex.Apply();
+            RenderTexture.active = null;
+            cam.targetTexture = prev;
+            File.WriteAllBytes(path, tex.EncodeToPNG());
+            UnityEngine.Object.DestroyImmediate(tex);
+            rt.Release();
+            Debug.Log("[ScenarioTest] " + path);
+        }
+
+        static void Finish(int code)
+        {
+            SessionState.SetBool(Key, false);
+            EditorApplication.update -= Tick;
+            EditorApplication.ExitPlaymode();
+            EditorApplication.Exit(code);
+        }
+    }
+}

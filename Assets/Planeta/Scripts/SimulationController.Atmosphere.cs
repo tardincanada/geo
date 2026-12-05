@@ -90,7 +90,7 @@ namespace Planeta
             }
             if (atm.VegetationOn && !atm.VegetationDynamic && atm.Day >= _atmVegDay)
             {
-                if (_runner.IsEarth) atm.AnchorVegetation();   // a Terra parte do mapa real: só a mudança do clima mexe nele
+                if (_runner.Scenario.Type == Scenario.Kind.Earth) atm.AnchorVegetation();   // a Terra parte do mapa real: só a mudança do clima mexe nele (nos cenários a vegetação segue o clima novo)
                 atm.VegetationDynamic = true;
             }
             _coupler.Update(AtmosphereHoursPerFrame);
