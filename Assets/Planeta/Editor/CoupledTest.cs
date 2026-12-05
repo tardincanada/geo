@@ -143,6 +143,8 @@ namespace Planeta
             atm.LtsEis = Env("PLANETA_ATMOS_LTSEIS", atm.LtsEis);
             atm.CaoCloud = Env("PLANETA_ATMOS_CAOCLOUD", atm.CaoCloud);
             atm.CloudDepth = Env("PLANETA_ATMOS_CLOUDDEPTH", atm.CloudDepth);
+            atm.ConvAlb = Env("PLANETA_ATMOS_CONVALB", atm.ConvAlb);
+            atm.IceAlb = Env("PLANETA_ATMOS_ICEALB", atm.IceAlb);
             atm.CloudMuK = Env("PLANETA_ATMOS_CLOUDMU", atm.CloudMuK);
             atm.BmRh = Env("PLANETA_ATMOS_BMRH", atm.BmRh);
             atm.VapPresN = Env("PLANETA_ATMOS_VAPPRES", atm.VapPresN);
