@@ -164,6 +164,12 @@ namespace Planeta
         /// <summary>Refletividade das nuvens pelo ângulo do sol (duas correntes): CloudAlb vale para μ = 0,5; cada nuvem reflete
         /// t/(t + 2μ) com t = CloudMuK. 0 = desligado (refletividade fixa).</summary>
         public float CloudMuK = 1f;
+        /// <summary>1 = estratos pela inversão estimada (EIS = LTS − Γm·(z700 − zLCL), Wood-Bretherton 2006: nuvem baixa
+        /// 0,06·EIS + 0,14) em vez da LTS; acerta os estratos do ar frio (latitudes altas). 0 = LTS (antigo).</summary>
+        public float LtsEis = 0f;
+        /// <summary>Nuvem baixa do ar frio sobre mar mais quente: CaoCloud · (0,5 + M/8), M = θ(TSM) − θ(800 hPa) (K).
+        /// Pega os estratocúmulos do Oceano Austral e das saídas de ar frio, que a LTS não vê. 0 = desligado.</summary>
+        public float CaoCloud = 0f;
         public float EvapScale = 1f;
         /// <summary>Teste híbrido: o ar relaxa para o perfil do Held-Suarez em vez de receber a radiação (a superfície continua com a radiação). Só diagnóstico.</summary>
         public bool HsRad;
@@ -514,7 +520,7 @@ namespace Planeta
                 PblSigma, PblRatePerDay / day, SpongePerDay / day,
                 HsT0, HsDTy, HsDThz, HsKaPerDay / day, HsKsPerDay / day, HsKfPerDay / day, HsSigmaB,
                 HeldSuarez ? 1f : 0f, CSnow, StableK, StableMin, KIce, BmTau, BmRh, ConvCloud, Visc4 * Mathf.Pow((float)(RadiusM / 6.371e6), 4f), DragScale, ReEvap, WinFrac, WinKappa, WinTauDry, VapPresN,
-                VegetationOn ? 1f : 0f, VegetationDynamic ? VegYears : 0f, VegGrassYears, VegLossYears, VegYearNo(), VegetationAnchored ? 1f : 0f, AlbBare, AlbGrass, AlbForest, AlbSnowOpen, AlbSnowForest, CloudCold, BlockScale, OroScale, OroLift, LtsCloud, FreezeDryQ, SeaZ0, PblHeat, BmEntrain, HeatDiag ? 1f : 0f, BmTopPure, BmOffFree, StrFrac, StrKappa, EvapScale, HsRad ? 1f : 0f, StrPresN, QAdvV, DryPresN, SeaHeatLogN, BmSrcDry, LtsRainMax, CloudMuK
+                VegetationOn ? 1f : 0f, VegetationDynamic ? VegYears : 0f, VegGrassYears, VegLossYears, VegYearNo(), VegetationAnchored ? 1f : 0f, AlbBare, AlbGrass, AlbForest, AlbSnowOpen, AlbSnowForest, CloudCold, BlockScale, OroScale, OroLift, LtsCloud, FreezeDryQ, SeaZ0, PblHeat, BmEntrain, HeatDiag ? 1f : 0f, BmTopPure, BmOffFree, StrFrac, StrKappa, EvapScale, HsRad ? 1f : 0f, StrPresN, QAdvV, DryPresN, SeaHeatLogN, BmSrcDry, LtsRainMax, CloudMuK, LtsEis, CaoCloud
             };
         }
 
@@ -528,7 +534,7 @@ namespace Planeta
             "PblSigma", "PblRate", "SpongeRate",
             "HsT0", "HsDTy", "HsDThz", "HsKa", "HsKs", "HsKf", "HsSigmaB",
             null, "CSnow", "StableK", "StableMin", "KIce", "BmTau", "BmRh", "ConvCloud", "Visc4", "DragScale", "ReEvap", "WinFrac", "WinKappa", "WinTauDry", "VapPresN",
-            "VegOn", "VegYears", "VegGrassYears", "VegLossYears", "VegYearNo", "VegAnchor", "AlbBare", "AlbGrass", "AlbForest", "AlbSnowOpen", "AlbSnowForest", "CloudCold", "BlockScale", "OroScale", "OroLift", "LtsCloud", "FreezeDryQ", "SeaZ0", "PblHeat", "BmEntrain", "HeatDiag", "BmTopPure", "BmOffFree", "StrFrac", "StrKappa", "EvapScale", "HsRad", "StrPresN", "QAdvV", "DryPresN", "SeaHeatLogN", "BmSrcDry", "LtsRainMax", "CloudMuK"
+            "VegOn", "VegYears", "VegGrassYears", "VegLossYears", "VegYearNo", "VegAnchor", "AlbBare", "AlbGrass", "AlbForest", "AlbSnowOpen", "AlbSnowForest", "CloudCold", "BlockScale", "OroScale", "OroLift", "LtsCloud", "FreezeDryQ", "SeaZ0", "PblHeat", "BmEntrain", "HeatDiag", "BmTopPure", "BmOffFree", "StrFrac", "StrKappa", "EvapScale", "HsRad", "StrPresN", "QAdvV", "DryPresN", "SeaHeatLogN", "BmSrcDry", "LtsRainMax", "CloudMuK", "LtsEis", "CaoCloud"
         };
 
         void RebuildCommands(float[] key)

@@ -106,6 +106,8 @@ namespace Planeta
             atm.SeaHeatLogN = Env("PLANETA_ATMOS_SEAHEATLOG", atm.SeaHeatLogN);
             atm.BmSrcDry = Env("PLANETA_ATMOS_BMSRCDRY", atm.BmSrcDry);
             atm.LtsRainMax = Env("PLANETA_ATMOS_LTSRAIN", atm.LtsRainMax);
+            atm.LtsEis = Env("PLANETA_ATMOS_LTSEIS", atm.LtsEis);
+            atm.CaoCloud = Env("PLANETA_ATMOS_CAOCLOUD", atm.CaoCloud);
             atm.CloudMuK = Env("PLANETA_ATMOS_CLOUDMU", atm.CloudMuK);
             atm.BmRh = Env("PLANETA_ATMOS_BMRH", atm.BmRh);
             atm.EvapScale = Env("PLANETA_ATMOS_EVAP", atm.EvapScale);

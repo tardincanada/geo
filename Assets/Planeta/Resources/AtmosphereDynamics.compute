@@ -73,6 +73,8 @@ float DryPresN;
 float SeaHeatLogN;
 float BmSrcDry;
 float LtsRainMax;
+float CaoCloud;       // nuvem baixa do ar frio sobre mar mais quente (índice M = θ(TSM) − θ(800 hPa)); 0 desliga
+float LtsEis;         // 1: estratos pela inversão estimada (EIS, Wood-Bretherton 2006) em vez da LTS; vale também no frio
 float CloudMuK;
 StructuredBuffer<float> MuSun;   // estratos pela estabilidade só onde chove menos que isso (mm/dia)   // correção logarítmica do coeficiente de calor/evaporação do mar   // opacidade dos gases bem misturados ~ sigma^DryPresN   // transporte vertical da umidade: 0 contra o vento, 1 van Leer
 float EvapScale;
@@ -529,7 +531,35 @@ void PhysicsCells(uint3 id : SV_DispatchThreadID)
         int k7 = 0; float dmin = 1;
         [unroll] for (int kq = 0; kq < K; kq++) { float dd = abs(SigmaMid[kq] - 0.7); if (dd < dmin) { dmin = dd; k7 = kq; } }
         float lts = T[k7] / ex[k7] - T[K - 1] / ex[K - 1];
-        cLow = max(cLow, LtsCloud * saturate(0.057 * lts - 0.5573) * saturate((LtsRainMax - pAvg) / LtsRainMax * 1.5));
+        float gate = saturate((LtsRainMax - pAvg) / LtsRainMax * 1.5);
+        if (LtsEis > 0)
+        {
+            // EIS = LTS − Γm(z700 − zLCL): tira da LTS a parte que o perfil úmido-adiabático já explica.
+            // No ar frio o adiabático úmido é quase o seco, então a mesma inversão dá LTS menor: a LTS
+            // subestima os estratos das latitudes altas (Oceano Austral). Tudo de Rd, Rv, Lv, cp, g: genérico.
+            float Tb = T[K - 1], Tt = T[k7];
+            float Tm = 0.5 * (Tb + Tt), pm = 0.5 * (p[K - 1] + p[k7]);
+            float qsm = Qsat(Tm, pm);
+            float gm = Grav / Cpd * (1 + Lv * qsm / (Rd * Tm)) / (1 + Lv * Lv * qsm / (Cpd * Rv * Tm * Tm));
+            float z7 = Rd * Tm / Grav * log(p[K - 1] / p[k7]);
+            float rhb = clamp(q[K - 1] / Qsat(Tb, p[K - 1]), 0.05, 1.0);
+            float Td = 1.0 / (1.0 / Tb - Rv / Lv * log(rhb));
+            float zl = max(Tb - Td, 0.0) / max(Grav / Cpd - Grav * Rv * Td * Td / (Rd * Tb * Lv), 1e-4);
+            float eis = lts - gm * max(z7 - zl, 0.0);
+            cLow = max(cLow, LtsCloud * saturate(0.06 * eis + 0.14) * step(0.0, eis) * gate);
+        }
+        else cLow = max(cLow, LtsCloud * saturate(0.057 * lts - 0.5573) * gate);
+    }
+    // ar frio sobre mar mais quente (saídas de ar frio, setor frio das tempestades): o mar aquece o ar por baixo,
+    // a camada de mistura se enche de estratocúmulos/células abertas (Oceano Austral, Corrente do Golfo no inverno).
+    // Índice M = θ(TSM) − θ(~800 hPa) (Kolstad 2008; Fletcher et al. 2016): nuvem cresce de 0 em M = −4 K a cheia em M = +4 K.
+    if (CaoCloud > 0 && kind < 0.5 && SstIn[c] > SeaIceT + 0.05)
+    {
+        int k8 = 0; float dm8 = 1;
+        [unroll] for (int kc = 0; kc < K; kc++) { float dd = abs(SigmaMid[kc] - 0.8); if (dd < dm8) { dm8 = dd; k8 = kc; } }
+        float thSst = SstIn[c] * pow(P0 / ps, Kappa);
+        float mCao = thSst - T[k8] / ex[k8];
+        cLow = max(cLow, CaoCloud * saturate(0.5 + mCao / 8.0));
     }
     float cloud = 1 - (1 - cLow) * (1 - cHigh);
 
