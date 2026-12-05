@@ -26,8 +26,8 @@ namespace Planeta
         /// <summary>Gelo do início (m), do relevo.</summary>
         public float[] Ice0 => _ice0;
         /// <summary>
-        /// Balanço do último ano (m de gelo por ano, sem a aceleração; soma de 12 blocos de 1/12 de ano). Em célula sem
-        /// gelo é o balanço "potencial": positivo = a neve do inverno sobra no verão e o manto começa.
+        /// Balanço do último ano (m de gelo por ano, sem a aceleração; soma de 12 blocos de 1/12 de ano), média
+        /// das faixas de altitude da célula, incluindo as faixas sem gelo (balanço "potencial").
         /// </summary>
         public float[] IceSmbYear;
 
@@ -51,41 +51,111 @@ namespace Planeta
         public const float SheetMinM = 100f;
 
         float[] _ice0, _bedSurf, _lapse0;
-        double[] _smbAcc, _smbYearAcc;          // soma do dia; soma do bloco (1/12 de ano) em andamento
-        double[][] _smbRing;                    // 12 blocos completos (kg/m²)
+        // Faixas de altitude dentro da célula (da hipsometria do relevo fino): cada faixa tem seu chão e seu gelo.
+        // As partes altas de uma célula guardam a neve do verão mesmo quando a média da célula derrete: são as
+        // geleiras de montanha que servem de semente para um manto novo.
+        int _nbH;
+        float[] _bandF, _bandG, _bandH;          // fração da área, chão (m) e gelo (m) de cada faixa: [i * _nbH + b]
+        /// <summary>Fração da célula com gelo permanente (faixas com mais de 10 m).</summary>
+        public float[] IceCover;
+        double[] _dayT, _dayP;                   // soma da temperatura (ao nível do mar) e da chuva no dia
+        double[] _smbYearAcc;                    // soma do bloco (1/12 de ano) em andamento, por faixa (kg/m²)
+        float[][] _smbRing;                      // 12 blocos completos, por faixa (kg/m²)
+        float[] _smbBandYear;                    // balanço do último ano por faixa (m de gelo/ano)
         int _ringNext, _ringFilled;
         readonly double[] _ringSec = new double[12];
         double _iceSeconds, _blockSeconds;
+        public const float GlacierMinM = 10f;
 
         void InitIce(CubeTerrain t)
         {
             bool first = IceH == null;
+            int nb = CubeTerrain.HypsBins;
             if (first)
             {
-                IceH = new float[Count]; _ice0 = new float[Count]; _bedSurf = new float[Count];
-                _smbAcc = new double[Count]; _smbYearAcc = new double[Count]; IceSmbYear = new float[Count];
-                _smbRing = new double[12][]; for (int k = 0; k < 12; k++) _smbRing[k] = new double[Count];
+                _nbH = nb;
+                IceH = new float[Count]; _ice0 = new float[Count]; _bedSurf = new float[Count]; IceCover = new float[Count];
+                IceSmbYear = new float[Count];
+                _bandF = new float[Count * nb]; _bandG = new float[Count * nb]; _bandH = new float[Count * nb];
+                _dayT = new double[Count]; _dayP = new double[Count];
+                _smbYearAcc = new double[Count * nb]; _smbBandYear = new float[Count * nb];
+                _smbRing = new float[12][]; for (int k = 0; k < 12; k++) _smbRing[k] = new float[Count * nb];
             }
             for (int i = 0; i < Count; i++)
             {
                 float ice = _ocean[i] ? 0f : t.Ice[i];
                 // relevo novo (editor): o gelo segue do estado atual mais a diferença da edição
-                IceH[i] = first ? ice : Math.Max(0f, (_ocean[i] ? 0f : IceH[i]) + ice - _ice0[i]);
-                _ice0[i] = ice;
+                float dIce = first ? 0f : ice - _ice0[i];
                 _bedSurf[i] = t.Surface(i) - t.Ice[i];
+
+                // faixas: frações da hipsometria; chão = altitude da faixa deslocada para que a média dê o chão da célula
+                int o = i * nb;
+                double fs = 0, zm = 0;
+                for (int b = 0; b < nb; b++)
+                {
+                    float f = t.Hyps != null ? t.Hyps[o + b] : 0f;
+                    _bandF[o + b] = f; fs += f;
+                    zm += f * 0.5 * (CubeTerrain.HypsEdges[b] + CubeTerrain.HypsEdges[b + 1]);
+                }
+                if (fs <= 1e-6)
+                {
+                    // sem curva: uma faixa só, na altitude da célula
+                    for (int b = 0; b < nb; b++) _bandF[o + b] = 0f;
+                    _bandF[o] = 1f; _bandG[o] = _bedSurf[i];
+                }
+                else
+                {
+                    zm /= fs;
+                    for (int b = 0; b < nb; b++)
+                    {
+                        _bandF[o + b] = (float)(_bandF[o + b] / fs);
+                        double zc = 0.5 * (CubeTerrain.HypsEdges[b] + CubeTerrain.HypsEdges[b + 1]);
+                        _bandG[o + b] = (float)(_bedSurf[i] + zc - zm);
+                    }
+                }
+                for (int b = 0; b < nb; b++)
+                {
+                    if (_ocean[i] || _bandF[o + b] <= 0f) { _bandH[o + b] = 0f; continue; }
+                    _bandH[o + b] = first ? ice : Math.Max(0f, _bandH[o + b] + dIce);
+                }
+                _ice0[i] = ice;
             }
+            SumBands();
             ApplyIceToSurface();
         }
 
         void ResetIce()
         {
             if (IceH == null) return;
-            for (int i = 0; i < Count; i++) IceH[i] = _ice0[i];
-            Array.Clear(_smbAcc, 0, Count); Array.Clear(_smbYearAcc, 0, Count); Array.Clear(IceSmbYear, 0, Count);
-            for (int k = 0; k < 12; k++) Array.Clear(_smbRing[k], 0, Count);
+            int nb = _nbH;
+            for (int i = 0; i < Count; i++)
+                for (int b = 0; b < nb; b++) _bandH[i * nb + b] = _ocean[i] || _bandF[i * nb + b] <= 0f ? 0f : _ice0[i];
+            Array.Clear(_dayT, 0, Count); Array.Clear(_dayP, 0, Count);
+            Array.Clear(_smbYearAcc, 0, _smbYearAcc.Length); Array.Clear(_smbBandYear, 0, _smbBandYear.Length);
+            Array.Clear(IceSmbYear, 0, Count);
+            for (int k = 0; k < 12; k++) Array.Clear(_smbRing[k], 0, _smbRing[k].Length);
             _ringNext = _ringFilled = 0;
             _iceSeconds = _blockSeconds = 0;
+            SumBands();
             ApplyIceToSurface();
+        }
+
+        /// <summary>Espessura média da célula e fração coberta, a partir das faixas.</summary>
+        void SumBands()
+        {
+            int nb = _nbH;
+            for (int i = 0; i < Count; i++)
+            {
+                double h = 0, cov = 0;
+                if (!_ocean[i])
+                    for (int b = 0; b < nb; b++)
+                    {
+                        float f = _bandF[i * nb + b]; if (f <= 0f) continue;
+                        float hb = _bandH[i * nb + b];
+                        h += f * hb; if (hb > GlacierMinM) cov += f;
+                    }
+                IceH[i] = (float)h; IceCover[i] = (float)Math.Min(1.0, cov);
+            }
         }
 
         /// <summary>Manto (> 100 m) e altitude da superfície a partir da espessura atual.</summary>
@@ -115,25 +185,20 @@ namespace Planeta
             return s * y;
         }
 
-        /// <summary>Uma hora: soma neve e degelo; uma vez por dia aplica no gelo e o faz escoar.</summary>
+        /// <summary>
+        /// Uma hora: soma a temperatura e a chuva. Uma vez por dia, em cada faixa de altitude da célula: neve, degelo
+        /// (graus-dia com a temperatura da faixa), escoamento entre as faixas e entre as células.
+        /// </summary>
         void IceHour(float dt)
         {
             if (IceH == null) return;
-            double sig = Math.Max(0.1, IceSigmaT);
             bool atm = AtmosphereFluxes && AtmPrecip != null && AtmPrecip.Length == Count;
             double yearSec = DaysPerYear * 86400.0;
             for (int i = 0; i < Count; i++)
             {
                 if (_ocean[i]) continue;
-                double tl = T[i] - _lapse[i];
-                double z = tl / sig;
-                // graus-dia positivos esperados (normal em volta da média) e fração da chuva que cai como neve
-                double pdd = sig * Math.Exp(-0.5 * z * z) / Math.Sqrt(2 * Math.PI) + tl * Phi(z);
-                double snowFrac = Phi(-z);
-                double p = atm ? Math.Max(0f, AtmPrecip[i]) * dt
-                               : FallbackPrecip / yearSec * Math.Exp(0.07 * Math.Min(tl, 15.0)) * dt;
-                double melt = IceDdf * pdd * dt / 86400.0;
-                _smbAcc[i] += p * snowFrac - melt;   // kg/m²
+                _dayT[i] += T[i] * dt;   // temperatura "ao nível do mar" do modelo; cada faixa tira a sua altitude
+                if (atm) _dayP[i] += Math.Max(0f, AtmPrecip[i]) * dt;
             }
             _iceSeconds += dt;
             if (_iceSeconds < 86400.0) return;
@@ -141,41 +206,120 @@ namespace Planeta
             // ----- uma vez por dia -----
             // A aceleração vale só para a tendência do ano, não para o ciclo das estações: a neve do inverno e o
             // degelo do verão entram uma vez (como na natureza) e o saldo médio do último ano entra (x - 1) vezes.
-            // Acelerar o dia inteiro faria um inverno de 300 m de neve e um verão que derrete 300 m (o manto
-            // desabava num verão).
+            double days = _iceSeconds / 86400.0;
             double years = _iceSeconds / yearSec;
             double speed = Math.Max(1.0, IceSpeedup);
             bool haveYear = _ringFilled >= 12;   // a tendência só entra com um ano inteiro de balanço
+            double sig = Math.Max(0.1, IceSigmaT), inv2pi = 1.0 / Math.Sqrt(2 * Math.PI);
+            int nb = _nbH;
             for (int i = 0; i < Count; i++)
             {
                 if (_ocean[i]) continue;
-                _smbYearAcc[i] += _smbAcc[i];
-                double trend = haveYear ? IceSmbYear[i] * (speed - 1.0) * years : 0.0;
-                IceH[i] = (float)Math.Max(0.0, IceH[i] + _smbAcc[i] / IceDensity + trend);
-                _smbAcc[i] = 0;
+                double tSea = _dayT[i] / _iceSeconds;
+                double pDay = _dayP[i];
+                _dayT[i] = 0; _dayP[i] = 0;
+                int o = i * nb;
+                for (int b = 0; b < nb; b++)
+                {
+                    int k = o + b;
+                    if (_bandF[k] <= 0f) continue;
+                    double tl = tSea - Lapse * (_bandG[k] + _bandH[k]);
+                    double z = tl / sig;
+                    double pdd = sig * Math.Exp(-0.5 * z * z) * inv2pi + tl * Phi(z);   // °C por dia, esperado
+                    double p = atm ? pDay : FallbackPrecip * years * Math.Exp(0.07 * Math.Min(tl, 15.0));
+                    double smb = p * Phi(-z) - IceDdf * pdd * days;                       // kg/m²
+                    _smbYearAcc[k] += smb;
+                    double trend = haveYear ? _smbBandYear[k] * (speed - 1.0) * years : 0.0;
+                    _bandH[k] = (float)Math.Max(0.0, _bandH[k] + smb / IceDensity + trend);
+                }
             }
             _blockSeconds += _iceSeconds;
             if (_blockSeconds >= yearSec / 12.0)
             {
                 var blk = _smbRing[_ringNext];
-                for (int i = 0; i < Count; i++) { blk[i] = _smbYearAcc[i]; _smbYearAcc[i] = 0; }
+                for (int k = 0; k < blk.Length; k++) { blk[k] = (float)_smbYearAcc[k]; _smbYearAcc[k] = 0; }
                 _ringSec[_ringNext] = _blockSeconds;
                 _ringNext = (_ringNext + 1) % 12; _ringFilled++;
                 _blockSeconds = 0;
                 if (_ringFilled >= 12)
                 {
-                    double secs = 0; for (int k = 0; k < 12; k++) secs += _ringSec[k];
-                    double toYear = yearSec / secs;   // os 12 blocos somam um ano e poucos dias
+                    double secs = 0; for (int r = 0; r < 12; r++) secs += _ringSec[r];
+                    double toYear = yearSec / secs / IceDensity;   // os 12 blocos somam um ano e poucos dias; em m de gelo
                     for (int i = 0; i < Count; i++)
                     {
-                        double sum = 0; for (int k = 0; k < 12; k++) sum += _smbRing[k][i];
-                        IceSmbYear[i] = (float)(sum * toYear / IceDensity);   // m de gelo por ano
+                        double cell = 0;
+                        for (int b = 0; b < nb; b++)
+                        {
+                            int k = i * nb + b;
+                            double sum = 0; for (int r = 0; r < 12; r++) sum += _smbRing[r][k];
+                            _smbBandYear[k] = (float)(sum * toYear);
+                            cell += _bandF[k] * _smbBandYear[k];
+                        }
+                        IceSmbYear[i] = (float)cell;   // média da célula ("potencial": inclui faixas sem gelo)
                     }
                 }
             }
-            IceFlow(years * speed);
+            double dtY = years * speed;
+            BandFlow(dtY);
+            SumBands();
+            if (_hBefore == null) _hBefore = new float[Count];
+            Array.Copy(IceH, _hBefore, Count);
+            IceFlow(dtY);
+            // o que entrou ou saiu da célula pelo escoamento: entra igual em todas as faixas, sai na proporção do gelo
+            for (int i = 0; i < Count; i++)
+            {
+                if (_ocean[i]) continue;
+                float h0 = _hBefore[i], h1 = IceH[i];
+                if (h1 == h0) continue;
+                int o = i * nb;
+                if (h1 > h0) { float add = h1 - h0; for (int b = 0; b < nb; b++) if (_bandF[o + b] > 0f) _bandH[o + b] += add; }
+                else { float r = h0 > 0f ? h1 / h0 : 0f; for (int b = 0; b < nb; b++) _bandH[o + b] *= r; }
+            }
+            SumBands();
             _iceSeconds = 0;
             ApplyIceToSurface();
+        }
+
+        float[] _hBefore;
+
+        /// <summary>
+        /// Escoamento dentro da célula, das faixas altas para as baixas (gelo raso, mesma lei do escoamento entre
+        /// células). A distância entre faixas vizinhas é a largura da célula vezes a fração das faixas; o passo nunca
+        /// passa do ponto em que as superfícies se igualam.
+        /// </summary>
+        void BandFlow(double dtYears)
+        {
+            if (dtYears <= 0) return;
+            int nb = _nbH;
+            double R = RadiusM, rg = IceDensity * Gravity, c0 = 2.0 * IceFlowA / 5.0 * rg * rg * rg;
+            for (int i = 0; i < Count; i++)
+            {
+                if (_ocean[i] || IceH[i] <= 0f) continue;
+                int o = i * nb;
+                double width = Math.Sqrt(Grid.Area[i]) * R, aCell = Grid.Area[i] * R * R;
+                int hi = -1;
+                for (int b = nb - 1; b >= 0; b--)
+                {
+                    if (_bandF[o + b] <= 0f) continue;
+                    if (hi < 0) { hi = b; continue; }
+                    int ku = o + hi, kd = o + b;
+                    double su = _bandG[ku] + _bandH[ku], sd = _bandG[kd] + _bandH[kd];
+                    int donor = su >= sd ? ku : kd, recv = donor == ku ? kd : ku;
+                    double ds = Math.Abs(su - sd), h = _bandH[donor];
+                    if (h > 0 && ds > 0)
+                    {
+                        double L = Math.Max(5000.0, width * 0.5 * (_bandF[ku] + _bandF[kd]));
+                        double sl = ds / L;
+                        double vol = c0 * Math.Pow(h, 5) * sl * sl * sl * width * dtYears;   // m³
+                        double aD = _bandF[donor] * aCell, aR = _bandF[recv] * aCell;
+                        double eq = ds / (1.0 / aD + 1.0 / aR);                             // volume que iguala as superfícies
+                        vol = Math.Min(vol, Math.Min(0.5 * eq, h * aD));
+                        _bandH[donor] = (float)Math.Max(0.0, h - vol / aD);
+                        _bandH[recv] += (float)(vol / aR);
+                    }
+                    hi = b;
+                }
+            }
         }
 
         double[] _dH, _out;

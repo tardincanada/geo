@@ -41,7 +41,7 @@ namespace Planeta
         // ar (por célula do clima): só com a atmosfera completa; null = não calculado
         public float[] AirT, RelHumidity, ColumnWater;   // °C a 2 m, 0..1 perto do chão, kg/m² de vapor na coluna
         // gelo dos continentes (por célula do clima): espessura agora e no início (m); volume relativo ao início
-        public float[] IceH, Ice0, IceSmb;
+        public float[] IceH, Ice0, IceSmb, IceCover;   // IceCover: fração da célula com geleira/manto (faixas de altitude)
         public float IceVolumeFrac = 1f;
 
         public Snapshot(int climateCells, int oceanCells, int oceanVerts)
@@ -51,7 +51,7 @@ namespace Planeta
             OceanH = new float[oceanCells];
             OceanVX = new float[oceanVerts]; OceanVY = new float[oceanVerts]; OceanVZ = new float[oceanVerts];
             OceanS = new float[oceanCells]; OceanSigma = new float[oceanCells]; OceanSink = new float[oceanCells];
-            IceH = new float[climateCells]; Ice0 = new float[climateCells]; IceSmb = new float[climateCells];
+            IceH = new float[climateCells]; Ice0 = new float[climateCells]; IceSmb = new float[climateCells]; IceCover = new float[climateCells];
         }
     }
 
@@ -509,6 +509,7 @@ namespace Planeta
             Array.Copy(Climate.AnnualMean, b.AnnualMean, b.AnnualMean.Length);
             Array.Copy(Climate.Insolation, b.Insolation, b.Insolation.Length);
             Array.Copy(Climate.IceH, b.IceH, b.IceH.Length); Array.Copy(Climate.Ice0, b.Ice0, b.Ice0.Length); Array.Copy(Climate.IceSmbYear, b.IceSmb, b.IceSmb.Length);
+            Array.Copy(Climate.IceCover, b.IceCover, b.IceCover.Length);
             double v0 = Climate.IceVolume0();
             b.IceVolumeFrac = v0 > 0 ? (float)(Climate.IceVolume() / v0) : 1f;
             Array.Copy(Ocean.Hd, b.OceanH, b.OceanH.Length);

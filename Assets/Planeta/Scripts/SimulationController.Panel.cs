@@ -613,9 +613,12 @@ namespace Planeta
             rows.Add(("Sol (média do dia) · albedo", F(s.Insolation[i2], "0") + " W/m² · " + F(s.Albedo[i2], "0.00")));
             string cover = s.SnowLand[i2] > 0.5f && !ocean ? "neve" : s.IceSea[i2] > 0.5f && ocean ? "gelo marinho" : "nenhuma";
             rows.Add(("Neve / gelo", ice > 100f ? "gelo continental" : cover));
-            if (!ocean && (s.IceH[i2] > 1f || s.Ice0[i2] > 1f || s.IceSmb[i2] > 0f))
-                rows.Add(("Manto de gelo", $"{F(s.IceH[i2], "0")} m (início {F(s.Ice0[i2], "0")} m) · " +
-                    (s.IceH[i2] < 1f && s.IceSmb[i2] <= 0f ? "o verão derrete toda a neve" : $"balanço {F(s.IceSmb[i2], "+0.00;-0.00")} m/ano")));
+            if (!ocean && (s.IceH[i2] > 1f || s.Ice0[i2] > 1f || s.IceSmb[i2] > 0f || s.IceCover[i2] > 0f))
+            {
+                string glac = s.IceCover[i2] > 0f && s.IceCover[i2] < 0.995f ? $" · geleiras em {F(100f * s.IceCover[i2], "0")}% da área" : "";
+                rows.Add(("Manto de gelo", $"{F(s.IceH[i2], "0")} m em média (início {F(s.Ice0[i2], "0")} m){glac} · " +
+                    (s.IceH[i2] < 1f && s.IceCover[i2] <= 0f && s.IceSmb[i2] <= 0f ? "o verão derrete toda a neve" : $"balanço {F(s.IceSmb[i2], "+0.00;-0.00")} m/ano")));
+            }
             if (ocean && SampleCurrent(plat, plon, out float u, out float v))
             {
                 float sp = Mathf.Sqrt(u * u + v * v);

@@ -100,6 +100,7 @@ namespace Planeta
         {
             ("Antártida leste", -80f, 90f), ("Antártida oeste", -80f, -110f), ("Groenlândia", 72f, -40f), ("Brasília", -15.8f, -47.9f),
             ("Canadá (Hudson)", 60f, -90f), ("Sibéria", 65f, 100f), ("Escandinávia", 65f, 18f), ("Himalaia/Tibete", 33f, 85f),
+            ("Alpes", 46f, 10f), ("Andes (Peru)", -13f, -72f), ("Andes (Chile)", -33f, -70f), ("Rochosas", 40f, -106f),
         };
 
         static string IceSites(SimulationRunner runner, Scenario sc)
@@ -110,8 +111,16 @@ namespace Planeta
             {
                 sc.GeoToPhys(la, lo, out double pla, out double plo);
                 int i = g.LocateLatLon(pla, plo, out _, out _);
-                sb.Append($" {name} {c.IceH[i]:0} ({c.IceSmbYear[i]:+0.00;-0.00}/ano);");
+                sb.Append($" {name} {c.IceH[i]:0} ({c.IceSmbYear[i]:+0.00;-0.00}/ano, cobre {100f * c.IceCover[i]:0}%);");
             }
+            // área com geleira/manto (km²): células de manto inteiras e as frações cobertas das outras
+            double sheet = 0, glac = 0, R2 = c.RadiusM * c.RadiusM / 1e6;
+            for (int i = 0; i < g.CellCount; i++)
+            {
+                double a = g.Area[i] * R2;
+                if (c.IceH[i] > ClimateModel.SheetMinM) sheet += a; else glac += c.IceCover[i] * a;
+            }
+            sb.Append($" · área de mantos {sheet / 1e6:0.00} milhões km², geleiras fora deles {glac / 1e6:0.00} milhões km²");
             return sb.ToString();
         }
 
