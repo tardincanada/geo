@@ -106,6 +106,7 @@ namespace Planeta
             atm.SeaHeatLogN = Env("PLANETA_ATMOS_SEAHEATLOG", atm.SeaHeatLogN);
             atm.BmSrcDry = Env("PLANETA_ATMOS_BMSRCDRY", atm.BmSrcDry);
             atm.LtsRainMax = Env("PLANETA_ATMOS_LTSRAIN", atm.LtsRainMax);
+            atm.CloudMuK = Env("PLANETA_ATMOS_CLOUDMU", atm.CloudMuK);
             atm.BmRh = Env("PLANETA_ATMOS_BMRH", atm.BmRh);
             atm.EvapScale = Env("PLANETA_ATMOS_EVAP", atm.EvapScale);
             atm.HsRad = Environment.GetEnvironmentVariable("PLANETA_ATMOS_HSRAD") == "1";
@@ -136,7 +137,7 @@ namespace Planeta
             double mass0 = atm.TotalMass();
             Log($"--- {(hs ? "Held-Suarez" : "física real, mar prescrito")}, rotação {(sign > 0 ? "normal" : "INVERTIDA")}, {days} dias, passo {dt} s, " +
                 $"{g.CellCount} células, {AtmosphereModel.Layers} camadas, relevo {(flat ? "não" : "sim")}; " +
-                $"tauDry {atm.TauDry}, kVap {atm.KappaVap}, faixa forte {atm.StrFrac} kappa {atm.StrKappa} pressão {atm.StrPresN}, umidade vertical {atm.QAdvV}, gases x pressão {atm.DryPresN}, troca mar log {atm.SeaHeatLogN}, BM seca origem {atm.BmSrcDry} UR {atm.BmRh}, estratos até chuva {atm.LtsRainMax}, cúmulos {atm.ConvCloud}, vapor x pressão {atm.VapPresN}, nuvens alb {atm.CloudAlb} tau {atm.CloudTau} UR baixas {atm.RhCloud} altas {atm.RhCloudHigh}, UR conv {atm.RhConv}, cúmulos {atm.ConvCloud}, entranhamento {atm.BmEntrain} topo puro {atm.BmTopPure} correção livre {atm.BmOffFree}, neve alb {atm.AlbSnow} C {atm.CSnow:0}, ar estável K {atm.StableK} mín {atm.StableMin}, camada limite até sigma {atm.PblSigma} ---");
+                $"tauDry {atm.TauDry}, kVap {atm.KappaVap}, faixa forte {atm.StrFrac} kappa {atm.StrKappa} pressão {atm.StrPresN}, umidade vertical {atm.QAdvV}, gases x pressão {atm.DryPresN}, troca mar log {atm.SeaHeatLogN}, BM seca origem {atm.BmSrcDry} UR {atm.BmRh}, estratos até chuva {atm.LtsRainMax}, nuvem x sol {atm.CloudMuK}, cúmulos {atm.ConvCloud}, vapor x pressão {atm.VapPresN}, nuvens alb {atm.CloudAlb} tau {atm.CloudTau} UR baixas {atm.RhCloud} altas {atm.RhCloudHigh}, UR conv {atm.RhConv}, cúmulos {atm.ConvCloud}, entranhamento {atm.BmEntrain} topo puro {atm.BmTopPure} correção livre {atm.BmOffFree}, neve alb {atm.AlbSnow} C {atm.CSnow:0}, ar estável K {atm.StableK} mín {atm.StableMin}, camada limite até sigma {atm.PblSigma} ---");
 
             int L = AtmosphereModel.Layers;
             const int nb = 18;

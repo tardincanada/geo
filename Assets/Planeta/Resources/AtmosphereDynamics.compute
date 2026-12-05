@@ -72,7 +72,9 @@ float QAdvV;
 float DryPresN;
 float SeaHeatLogN;
 float BmSrcDry;
-float LtsRainMax;   // estratos pela estabilidade só onde chove menos que isso (mm/dia)   // correção logarítmica do coeficiente de calor/evaporação do mar   // opacidade dos gases bem misturados ~ sigma^DryPresN   // transporte vertical da umidade: 0 contra o vento, 1 van Leer
+float LtsRainMax;
+float CloudMuK;
+StructuredBuffer<float> MuSun;   // estratos pela estabilidade só onde chove menos que isso (mm/dia)   // correção logarítmica do coeficiente de calor/evaporação do mar   // opacidade dos gases bem misturados ~ sigma^DryPresN   // transporte vertical da umidade: 0 contra o vento, 1 van Leer
 float EvapScale;
 float HsRad;          // 1: a radiação não aquece o ar (só a superfície); o ar relaxa para o perfil do Held-Suarez (teste híbrido)      // multiplica a evaporação da superfície (1 normal; 0 = planeta seco, para testes)   // faixa forte do vapor (rotação, 6,3 µm): fração do espectro e absorção (m²/kg); 0 desliga
 float VegOn;          // 1: vegetação por célula (floresta, campo, chão nu) muda raízes, albedo e rugosidade
@@ -533,7 +535,10 @@ void PhysicsCells(uint3 id : SV_DispatchThreadID)
 
     // sol
     float S = Insol[c];
-    float refl = min(RefClear + CloudAlb * (cLow + 0.4 * cHigh * (1 - cLow)), 0.85);   // cirros refletem menos
+    // refletividade da nuvem pelo ângulo do sol (duas correntes, t = espessura óptica efetiva): sol baixo reflete mais
+    float cAlb = CloudAlb;
+    if (CloudMuK > 0) { float mu = MuSun[c]; cAlb = CloudAlb * (CloudMuK / (CloudMuK + 2 * mu)) / (CloudMuK / (CloudMuK + 1.0)); }
+    float refl = min(RefClear + cAlb * (cLow + 0.4 * cHigh * (1 - cLow)), 0.85);   // cirros refletem menos
     float sw = S * (1 - refl);
     float absFrac = AbsSwDry + AbsSwVap * pw / (pw + 15.0);
     float swSfcIn = sw * (1 - absFrac);

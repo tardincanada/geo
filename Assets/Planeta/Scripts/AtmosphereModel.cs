@@ -161,6 +161,9 @@ namespace Planeta
         public float BmSrcDry = 1f;
         /// <summary>Estratos pela estabilidade (LtsCloud) só sobre mar com chuva média abaixo disto (mm/dia). 1,5 = antigo (subtrópicos); maior inclui as latitudes médias.</summary>
         public float LtsRainMax = 1.5f;
+        /// <summary>Refletividade das nuvens pelo ângulo do sol (duas correntes): CloudAlb vale para μ = 0,5; cada nuvem reflete
+        /// t/(t + 2μ) com t = CloudMuK. 0 = desligado (refletividade fixa).</summary>
+        public float CloudMuK = 0f;
         public float EvapScale = 1f;
         /// <summary>Teste híbrido: o ar relaxa para o perfil do Held-Suarez em vez de receber a radiação (a superfície continua com a radiação). Só diagnóstico.</summary>
         public bool HsRad;
@@ -211,6 +214,8 @@ namespace Planeta
         public readonly float[] InsolationTop;  // W/m², média do dia, por célula
         public readonly float[] SeaTempK;       // temperatura do mar usada (K) por célula
         public readonly float[] SeaIceH;        // espessura do gelo marinho (m); sem oceano do jogo, 1,5 m onde o mar está congelado
+        /// <summary>Cosseno do zênite médio pesado pela insolação, por célula (para a refletividade das nuvens).</summary>
+        public float[] MuSun;
         public readonly float[] SurfaceKind;    // 0 mar, 1 terra, 2 manto de gelo
         double _insolDay = -1;
         float[][] _sstMonths;
@@ -236,7 +241,7 @@ namespace Planeta
         ComputeBuffer _cellVert, _cellNb, _edgeLen, _diffW, _edgeN, _edgeT, _area, _phiS, _cellPos;
         ComputeBuffer _vertCells, _vertNb, _gw, _lapW, _vertPos, _cor, _sigMid, _dSig, _sigInt;
         ComputeBuffer _iceH;
-        ComputeBuffer _insol, _kind, _sst, _sfcDiag, _sfcDiag2, _stress;
+        ComputeBuffer _insol, _muSun, _kind, _sst, _sfcDiag, _sfcDiag2, _stress;
 
         public static bool Supported => SystemInfo.supportsComputeShaders;
 
@@ -285,6 +290,7 @@ namespace Planeta
             _sigMid = F(L); _dSig = F(L); _sigInt = F(L + 1);
             // insolação e mar mudam a cada hora: memória que a CPU escreve direto (SetData repetido vazava memória temporária da placa)
             _insol = new ComputeBuffer(NC, 4, ComputeBufferType.Structured, ComputeBufferMode.SubUpdates);
+            _muSun = new ComputeBuffer(NC, 4, ComputeBufferType.Structured, ComputeBufferMode.SubUpdates); MuSun = new float[NC]; for (int i = 0; i < NC; i++) MuSun[i] = 0.5f; Upload(_muSun, MuSun);
             _sst = new ComputeBuffer(NC, 4, ComputeBufferType.Structured, ComputeBufferMode.SubUpdates);
             _iceH = new ComputeBuffer(NC, 4, ComputeBufferType.Structured, ComputeBufferMode.SubUpdates);
             _kind = F(NC);
@@ -352,6 +358,7 @@ namespace Planeta
             {
                 _cs.SetBuffer(k, "SigmaMid", _sigMid); _cs.SetBuffer(k, "DSigma", _dSig); _cs.SetBuffer(k, "SigmaInt", _sigInt);
             }
+            Bind(_kPhC, "MuSun", _muSun);
             Bind(_kPhC, "CellVert", _cellVert, "Insol", _insol, "SfcKind", _kind, "SstIn", _sst, "IceH", _iceH,
                  "SfcDiagW", _sfcDiag, "SfcDiag2W", _sfcDiag2, "SfcDiag3W", _sfcDiag3, "LandRW", _land);
             Bind(_kPhC, "VegRW", _veg, "VegBaseR", _vegBase);
@@ -507,7 +514,7 @@ namespace Planeta
                 PblSigma, PblRatePerDay / day, SpongePerDay / day,
                 HsT0, HsDTy, HsDThz, HsKaPerDay / day, HsKsPerDay / day, HsKfPerDay / day, HsSigmaB,
                 HeldSuarez ? 1f : 0f, CSnow, StableK, StableMin, KIce, BmTau, BmRh, ConvCloud, Visc4 * Mathf.Pow((float)(RadiusM / 6.371e6), 4f), DragScale, ReEvap, WinFrac, WinKappa, WinTauDry, VapPresN,
-                VegetationOn ? 1f : 0f, VegetationDynamic ? VegYears : 0f, VegGrassYears, VegLossYears, VegYearNo(), VegetationAnchored ? 1f : 0f, AlbBare, AlbGrass, AlbForest, AlbSnowOpen, AlbSnowForest, CloudCold, BlockScale, OroScale, OroLift, LtsCloud, FreezeDryQ, SeaZ0, PblHeat, BmEntrain, HeatDiag ? 1f : 0f, BmTopPure, BmOffFree, StrFrac, StrKappa, EvapScale, HsRad ? 1f : 0f, StrPresN, QAdvV, DryPresN, SeaHeatLogN, BmSrcDry, LtsRainMax
+                VegetationOn ? 1f : 0f, VegetationDynamic ? VegYears : 0f, VegGrassYears, VegLossYears, VegYearNo(), VegetationAnchored ? 1f : 0f, AlbBare, AlbGrass, AlbForest, AlbSnowOpen, AlbSnowForest, CloudCold, BlockScale, OroScale, OroLift, LtsCloud, FreezeDryQ, SeaZ0, PblHeat, BmEntrain, HeatDiag ? 1f : 0f, BmTopPure, BmOffFree, StrFrac, StrKappa, EvapScale, HsRad ? 1f : 0f, StrPresN, QAdvV, DryPresN, SeaHeatLogN, BmSrcDry, LtsRainMax, CloudMuK
             };
         }
 
@@ -521,7 +528,7 @@ namespace Planeta
             "PblSigma", "PblRate", "SpongeRate",
             "HsT0", "HsDTy", "HsDThz", "HsKa", "HsKs", "HsKf", "HsSigmaB",
             null, "CSnow", "StableK", "StableMin", "KIce", "BmTau", "BmRh", "ConvCloud", "Visc4", "DragScale", "ReEvap", "WinFrac", "WinKappa", "WinTauDry", "VapPresN",
-            "VegOn", "VegYears", "VegGrassYears", "VegLossYears", "VegYearNo", "VegAnchor", "AlbBare", "AlbGrass", "AlbForest", "AlbSnowOpen", "AlbSnowForest", "CloudCold", "BlockScale", "OroScale", "OroLift", "LtsCloud", "FreezeDryQ", "SeaZ0", "PblHeat", "BmEntrain", "HeatDiag", "BmTopPure", "BmOffFree", "StrFrac", "StrKappa", "EvapScale", "HsRad", "StrPresN", "QAdvV", "DryPresN", "SeaHeatLogN", "BmSrcDry", "LtsRainMax"
+            "VegOn", "VegYears", "VegGrassYears", "VegLossYears", "VegYearNo", "VegAnchor", "AlbBare", "AlbGrass", "AlbForest", "AlbSnowOpen", "AlbSnowForest", "CloudCold", "BlockScale", "OroScale", "OroLift", "LtsCloud", "FreezeDryQ", "SeaZ0", "PblHeat", "BmEntrain", "HeatDiag", "BmTopPure", "BmOffFree", "StrFrac", "StrKappa", "EvapScale", "HsRad", "StrPresN", "QAdvV", "DryPresN", "SeaHeatLogN", "BmSrcDry", "LtsRainMax", "CloudMuK"
         };
 
         void RebuildCommands(float[] key)
@@ -625,12 +632,18 @@ namespace Planeta
                     double lat = Math.Asin(Math.Max(-1.0, Math.Min(1.0, Grid.CZ[c])));
                     double lon = Math.Sign(OmegaRadS) * Grid.Lon[c] * Math.PI / 180.0;
                     InsolationTop[c] = (float)(Math.PI * k * HourMeanCosZ(Math.Sin(lat) * Math.Sin(dec), Math.Cos(lat) * Math.Cos(dec), h1Base + lon, dh));
+                    MuSun[c] = (float)Math.Max(0.05, HourMeanCosZ(Math.Sin(lat) * Math.Sin(dec), Math.Cos(lat) * Math.Cos(dec), h1Base + lon, dh));
                 }
             }
             else
             for (int c = 0; c < NC; c++)
-                InsolationTop[c] = (float)ClimateModel.DailyInsolation(Math.Asin(Math.Max(-1.0, Math.Min(1.0, Grid.CZ[c]))), dec, k);
+            {
+                double lat = Math.Asin(Math.Max(-1.0, Math.Min(1.0, Grid.CZ[c])));
+                InsolationTop[c] = (float)ClimateModel.DailyInsolation(lat, dec, k);
+                MuSun[c] = (float)SunWeightedMu(lat, dec);
+            }
             Upload(_insol, InsolationTop);
+            Upload(_muSun, MuSun);
             if (_sstMonths != null)
             {
                 double m = (doy - 15.2) / 30.44;
@@ -837,6 +850,19 @@ namespace Planeta
             for (int c = 0; c < NC; c++) kelvin[c] = SfcDiag[c].w;
         }
 
+        /// <summary>Cosseno do zênite médio no dia, pesado pela própria insolação (∫μ² dh / ∫μ dh): sol alto nos trópicos (~0,7),
+        /// baixo nas latitudes altas (~0,3-0,4). As nuvens refletem mais com o sol baixo.</summary>
+        static double SunWeightedMu(double lat, double dec)
+        {
+            double a = Math.Sin(lat) * Math.Sin(dec), b = Math.Cos(lat) * Math.Cos(dec);
+            double x = b > 1e-9 ? -a / b : (a > 0 ? -2 : 2);
+            if (x >= 1) return 0.05;
+            double h0 = x <= -1 ? Math.PI : Math.Acos(x);
+            double i1 = a * h0 + b * Math.Sin(h0);
+            double i2 = a * a * h0 + 2 * a * b * Math.Sin(h0) + b * b * (h0 / 2 + Math.Sin(2 * h0) / 4);
+            return i1 > 1e-9 ? Math.Max(0.05, i2 / i1) : 0.05;
+        }
+
         static void Upload(ComputeBuffer b, float[] data)
         {
             var na = b.BeginWrite<float>(0, data.Length);
@@ -990,7 +1016,7 @@ namespace Planeta
             foreach (var b in new[] { _ps0, _psA, _psB, _psC, _pt0, _ptA, _ptB, _ptC, _v0, _vA, _vB, _vC, _dps, _dpt, _diag, _sdot, _dv, _lapV,
                                       _cellVert, _cellNb, _edgeLen, _diffW, _edgeN, _edgeT, _area, _phiS, _cellPos,
                                       _vertCells, _vertNb, _gw, _lapW, _vertPos, _cor, _sigMid, _dSig, _sigInt,
-                                      _insol, _kind, _sst, _iceH, _sfcDiag, _sfcDiag2, _stress,
+                                      _insol, _muSun, _kind, _sst, _iceH, _sfcDiag, _sfcDiag2, _stress,
                                       _pq0, _pqA, _pqB, _pqC, _dpq, _land, _sfcDiag3, _acc, _stressAcc, _veg, _vegBase, _block, _oro, _heat })
                 b?.Release();
         }
