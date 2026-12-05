@@ -136,7 +136,9 @@ namespace Planeta
             {
                 float f = _globe.KoppenChangedFraction;
                 string refName = _koppenBaseline != null ? "à Terra atual no modelo" : "ao mapa real (inclui erros do modelo)";
-                return f >= 0f ? $"Zonas dos últimos 12 meses. Mudou {F(100f * f, "0")}% da terra\nem relação {refName}." : "Zonas dos últimos 12 meses.";
+                int yrs = Mathf.Max(1, _runner.KoppenYearsInMap);
+                string per = yrs == 1 ? "do último ano" : $"dos últimos {yrs} anos";
+                return f >= 0f ? $"Zonas {per}. Mudou {F(100f * f, "0")}% da terra\nem relação {refName}." : $"Zonas {per}.";
             }
             if (!AtmosphereOn) return "As zonas precisam da chuva da atmosfera:\nligue a atmosfera (aba Tempo).";
             if (AtmosphereWarming || !_runner.AtmosphereActive) return "Aquecendo a atmosfera; depois são 12 meses\nsimulados até o primeiro mapa.";

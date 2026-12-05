@@ -391,7 +391,10 @@ namespace Planeta
                     default: v = 0f; break;
                 }
                 // g = neve sobre terra, a = gelo sobre o mar; o shader escolhe pela máscara de alta resolução
-                _simPixels[k] = new Color(v, m.SnowLand[i], ins / 500f, m.IceSea[i]);
+                // manto de gelo que derreteu: a imagem do relevo ainda mostra gelo; g < 0 pede rocha exposta
+                float g = m.SnowLand[i];
+                if (m.Ice0[i] > 100f && m.IceH[i] < 100f && g < 0.05f) g = -(1f - m.IceH[i] / 100f);
+                _simPixels[k] = new Color(v, g, ins / 500f, m.IceSea[i]);
             }
             _simTex.SetPixels(_simPixels);
             _simTex.Apply(false);

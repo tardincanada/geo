@@ -490,6 +490,15 @@ namespace Planeta
             }
             if (ui.Button(new Rect(a.x, y, a.width, 9f), "Voltar aos valores da Terra", false, 3.4f)) RestoreEarthParams();
             y += 11f;
+            // mantos de gelo: o tempo deles pode correr mais rápido (os reais levam séculos a milênios)
+            ui.Text(new Rect(a.x, y, a.width, 4.5f), "Tempo dos mantos de gelo (derreter ou crescer)", 3.0f, UiPanel.TextDim);
+            y += 5f;
+            float[] speeds = { 1f, 10f, 100f, 1000f };
+            string[] sNames = { "real", "×10", "×100", "×1000" };
+            float bw = (a.width - 3f) / 4f;
+            for (int k = 0; k < 4; k++)
+                if (ui.Button(new Rect(a.x + k * (bw + 1f), y, bw, 7.5f), sNames[k], Mathf.Approximately(_model.IceSpeedup, speeds[k]), 3.0f)) _model.IceSpeedup = speeds[k];
+            y += 9f;
             ui.Text(new Rect(a.x, y, a.width, 10f), "Segure - ou + para mudar. O clima leva alguns\nanos simulados para se ajustar.", 2.9f, UiPanel.TextDim, TextAnchor.UpperLeft);
         }
 
@@ -514,7 +523,7 @@ namespace Planeta
             float years = h.Day.Count > 1 ? (h.Day[h.Day.Count - 1] - h.Day[0]) / (float)ClimateModel.DaysPerYear : 0f;
             ui.Text(new Rect(a.x, y, a.width, 10f),
                 $"Gráficos desde que você abriu: {F(years, "0.0")} {(years < 2f ? "ano simulado" : "anos simulados")}.\n" +
-                (Ready ? $"Água afundando: norte {F(_snap.SinkNorthSv, "0.0")} Sv, sul {F(_snap.SinkSouthSv, "0.0")} Sv. Em breve: El Niño." : ""), 2.9f, UiPanel.TextDim, TextAnchor.UpperLeft);
+                (Ready ? $"Água afundando: norte {F(_snap.SinkNorthSv, "0.0")} Sv, sul {F(_snap.SinkSouthSv, "0.0")} Sv.\nGelo nos continentes: {F(100f * _snap.IceVolumeFrac, "0.0")}% do início." : ""), 2.9f, UiPanel.TextDim, TextAnchor.UpperLeft);
         }
 
         void Chart(UiPanel ui, Rect r, string title, string value, string unit, string fmt, params (List<float> data, Color color)[] series)
@@ -570,14 +579,15 @@ namespace Planeta
             ToPhys(lat, lon, out float plat, out float plon);   // a simulação usa o referencial do eixo (novo polo)
             int i1 = _runner.Ocean.Grid.LocateLatLon(plat, plon, out _, out _);
             var terr = _runner.Planet.OceanTerrain;
-            float bed = terr.Bed[i1], ice = terr.Ice[i1];
+            float bed = terr.Bed[i1];
             bool ocean = _runner.Ocean.Ocean[i1];
+            int i2 = _runner.Climate.Grid.LocateLatLon(plat, plon, out _, out _);
+            var s = _snap;
+            float ice = ocean ? 0f : s.IceH[i2];   // gelo de agora (o manto muda com o clima)
             string kind = ice > 100f ? $"Gelo continental, {F(ice, "0")} m de espessura"
                         : ocean ? $"Oceano, {F(-bed, "0")} m de profundidade"
                         : $"Terra, {F(bed, "0")} m de altitude";
 
-            int i2 = _runner.Climate.Grid.LocateLatLon(plat, plon, out _, out _);
-            var s = _snap;
 
             var rows = new List<(string, string)>
             {
@@ -604,6 +614,8 @@ namespace Planeta
             rows.Add(("Sol (média do dia) · albedo", F(s.Insolation[i2], "0") + " W/m² · " + F(s.Albedo[i2], "0.00")));
             string cover = s.SnowLand[i2] > 0.5f && !ocean ? "neve" : s.IceSea[i2] > 0.5f && ocean ? "gelo marinho" : "nenhuma";
             rows.Add(("Neve / gelo", ice > 100f ? "gelo continental" : cover));
+            if (!ocean && (s.IceH[i2] > 1f || s.Ice0[i2] > 1f))
+                rows.Add(("Manto de gelo", $"{F(s.IceH[i2], "0")} m (início {F(s.Ice0[i2], "0")} m) · balanço {F(s.IceSmb[i2], "+0.00;-0.00")} m/ano"));
             if (ocean && SampleCurrent(plat, plon, out float u, out float v))
             {
                 float sp = Mathf.Sqrt(u * u + v * v);

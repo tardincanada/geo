@@ -20,6 +20,7 @@ namespace Planeta
         const string Key = "Planeta.ScenarioTest";
         static double _start, _readyAt = -1, _lastLog;
         static int _stage = -1;
+        static double _readyDay = -1;
 
         static ScenarioTest()
         {
@@ -63,7 +64,7 @@ namespace Planeta
             {
                 _lastLog = now;
                 string st = runner.Ready && snap != null
-                    ? $"dia {snap.Day:0} · {runner.MeasuredDaysPerSecond:0.0} dias/s · T global {snap.GlobalMeanT:0.00} °C · gelo N {100 * snap.FrozenN:0}% S {100 * snap.FrozenS:0}% · atmosfera {(runner.AtmosphereActive ? "acoplada" : "não")} · meses Köppen {runner.KoppenMonthsReady}"
+                    ? $"dia {snap.Day:0} · {runner.MeasuredDaysPerSecond:0.0} dias/s · T global {snap.GlobalMeanT:0.00} °C · gelo N {100 * snap.FrozenN:0}% S {100 * snap.FrozenS:0}% · atmosfera {(runner.AtmosphereActive ? "acoplada" : "não")} · meses Köppen {runner.KoppenMonthsReady} · mantos {100 * snap.IceVolumeFrac:0.0}% do início" + IceSites(runner, sc)
                     : runner.Status;
                 Debug.Log($"[ScenarioTest] {now - _start:0} s · {sc.Name} · {st}");
             }
@@ -73,9 +74,16 @@ namespace Planeta
             {
                 _readyAt = now;
                 t.GetField("_speedIndex", bf).SetValue(ctrl, 7);   // o mais rápido possível (a placa limita)
+                _readyDay = snap.Day;
+                // PLANETA_GELO_X: aceleração do tempo dos mantos de gelo (1, 10, 100, 1000)
+                if (float.TryParse(Environment.GetEnvironmentVariable("PLANETA_GELO_X"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float gx))
+                    runner.Climate.IceSpeedup = gx;
                 Debug.Log($"[ScenarioTest] {sc.Name}: simulação pronta em {now - _start:0} s (partida: {(string.IsNullOrEmpty(runner.LoadedStartFrom) ? "calculada agora" : runner.LoadedStartFrom)})");
             }
             if (runner.TakeKoppen(out _) == null) return;
+            // PLANETA_TESTE_ANOS: anos simulados mínimos depois da partida (para ver os mantos mudarem)
+            if (double.TryParse(Environment.GetEnvironmentVariable("PLANETA_TESTE_ANOS"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double anos)
+                && snap.Day - _readyDay < anos * ClimateModel.DaysPerYear) return;
             if (_stage < 0)
             {
                 // espera o controlador entregar o mapa ao globo (senão a fração de mudança ainda é -1)
@@ -87,6 +95,25 @@ namespace Planeta
                 _stage = 0;
             }
             if (Shots(ctrl, t, bf, false)) Finish(0);
+        }
+
+        static readonly (string, float, float)[] IceSiteList =
+        {
+            ("Antártida leste", -80f, 90f), ("Antártida oeste", -80f, -110f), ("Groenlândia", 72f, -40f), ("Brasília", -15.8f, -47.9f),
+            ("Canadá (Hudson)", 60f, -90f), ("Sibéria", 65f, 100f), ("Escandinávia", 65f, 18f), ("Himalaia/Tibete", 33f, 85f),
+        };
+
+        static string IceSites(SimulationRunner runner, Scenario sc)
+        {
+            var c = runner.Climate; var g = c.Grid;
+            var sb = new System.Text.StringBuilder(" · gelo (m):");
+            foreach (var (name, la, lo) in IceSiteList)
+            {
+                sc.GeoToPhys(la, lo, out double pla, out double plo);
+                int i = g.LocateLatLon(pla, plo, out _, out _);
+                sb.Append($" {name} {c.IceH[i]:0} ({c.IceSmbYear[i]:+0.00;-0.00}/ano);");
+            }
+            return sb.ToString();
         }
 
         static void LogKoppen(SimulationRunner runner, SimulationController ctrl, Type t, BindingFlags bf)

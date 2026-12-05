@@ -201,6 +201,8 @@ Shader "Planeta/Globe"
                 float frozen = (layer == 13 || layer == 14) ? 0 : lerp(sim.a, sim.g, baseS.a);
 
                 float3 col = lerp(baseS.rgb, float3(0.93, 0.95, 0.98), saturate(frozen) * 0.9);
+                // manto de gelo que derreteu (g < 0): rocha exposta por cima do gelo da imagem
+                if (layer != 13 && layer != 14 && sim.g < 0) col = lerp(col, float3(0.42, 0.38, 0.32), saturate(-sim.g) * baseS.a * 0.9);
 
                 float ocean = 1 - baseS.a;
                 if (layer == 1 || layer == 2) col = lerp(col, rampTemperature(sim.r), 0.85);

@@ -701,6 +701,22 @@ namespace Planeta
             _insolDay = -1;
         }
 
+        /// <summary>
+        /// Mantos de gelo que mudaram (o clima derrete ou forma gelo): a terra vira manto (2) ou volta a ser
+        /// terra (1). O relevo da atmosfera fica o do início.
+        /// </summary>
+        public void UpdateSheets(Func<int, bool> isSheet)
+        {
+            bool changed = false;
+            for (int c = 0; c < NC; c++)
+            {
+                if (SurfaceKind[c] < 0.5f) continue;
+                float k = isSheet(c) ? 2f : 1f;
+                if (k != SurfaceKind[c]) { SurfaceKind[c] = k; changed = true; }
+            }
+            if (changed && _kind != null) _kind.SetData(SurfaceKind);
+        }
+
         /// <summary>Temperatura do mar vinda do oceano do jogo (K, por célula).</summary>
         public void SetSeaTemperature(float[] kelvin)
         {
