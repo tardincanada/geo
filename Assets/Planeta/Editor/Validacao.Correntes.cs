@@ -29,6 +29,9 @@ namespace Planeta
             // calor: soma no tempo do transporte para o norte por latitude inteira (W)
             public static readonly int[] HeatLats = Enumerable.Range(-70, 151).ToArray();
             readonly double[] _heat = new double[151];
+            readonly double[] _vol = new double[151];   // volume líquido para o norte na camada que leva calor (m³/s), soma no tempo
+            /// <summary>Temperatura da água funda que volta para fechar a vazão líquida da camada de cima (°C).</summary>
+            public const float ReturnT = 2f;
             readonly float[] _carry;
             readonly float _carryDepth;
 
@@ -86,8 +89,9 @@ namespace Planeta
                         int up = un > 0 ? c : j;
                         float t = cl.IceThick[up] > 0f ? -1.8f : cl.T[up];
                         float carry = _carryDepth * (_carry != null ? Math.Min(_carry[c], _carry[j]) : 1f);
-                        double q = 4.0e6 * carry * un * t * cg.EdgeLen[s] * Rc;
-                        for (int l = Math.Max(l0, -70); l <= Math.Min(l1, 80); l++) _heat[l + 70] += q;
+                        double v = carry * un * cg.EdgeLen[s] * Rc;
+                        double q = 4.0e6 * v * t;
+                        for (int l = Math.Max(l0, -70); l <= Math.Min(l1, 80); l++) { _heat[l + 70] += q; _vol[l + 70] += v; }
                     }
                 }
             }
@@ -137,6 +141,10 @@ namespace Planeta
             }
 
             public float HeatPW(int lat) => _nQ > 0 && lat >= -70 && lat <= 80 ? (float)(_heat[lat + 70] / _nQ / 1e15) : float.NaN;
+            /// <summary>Vazão líquida para o norte da camada que leva calor (Sv).</summary>
+            public float NetSv(int lat) => _nQ > 0 && lat >= -70 && lat <= 80 ? (float)(_vol[lat + 70] / _nQ / 1e6) : float.NaN;
+            /// <summary>Calor com a vazão líquida voltando funda a ReturnT (como numa coluna inteira, que não tem vazão líquida).</summary>
+            public float HeatClosedPW(int lat) => _nQ > 0 && lat >= -70 && lat <= 80 ? (float)((_heat[lat + 70] - 4.0e6 * ReturnT * _vol[lat + 70]) / _nQ / 1e15) : float.NaN;
 
             static float Wrap(float d) { while (d > 180f) d -= 360f; while (d <= -180f) d += 360f; return d; }
             static float MidLon(float a, float b) { float m = a + 0.5f * Wrap(b - a); return Wrap(m); }
@@ -287,16 +295,18 @@ namespace Planeta
             sb.AppendLine();
             sb.AppendLine("Modelo: só o calor que as correntes levam no clima (camada que leva calor x velocidade x temperatura da água). A difusão do clima também leva calor, mas mistura ar e oceano e não entra aqui. ECCO: v x theta de cada mês, coluna inteira.");
             sb.AppendLine();
-            sb.AppendLine("| Latitude | Modelo (correntes) | ECCO todos os oceanos | ECCO Atlântico |");
-            sb.AppendLine("|---|---|---|---|");
+            sb.AppendLine($"Modelo fechado: a vazão líquida da camada (coluna Sv) volta funda a {Correntes.ReturnT:0} °C; é o número comparável ao ECCO de coluna inteira.");
+            sb.AppendLine();
+            sb.AppendLine("| Latitude | Modelo (correntes) | Vazão líquida | Modelo fechado | ECCO todos os oceanos | ECCO Atlântico |");
+            sb.AppendLine("|---|---|---|---|---|---|");
             for (int k = 0; k < hLat.Length; k++)
             {
                 int la = (int)hLat[k];
                 bool check = HeatCheckLats.Contains(la);
                 if (la % 10 != 0 && !check) continue;
                 float mv = cor.HeatPW(la);
-                sb.AppendLine($"| {LatName(la)} | {mv.ToString("0.00", Inv)} PW | {hG[k].ToString("0.00", Inv)} PW | {(float.IsNaN(hA[k]) ? "" : hA[k].ToString("0.00", Inv) + " PW")} |");
-                if (check) scalars.Add(($"Calor_{la}", $"Calor levado pelo oceano para o norte a {LatName(la)} (correntes do modelo)", mv, hG[k], Math.Max(0.25f, 0.3f * Math.Abs(hG[k])), "PW", Src));
+                sb.AppendLine($"| {LatName(la)} | {mv.ToString("0.00", Inv)} PW | {cor.NetSv(la).ToString("0.0", Inv)} Sv | {cor.HeatClosedPW(la).ToString("0.00", Inv)} PW | {hG[k].ToString("0.00", Inv)} PW | {(float.IsNaN(hA[k]) ? "" : hA[k].ToString("0.00", Inv) + " PW")} |");
+                if (check) scalars.Add(($"Calor_{la}", $"Calor levado pelo oceano para o norte a {LatName(la)} (correntes do modelo, vazão líquida fechada a {Correntes.ReturnT:0} °C)", cor.HeatClosedPW(la), hG[k], Math.Max(0.25f, 0.3f * Math.Abs(hG[k])), "PW", Src));
             }
             sb.AppendLine();
             return sb.ToString();
