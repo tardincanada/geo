@@ -106,6 +106,11 @@ namespace Planeta
             atm.SeaHeatLogN = Env("PLANETA_ATMOS_SEAHEATLOG", atm.SeaHeatLogN);
             atm.BmSrcDry = Env("PLANETA_ATMOS_BMSRCDRY", atm.BmSrcDry);
             atm.LtsRainMax = Env("PLANETA_ATMOS_LTSRAIN", atm.LtsRainMax);
+            atm.LtsEis = Env("PLANETA_ATMOS_LTSEIS", atm.LtsEis);
+            atm.CaoCloud = Env("PLANETA_ATMOS_CAOCLOUD", atm.CaoCloud);
+            atm.CloudDepth = Env("PLANETA_ATMOS_CLOUDDEPTH", atm.CloudDepth);
+            atm.ConvAlb = Env("PLANETA_ATMOS_CONVALB", atm.ConvAlb);
+            atm.IceAlb = Env("PLANETA_ATMOS_ICEALB", atm.IceAlb);
             atm.CloudMuK = Env("PLANETA_ATMOS_CLOUDMU", atm.CloudMuK);
             atm.BmRh = Env("PLANETA_ATMOS_BMRH", atm.BmRh);
             atm.EvapScale = Env("PLANETA_ATMOS_EVAP", atm.EvapScale);
@@ -409,6 +414,23 @@ namespace Planeta
                 if (atm.HeatDiag)
                 {
                     var hb = atm.ReadHeatBudget();
+                    {
+                        // nuvens baixas e altas (espaços 6 e 7): média simples e pesada pelo sol, e refletividade pesada pelo sol
+                        sb.Clear();
+                        sb.AppendLine("nuvens por faixa, segunda metade, pesadas pelo sol: baixa, alta, refletividade (céu limpo + nuvens)");
+                        for (int b = 0; b < nb; b++)
+                        {
+                            double loS = 0, hiS = 0, sS = 0, rS = 0;
+                            for (int c = 0; c < atm.NC; c++)
+                            {
+                                if (Band(g.Lat[c]) != b) continue;
+                                loS += hb[(0 * 2 + 1) * atm.NC + c].z; hiS += hb[(1 * 2 + 1) * atm.NC + c].z;
+                                sS += hb[(2 * 2 + 1) * atm.NC + c].z; rS += hb[(3 * 2 + 1) * atm.NC + c].z;
+                            }
+                            sb.AppendLine($"{-85 + 10 * b,+5}  baixa {loS / Math.Max(1e-9, sS):0.00}  alta {hiS / Math.Max(1e-9, sS):0.00}  refl {rS / Math.Max(1e-9, sS):0.000}");
+                        }
+                        Log(sb.ToString());
+                    }
                     string[] pn = { "radiação", "chão e camada limite", "condensação em grande escala e orográfica", "Betts-Miller", "Manabe", "convecção seca", "reevaporação da chuva" };
                     for (int pi = 0; pi < pn.Length; pi++)
                     {

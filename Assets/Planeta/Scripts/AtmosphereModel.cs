@@ -156,7 +156,7 @@ namespace Planeta
         /// <summary>Opacidade dos gases bem misturados por camada proporcional a sigma^DryPresN (0 = uniforme em sigma).</summary>
         public float DryPresN = 1f;
         /// <summary>Calor sensível e evaporação do mar: CdSea (de 10 m) vezes [ln(10/z0)/ln(z/z0)]^n com o vento da camada de baixo (0 = sem correção).</summary>
-        public float SeaHeatLogN = 1f;
+        public float SeaHeatLogN = 2f;
         /// <summary>Betts-Miller: 1 = a camada de baixo (origem da parcela) também relaxa para BmRh; 0 = só as de cima (a camada de mistura fica úmida como a real).</summary>
         public float BmSrcDry = 1f;
         /// <summary>Estratos pela estabilidade (LtsCloud) só sobre mar com chuva média abaixo disto (mm/dia). 1,5 = antigo (subtrópicos); maior inclui as latitudes médias.</summary>
@@ -164,6 +164,21 @@ namespace Planeta
         /// <summary>Refletividade das nuvens pelo ângulo do sol (duas correntes): CloudAlb vale para μ = 0,5; cada nuvem reflete
         /// t/(t + 2μ) com t = CloudMuK. 0 = desligado (refletividade fixa).</summary>
         public float CloudMuK = 1f;
+        /// <summary>1 = estratos pela inversão estimada (EIS = LTS − Γm·(z700 − zLCL), Wood-Bretherton 2006: nuvem baixa
+        /// 0,06·EIS + 0,14) em vez da LTS; acerta os estratos do ar frio (latitudes altas). 0 = LTS (antigo).</summary>
+        public float LtsEis = 0f;
+        /// <summary>Nuvem baixa do ar frio sobre mar mais quente: CaoCloud · (0,5 + M/8), M = θ(TSM) − θ(800 hPa) (K).
+        /// Pega os estratocúmulos do Oceano Austral e das saídas de ar frio, que a LTS não vê. 0 = desligado.</summary>
+        public float CaoCloud = 0f;
+        /// <summary>Nuvens baixas espessas: a espessura óptica cresce com a espessura da camada nublada (Σ cobertura·Δσ),
+        /// relativa a esta espessura de referência em sigma. Várias camadas nubladas (frentes) refletem mais. 0 = desligado.</summary>
+        public float CloudDepth = 0f;
+        /// <summary>Refletividade relativa da nuvem dos cúmulos de chuva (ConvCloud): campo quebrado e desigual reflete menos que
+        /// uma camada homogênea (viés plano-paralelo). 1 = igual às outras nuvens (antigo).</summary>
+        public float ConvAlb = 1f;
+        /// <summary>Refletividade relativa da nuvem baixa/média de gelo: abaixo de −20 °C a nuvem vira gelo (cristais grandes,
+        /// menos espessura óptica com a mesma água) e reflete menos. 1 = sem diferença de fase (antigo).</summary>
+        public float IceAlb = 1f;
         public float EvapScale = 1f;
         /// <summary>Teste híbrido: o ar relaxa para o perfil do Held-Suarez em vez de receber a radiação (a superfície continua com a radiação). Só diagnóstico.</summary>
         public bool HsRad;
@@ -514,7 +529,7 @@ namespace Planeta
                 PblSigma, PblRatePerDay / day, SpongePerDay / day,
                 HsT0, HsDTy, HsDThz, HsKaPerDay / day, HsKsPerDay / day, HsKfPerDay / day, HsSigmaB,
                 HeldSuarez ? 1f : 0f, CSnow, StableK, StableMin, KIce, BmTau, BmRh, ConvCloud, Visc4 * Mathf.Pow((float)(RadiusM / 6.371e6), 4f), DragScale, ReEvap, WinFrac, WinKappa, WinTauDry, VapPresN,
-                VegetationOn ? 1f : 0f, VegetationDynamic ? VegYears : 0f, VegGrassYears, VegLossYears, VegYearNo(), VegetationAnchored ? 1f : 0f, AlbBare, AlbGrass, AlbForest, AlbSnowOpen, AlbSnowForest, CloudCold, BlockScale, OroScale, OroLift, LtsCloud, FreezeDryQ, SeaZ0, PblHeat, BmEntrain, HeatDiag ? 1f : 0f, BmTopPure, BmOffFree, StrFrac, StrKappa, EvapScale, HsRad ? 1f : 0f, StrPresN, QAdvV, DryPresN, SeaHeatLogN, BmSrcDry, LtsRainMax, CloudMuK
+                VegetationOn ? 1f : 0f, VegetationDynamic ? VegYears : 0f, VegGrassYears, VegLossYears, VegYearNo(), VegetationAnchored ? 1f : 0f, AlbBare, AlbGrass, AlbForest, AlbSnowOpen, AlbSnowForest, CloudCold, BlockScale, OroScale, OroLift, LtsCloud, FreezeDryQ, SeaZ0, PblHeat, BmEntrain, HeatDiag ? 1f : 0f, BmTopPure, BmOffFree, StrFrac, StrKappa, EvapScale, HsRad ? 1f : 0f, StrPresN, QAdvV, DryPresN, SeaHeatLogN, BmSrcDry, LtsRainMax, CloudMuK, LtsEis, CaoCloud, CloudDepth, ConvAlb, IceAlb
             };
         }
 
@@ -528,7 +543,7 @@ namespace Planeta
             "PblSigma", "PblRate", "SpongeRate",
             "HsT0", "HsDTy", "HsDThz", "HsKa", "HsKs", "HsKf", "HsSigmaB",
             null, "CSnow", "StableK", "StableMin", "KIce", "BmTau", "BmRh", "ConvCloud", "Visc4", "DragScale", "ReEvap", "WinFrac", "WinKappa", "WinTauDry", "VapPresN",
-            "VegOn", "VegYears", "VegGrassYears", "VegLossYears", "VegYearNo", "VegAnchor", "AlbBare", "AlbGrass", "AlbForest", "AlbSnowOpen", "AlbSnowForest", "CloudCold", "BlockScale", "OroScale", "OroLift", "LtsCloud", "FreezeDryQ", "SeaZ0", "PblHeat", "BmEntrain", "HeatDiag", "BmTopPure", "BmOffFree", "StrFrac", "StrKappa", "EvapScale", "HsRad", "StrPresN", "QAdvV", "DryPresN", "SeaHeatLogN", "BmSrcDry", "LtsRainMax", "CloudMuK"
+            "VegOn", "VegYears", "VegGrassYears", "VegLossYears", "VegYearNo", "VegAnchor", "AlbBare", "AlbGrass", "AlbForest", "AlbSnowOpen", "AlbSnowForest", "CloudCold", "BlockScale", "OroScale", "OroLift", "LtsCloud", "FreezeDryQ", "SeaZ0", "PblHeat", "BmEntrain", "HeatDiag", "BmTopPure", "BmOffFree", "StrFrac", "StrKappa", "EvapScale", "HsRad", "StrPresN", "QAdvV", "DryPresN", "SeaHeatLogN", "BmSrcDry", "LtsRainMax", "CloudMuK", "LtsEis", "CaoCloud", "CloudDepth", "ConvAlb", "IceAlb"
         };
 
         void RebuildCommands(float[] key)
