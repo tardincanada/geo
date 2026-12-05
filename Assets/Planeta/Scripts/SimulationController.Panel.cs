@@ -604,8 +604,7 @@ namespace Planeta
             if (kc > 0 && kc <= KoppenGeiger.ClassCount) rows.Add(("Zona climática real (Köppen)", $"{KoppenGeiger.Codes[kc]} · {KoppenGeiger.Names[kc]}"));
             if (!ocean && _koppenCells != null)
             {
-                int km = _koppenCells[i2];
-                _globe.KoppenAt(lat, lon, out _, out int kb);
+                _globe.KoppenAt(lat, lon, out int km, out int kb);
                 string label = km > 0 && km <= KoppenGeiger.ClassCount ? $"{KoppenGeiger.Codes[km]} · {KoppenGeiger.Names[km]}" : "sem zona";
                 if (kb > 0 && kb != km && kb <= KoppenGeiger.ClassCount) label += $" (era {KoppenGeiger.Codes[kb]})";
                 rows.Add(("Zona climática calculada (modelo)", label));
@@ -614,8 +613,9 @@ namespace Planeta
             rows.Add(("Sol (média do dia) · albedo", F(s.Insolation[i2], "0") + " W/m² · " + F(s.Albedo[i2], "0.00")));
             string cover = s.SnowLand[i2] > 0.5f && !ocean ? "neve" : s.IceSea[i2] > 0.5f && ocean ? "gelo marinho" : "nenhuma";
             rows.Add(("Neve / gelo", ice > 100f ? "gelo continental" : cover));
-            if (!ocean && (s.IceH[i2] > 1f || s.Ice0[i2] > 1f))
-                rows.Add(("Manto de gelo", $"{F(s.IceH[i2], "0")} m (início {F(s.Ice0[i2], "0")} m) · balanço {F(s.IceSmb[i2], "+0.00;-0.00")} m/ano"));
+            if (!ocean && (s.IceH[i2] > 1f || s.Ice0[i2] > 1f || s.IceSmb[i2] > 0f))
+                rows.Add(("Manto de gelo", $"{F(s.IceH[i2], "0")} m (início {F(s.Ice0[i2], "0")} m) · " +
+                    (s.IceH[i2] < 1f && s.IceSmb[i2] <= 0f ? "o verão derrete toda a neve" : $"balanço {F(s.IceSmb[i2], "+0.00;-0.00")} m/ano")));
             if (ocean && SampleCurrent(plat, plon, out float u, out float v))
             {
                 float sp = Mathf.Sqrt(u * u + v * v);

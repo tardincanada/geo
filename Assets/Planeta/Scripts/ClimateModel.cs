@@ -406,6 +406,9 @@ namespace Planeta
         public bool IsOcean(int i) => _ocean[i];
         /// <summary>Temperatura na altitude da superfície (°C; T é reduzida ao nível do mar).</summary>
         public float LocalT(int i) => T[i] - _lapse[i];
+        /// <summary>Altitude da superfície agora (m; com o manto de gelo atual).</summary>
+        public float SurfaceElev(int i) => _lapse[i] / Lapse;
+        public const float LapseRate = Lapse;
 
         public ClimateModel(CubeGrid grid, CubeTerrain terrain)
         {

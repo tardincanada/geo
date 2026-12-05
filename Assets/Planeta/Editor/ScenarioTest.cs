@@ -91,7 +91,6 @@ namespace Planeta
                 if (!gl.HasKoppenModel) return;
                 Debug.Log($"[ScenarioTest] mapa de zonas pronto em {now - _start:0} s, dia {snap.Day:0}");
                 LogKoppen(runner, ctrl, t, bf);
-                if (sc.Rotated) t.GetField("_camPitch", bf).SetValue(ctrl, 50f);   // olha para o polo novo
                 _stage = 0;
             }
             if (Shots(ctrl, t, bf, false)) Finish(0);
@@ -133,7 +132,7 @@ namespace Planeta
             }
             Debug.Log($"[ScenarioTest] zonas (área da terra): A {100 * area[0] / land:0}% · B {100 * area[1] / land:0}% · C {100 * area[2] / land:0}% · D {100 * area[3] / land:0}% · E {100 * area[4] / land:0}%");
             var globe = (GlobeRenderer)t.GetField("_globe", bf).GetValue(ctrl);
-            var baseline = t.GetField("_koppenBaseline", bf).GetValue(ctrl);
+            var baseline = t.GetField("_koppenBaseT", bf).GetValue(ctrl);
             Debug.Log($"[ScenarioTest] terra com zona diferente da referência ({(baseline != null ? "Terra no modelo" : "mapa real")}): {100 * globe.KoppenChangedFraction:0}%");
 
             // médias do ano por faixa de latitude no referencial do eixo (terra e mar)
@@ -165,9 +164,10 @@ namespace Planeta
             }
         }
 
-        static readonly (string name, DataLayer layer, bool scenTab)[] Plan =
+        static readonly (string name, DataLayer layer, bool scenTab, float pitch)[] Plan =
         {
-            ("zonas", DataLayer.KoppenModel, true), ("mudancas", DataLayer.KoppenChange, false), ("temperatura_ano", DataLayer.AnnualTemperature, false), ("correntes", DataLayer.Currents, false),
+            ("zonas", DataLayer.KoppenModel, true, 10f), ("mudancas", DataLayer.KoppenChange, false, 10f), ("temperatura_ano", DataLayer.AnnualTemperature, false, 10f),
+            ("gelo_norte", DataLayer.Natural, false, 65f), ("gelo_sul", DataLayer.Natural, false, -65f), ("zonas_norte", DataLayer.KoppenModel, false, 65f),
         };
 
         /// <summary>Uma imagem por chamada (o painel precisa de um quadro para redesenhar). true quando acabou.</summary>
@@ -185,6 +185,8 @@ namespace Planeta
                 if (_stage % 2 == 0)
                 {
                     t.GetField("_layer", bf).SetValue(ctrl, p.layer);
+                    t.GetField("_camPitch", bf).SetValue(ctrl, p.pitch);
+                    t.GetField("_lightOverride", bf).SetValue(ctrl, 2);   // luz total: o lado da noite também aparece
                     var tabField = t.GetField("_tab", bf);
                     tabField.SetValue(ctrl, Enum.Parse(tabField.FieldType, p.scenTab ? "Scenarios" : "Layers"));
                     _stage++;

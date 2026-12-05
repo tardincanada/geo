@@ -25,7 +25,10 @@ namespace Planeta
         public float[] IceH;
         /// <summary>Gelo do início (m), do relevo.</summary>
         public float[] Ice0 => _ice0;
-        /// <summary>Balanço do último ano (m de gelo por ano, sem a aceleração), para a aba Ponto.</summary>
+        /// <summary>
+        /// Balanço do último ano (m de gelo por ano, sem a aceleração; soma de 12 blocos de 1/12 de ano). Em célula sem
+        /// gelo é o balanço "potencial": positivo = a neve do inverno sobra no verão e o manto começa.
+        /// </summary>
         public float[] IceSmbYear;
 
         /// <summary>Liga a evolução do gelo (a partida e os aquecimentos rodam com o gelo parado).</summary>
@@ -37,7 +40,7 @@ namespace Planeta
         /// <summary>Variação da temperatura do dia em volta da média da hora (°C).</summary>
         public float IceSigmaT = 4.5f;
         /// <summary>Fator de escoamento de Glen (Pa^-3 por ano), já com o reforço da malha grossa (encostas suavizadas).</summary>
-        public float IceFlowA = 1e-16f;
+        public float IceFlowA = 5e-17f;
         /// <summary>Sem atmosfera: precipitação estimada a 0 °C (kg/m² por ano).</summary>
         public float FallbackPrecip = 500f;
         public float IceDensity = 917f, Gravity = 9.81f;
@@ -48,8 +51,11 @@ namespace Planeta
         public const float SheetMinM = 100f;
 
         float[] _ice0, _bedSurf, _lapse0;
-        double[] _smbAcc, _smbYearAcc;
-        double _iceSeconds, _smbYearSeconds;
+        double[] _smbAcc, _smbYearAcc;          // soma do dia; soma do bloco (1/12 de ano) em andamento
+        double[][] _smbRing;                    // 12 blocos completos (kg/m²)
+        int _ringNext, _ringFilled;
+        readonly double[] _ringSec = new double[12];
+        double _iceSeconds, _blockSeconds;
 
         void InitIce(CubeTerrain t)
         {
@@ -58,6 +64,7 @@ namespace Planeta
             {
                 IceH = new float[Count]; _ice0 = new float[Count]; _bedSurf = new float[Count];
                 _smbAcc = new double[Count]; _smbYearAcc = new double[Count]; IceSmbYear = new float[Count];
+                _smbRing = new double[12][]; for (int k = 0; k < 12; k++) _smbRing[k] = new double[Count];
             }
             for (int i = 0; i < Count; i++)
             {
@@ -75,7 +82,9 @@ namespace Planeta
             if (IceH == null) return;
             for (int i = 0; i < Count; i++) IceH[i] = _ice0[i];
             Array.Clear(_smbAcc, 0, Count); Array.Clear(_smbYearAcc, 0, Count); Array.Clear(IceSmbYear, 0, Count);
-            _iceSeconds = _smbYearSeconds = 0;
+            for (int k = 0; k < 12; k++) Array.Clear(_smbRing[k], 0, Count);
+            _ringNext = _ringFilled = 0;
+            _iceSeconds = _blockSeconds = 0;
             ApplyIceToSurface();
         }
 
@@ -130,20 +139,39 @@ namespace Planeta
             if (_iceSeconds < 86400.0) return;
 
             // ----- uma vez por dia -----
+            // A aceleração vale só para a tendência do ano, não para o ciclo das estações: a neve do inverno e o
+            // degelo do verão entram uma vez (como na natureza) e o saldo médio do último ano entra (x - 1) vezes.
+            // Acelerar o dia inteiro faria um inverno de 300 m de neve e um verão que derrete 300 m (o manto
+            // desabava num verão).
             double years = _iceSeconds / yearSec;
-            double speed = Math.Max(0.0, IceSpeedup);
-            _smbYearSeconds += _iceSeconds;
+            double speed = Math.Max(1.0, IceSpeedup);
+            bool haveYear = _ringFilled >= 12;   // a tendência só entra com um ano inteiro de balanço
             for (int i = 0; i < Count; i++)
             {
                 if (_ocean[i]) continue;
                 _smbYearAcc[i] += _smbAcc[i];
-                IceH[i] = (float)Math.Max(0.0, IceH[i] + _smbAcc[i] * speed / IceDensity);
+                double trend = haveYear ? IceSmbYear[i] * (speed - 1.0) * years : 0.0;
+                IceH[i] = (float)Math.Max(0.0, IceH[i] + _smbAcc[i] / IceDensity + trend);
                 _smbAcc[i] = 0;
             }
-            if (_smbYearSeconds >= yearSec)
+            _blockSeconds += _iceSeconds;
+            if (_blockSeconds >= yearSec / 12.0)
             {
-                for (int i = 0; i < Count; i++) { IceSmbYear[i] = (float)(_smbYearAcc[i] / IceDensity * yearSec / _smbYearSeconds); _smbYearAcc[i] = 0; }
-                _smbYearSeconds = 0;
+                var blk = _smbRing[_ringNext];
+                for (int i = 0; i < Count; i++) { blk[i] = _smbYearAcc[i]; _smbYearAcc[i] = 0; }
+                _ringSec[_ringNext] = _blockSeconds;
+                _ringNext = (_ringNext + 1) % 12; _ringFilled++;
+                _blockSeconds = 0;
+                if (_ringFilled >= 12)
+                {
+                    double secs = 0; for (int k = 0; k < 12; k++) secs += _ringSec[k];
+                    double toYear = yearSec / secs;   // os 12 blocos somam um ano e poucos dias
+                    for (int i = 0; i < Count; i++)
+                    {
+                        double sum = 0; for (int k = 0; k < 12; k++) sum += _smbRing[k][i];
+                        IceSmbYear[i] = (float)(sum * toYear / IceDensity);   // m de gelo por ano
+                    }
+                }
             }
             IceFlow(years * speed);
             _iceSeconds = 0;

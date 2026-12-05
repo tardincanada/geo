@@ -49,6 +49,18 @@ namespace Planeta
             }
         }
 
+        /// <summary>Médias mensais de todas as células (T na altitude da célula, °C; chuva mm/mês). false sem os 12 meses.</summary>
+        public bool KoppenMonthlyAll(float[][] t12, float[][] p12)
+        {
+            lock (_lock)
+            {
+                if (_kMonT == null) return false;
+                for (int m = 0; m < 12; m++) if (!_kValid[m]) return false;
+                for (int m = 0; m < 12; m++) { Array.Copy(_kMonT[m], t12[m], t12[m].Length); Array.Copy(_kMonP[m], p12[m], p12[m].Length); }
+                return true;
+            }
+        }
+
         void KoppenReset()
         {
             int n = Climate.Count;
