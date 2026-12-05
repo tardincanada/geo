@@ -625,12 +625,13 @@ namespace Planeta
             if (Diurnal)
             {
                 // sol da hora local: média exata de cos(zênite) na próxima hora; o dia solar vem da rotação e da órbita
-                double solarRate = OmegaRadS * 86400.0 - Math.Sign(OmegaRadS) * 2.0 * Math.PI / ClimateModel.DaysPerYear;   // rad por dia
+                // a órbita é sempre no mesmo sentido: girando ao contrário, o dia solar fica mais curto (|Ω| + n)
+                double solarRate = OmegaRadS * 86400.0 - 2.0 * Math.PI / ClimateModel.DaysPerYear;   // rad por dia (negativo: o Sol anda para leste)
                 double h1Base = solarRate * Day + Math.PI, dh = solarRate / 24.0;
                 for (int c = 0; c < NC; c++)
                 {
                     double lat = Math.Asin(Math.Max(-1.0, Math.Min(1.0, Grid.CZ[c])));
-                    double lon = Math.Sign(OmegaRadS) * Grid.Lon[c] * Math.PI / 180.0;
+                    double lon = Grid.Lon[c] * Math.PI / 180.0;   // ângulo horário = taxa solar x tempo + longitude (o sinal já está na taxa)
                     InsolationTop[c] = (float)(Math.PI * k * HourMeanCosZ(Math.Sin(lat) * Math.Sin(dec), Math.Cos(lat) * Math.Cos(dec), h1Base + lon, dh));
                     MuSun[c] = (float)Math.Max(0.05, HourMeanCosZ(Math.Sin(lat) * Math.Sin(dec), Math.Cos(lat) * Math.Cos(dec), h1Base + lon, dh));
                 }

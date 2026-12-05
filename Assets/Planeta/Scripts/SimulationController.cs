@@ -27,8 +27,9 @@ namespace Planeta
         static readonly string[] SpeedNames = { "1 hora/s", "6 horas/s", "1 dia/s", "5 dias/s", "15 dias/s", "1 mês/s", "2 meses/s", "4 meses/s" };
         static readonly string[] LayerNames = { "Natural", "Temperatura agora", "Temperatura média do ano", "Insolação (média do dia)", "Albedo", "Correntes do oceano", "Profundidade da termoclina", "Salinidade do mar", "Densidade e afundamento",
                                                        "Temperatura do mar", "Temperatura do ar", "Umidade relativa", "Água no ar",
-                                                       "Zonas climáticas (Köppen real)", "Terra vista do espaço (real)" };
-        const int LayerCount = 15;
+                                                       "Zonas climáticas (Köppen real)", "Terra vista do espaço (real)",
+                                                       "Zonas climáticas (modelo)", "Mudança das zonas climáticas" };
+        const int LayerCount = 17;
         static readonly string[] MonthNames = { "jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez" };
         static readonly int[] MonthStart = { 0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334 };
         static readonly string[] ShadeNames = { "dia e noite", "média do dia", "luz total" };
@@ -87,6 +88,9 @@ namespace Planeta
 
             _runner.Start();
             if (Environment.GetEnvironmentVariable("PLANETA_ATMOSPHERE") == "1") UseAtmosphere = true;
+            // testes: PLANETA_CENARIO = invertida | polo:lat,lon[,S]
+            var sc = Scenario.Parse(Environment.GetEnvironmentVariable("PLANETA_CENARIO"));
+            if (sc != null) ApplyScenario(sc);
         }
 
         void OnDestroy() { _runner?.Dispose(); _coupler?.Dispose(); }
@@ -95,6 +99,7 @@ namespace Planeta
         {
             var go = new GameObject("Partículas das correntes");
             go.transform.SetParent(_globeT, false);
+            go.transform.localRotation = Quaternion.Inverse(_frameQ);   // as correntes estão no referencial do eixo (novo polo)
             _particles = go.AddComponent<CurrentParticles>();
             _particles.Init(_runner.Ocean.Grid, _runner.Ocean.Ocean, new Material(Shader.Find("Planeta/Additive")));
             go.SetActive(false);
@@ -225,6 +230,7 @@ namespace Planeta
             var s = _runner.TakeSnapshot();
             if (s != null) { InjectAtmosphere(s); _snap = s; _particles.SetSnapshot(s); if (_runner.Ready) _history.Add(s); }
             UpdateAtmosphere();
+            UpdateKoppen();
 
             // atraso máximo de meio segundo da velocidade escolhida: no limite do processador o excesso é
             // descartado, e ao pausar o planeta para logo (antes seguia gastando até 30 dias de atraso)
@@ -251,9 +257,22 @@ namespace Planeta
             double day = _snap != null ? _snap.Day : 0.0;
             double doy = day - Math.Floor(day / ClimateModel.DaysPerYear) * ClimateModel.DaysPerYear;
             _model.SunPosition(doy, out double dec, out _);
-            double hourUtc = (doy - Math.Floor(doy)) * 24.0;
-            float subLon = (float)((12.0 - hourUtc) * 15.0);
-            return GlobeRenderer.LatLonToLocal((float)(dec * 180.0 / Math.PI), subLon);
+            float subLon;
+            double omega = _runner.Ocean.OmegaRadS;
+            if (omega >= 0)
+            {
+                double hourUtc = (doy - Math.Floor(doy)) * 24.0;
+                subLon = (float)((12.0 - hourUtc) * 15.0);
+            }
+            else
+            {
+                // girando ao contrário o Sol anda para leste, e o dia solar fica mais curto (|Ω| + movimento na órbita)
+                double solarRate = omega * 86400.0 - 2.0 * Math.PI / ClimateModel.DaysPerYear;   // rad por dia
+                double ang = -(solarRate * day + Math.PI);
+                subLon = (float)((ang - Math.Floor(ang / (2 * Math.PI)) * 2 * Math.PI) * 180.0 / Math.PI - 180.0);
+            }
+            // o Sol está no referencial do eixo; a malha do globo, na geografia
+            return Quaternion.Inverse(_frameQ) * GlobeRenderer.LatLonToLocal((float)(dec * 180.0 / Math.PI), subLon);
         }
 
         void UpdateVisuals()
@@ -309,7 +328,8 @@ namespace Planeta
             int dayOfMonth = d - MonthStart[mo] + 1;
             int year = (int)(_snap.Day / ClimateModel.DaysPerYear) + 1;
             string speed = _paused ? "pausado" : SpeedNames[_speedIndex];
-            return $"{dayOfMonth} {MonthNames[mo]}, ano {year}   ·   {speed}";
+            string sc = _scenario.Type == Scenario.Kind.Earth ? "" : (_scenario.Type == Scenario.Kind.ReversedRotation ? "Rotação invertida · " : "Novo polo · ");
+            return $"{sc}{dayOfMonth} {MonthNames[mo]}, ano {year}   ·   {speed}";
         }
 
         // ---------- Parâmetros ----------
@@ -343,7 +363,7 @@ namespace Planeta
         {
             if (!Ready) return;
             RestoreEarthParams();
-            _globeT.rotation = Quaternion.Euler(0f, _globeT.eulerAngles.y, -_model.ObliquityDeg);
+            _globeT.rotation = _scenario.Rotated ? GlobeBaseRotation() : Quaternion.Euler(0f, _globeT.eulerAngles.y, -_model.ObliquityDeg);
             _snap = null;
             _history.Clear();
             _runner.RequestReset();
@@ -477,7 +497,7 @@ namespace Planeta
 
             // a câmera gira em volta do eixo do próprio planeta (inclinado pela obliquidade), com o norte
             // para cima na tela: arrastar para os lados gira em volta dos polos de verdade
-            var rot = _globeT.rotation * Quaternion.Euler(_camPitch, _camYaw, 0f);
+            var rot = _globeT.rotation * Quaternion.Inverse(_frameQ) * Quaternion.Euler(_camPitch, _camYaw, 0f);
             _cam.transform.position = _globeT.position + rot * (Vector3.back * (_parallelView ? ParallelCamDist : _camDist));
             // desloca a imagem (não a câmera) para o globo ficar no meio da parte da tela livre do painel;
             // mover a câmera de lado deixaria o globo achatado pela perspectiva

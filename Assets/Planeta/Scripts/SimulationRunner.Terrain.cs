@@ -33,6 +33,12 @@ namespace Planeta
             int n = map.W * map.H;
             var req = new TerrainRequest { W = map.W, H = map.H, Rock = new float[n], Surface = new float[n], SeaLevel = map.SeaLevel };
             for (int i = 0; i < n; i++) { req.Rock[i] = map.Rock(i) - map.SeaLevel; req.Surface[i] = map.Surface(i) - map.SeaLevel; }
+            if (Scenario.Rotated)
+            {
+                // novo polo: o mapa do jogador está na geografia; a física usa o referencial do eixo novo
+                var idx = Scenario.SourceIndex(map.W, map.H);
+                req.Rock = Planeta.Scenario.Remap(req.Rock, idx); req.Surface = Planeta.Scenario.Remap(req.Surface, idx);
+            }
             lock (_lock) _terrainPending = req;
         }
 

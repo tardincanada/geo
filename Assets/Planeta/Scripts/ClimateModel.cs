@@ -404,6 +404,8 @@ namespace Planeta
         readonly float[] _qBand = new float[QBins];
 
         public bool IsOcean(int i) => _ocean[i];
+        /// <summary>Temperatura na altitude da superfície (°C; T é reduzida ao nível do mar).</summary>
+        public float LocalT(int i) => T[i] - _lapse[i];
 
         public ClimateModel(CubeGrid grid, CubeTerrain terrain)
         {

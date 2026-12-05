@@ -43,6 +43,15 @@ namespace Planeta
                 }
             }
 
+            // zonas climáticas do modelo para a Terra atual (referência da camada de mudanças), se já calculadas neste PC
+            string kRef = Path.Combine(Application.persistentDataPath, "clima", "koppen_terra_modelo.bytes");
+            if (File.Exists(kRef))
+            {
+                Directory.CreateDirectory(Path.Combine(Application.streamingAssetsPath, "clima"));
+                File.Copy(kRef, Path.Combine(Application.streamingAssetsPath, "clima", "koppen_terra_modelo.bytes"), true);
+                Debug.Log("[BuildGame] zonas de referência incluídas");
+            }
+
             string dir = Environment.GetEnvironmentVariable("PLANETA_BUILD_DIR");
             if (string.IsNullOrEmpty(dir)) dir = Path.Combine(Directory.GetCurrentDirectory(), "Builds", "Planeta");
             PlayerSettings.fullScreenMode = FullScreenMode.Windowed;

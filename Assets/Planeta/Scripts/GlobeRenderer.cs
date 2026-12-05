@@ -5,7 +5,7 @@ namespace Planeta
 {
     public enum DataLayer { Natural = 0, Temperature = 1, AnnualTemperature = 2, Insolation = 3, Albedo = 4, Currents = 5, Thermocline = 6, Salinity = 7, Density = 8,
         SeaTemperature = 9, AirTemperature = 10, RelativeHumidity = 11, ColumnWater = 12,
-        KoppenObserved = 13, RealEarth = 14 }
+        KoppenObserved = 13, RealEarth = 14, KoppenModel = 15, KoppenChange = 16 }
 
     /// <summary>Malha do globo com relevo exagerado, textura do relevo e textura da simulação.</summary>
     public partial class GlobeRenderer : MonoBehaviour
@@ -16,6 +16,7 @@ namespace Planeta
         const int TexW = 360, TexH = 180;   // textura lat-lon que o shader lê; cada texel aponta para uma célula
         Material _mat;
         int[] _texClimate, _texOcean, _texV;   // por texel: célula do clima, célula do oceano, 4 vértices do oceano
+        int[] _texClimateGeo;                  // por texel: célula do clima na geografia de sempre (sem girar o eixo), para comparar com a Terra
         float[] _texW;                         // 4 pesos por texel
         double _lastDay = -1; DataLayer _lastLayer; bool _lastAnnual;
         Texture2D _baseTex;
@@ -186,24 +187,31 @@ namespace Planeta
 
         // ---------- Atualização a partir do modelo ----------
 
-        /// <summary>Liga cada texel da textura lat-lon às células e vértices das malhas de cubo esférico.</summary>
-        public void SetGrids(CubeGrid climate, CubeGrid ocean)
+        /// <summary>
+        /// Liga cada texel da textura lat-lon às células e vértices das malhas de cubo esférico.
+        /// Com um novo polo (cenário), o texel (geografia) vai para o referencial físico da simulação.
+        /// </summary>
+        public void SetGrids(CubeGrid climate, CubeGrid ocean, Scenario scenario = null)
         {
             int n = TexW * TexH;
-            _texClimate = new int[n]; _texOcean = new int[n]; _texV = new int[4 * n]; _texW = new float[4 * n];
+            _texClimate = new int[n]; _texOcean = new int[n]; _texV = new int[4 * n]; _texW = new float[4 * n]; _texClimateGeo = new int[n];
             for (int r = 0; r < TexH; r++)
             for (int c = 0; c < TexW; c++)
             {
                 // a textura vai de sul (linha 0) para norte
-                double lat = -90.0 + (r + 0.5) * 180.0 / TexH, lon = -180.0 + (c + 0.5) * 360.0 / TexW;
+                double glat = -90.0 + (r + 0.5) * 180.0 / TexH, glon = -180.0 + (c + 0.5) * 360.0 / TexW;
+                double lat = glat, lon = glon;
+                if (scenario != null) scenario.GeoToPhys(glat, glon, out lat, out lon);
                 int k = r * TexW + c;
                 _texClimate[k] = climate.LocateLatLon(lat, lon, out _, out _);
+                _texClimateGeo[k] = climate.LocateLatLon(glat, glon, out _, out _);
                 int oc = ocean.LocateLatLon(lat, lon, out float fi, out float fj);
                 _texOcean[k] = oc;
                 for (int q = 0; q < 4; q++) _texV[4 * k + q] = ocean.CellVert[4 * oc + q];
                 _texW[4 * k] = (1 - fi) * (1 - fj); _texW[4 * k + 1] = fi * (1 - fj); _texW[4 * k + 2] = fi * fj; _texW[4 * k + 3] = (1 - fi) * fj;
             }
             _lastDay = -1;
+            ClearKoppenModel();
         }
 
         // ---------- Camadas fixas (não dependem da simulação) ----------
@@ -214,24 +222,116 @@ namespace Planeta
         /// <summary>Escolhe a camada; vale também antes de a simulação estar pronta.</summary>
         public void SetLayer(DataLayer layer)
         {
-            _mat.SetFloat("_Layer", (float)layer);
-            if (layer == DataLayer.KoppenObserved && !_koppenTried)
+            int shaderLayer = (int)layer;
+            if (layer == DataLayer.KoppenObserved)
             {
-                _koppenTried = true;
-                var map = KoppenGeiger.Observed;
-                if (map != null) SetKoppen(map);
+                if (!_koppenTried)
+                {
+                    _koppenTried = true;
+                    var map = KoppenGeiger.Observed;
+                    if (map != null) SetKoppen(map);
+                }
+                _mat.SetTexture("_KoppenTex", _koppenTex != null ? _koppenTex : Texture2D.blackTexture);
             }
+            else if (layer == DataLayer.KoppenModel || layer == DataLayer.KoppenChange)
+            {
+                // mesmas cores e o mesmo caminho do shader do mapa real
+                shaderLayer = (int)DataLayer.KoppenObserved;
+                var t = layer == DataLayer.KoppenModel ? _koppenModelTex : _koppenChangeTex;
+                _mat.SetTexture("_KoppenTex", t != null ? t : Texture2D.blackTexture);
+            }
+            _mat.SetFloat("_Layer", shaderLayer);
         }
 
-        /// <summary>
-        /// Mapa de zonas de Köppen no globo. Hoje: o mapa real; no futuro, o mapa calculado do modelo
-        /// (KoppenGeiger.Classify por célula, rasterizado em lat-lon) passa por aqui com as mesmas cores.
-        /// </summary>
+        /// <summary>Mapa de zonas de Köppen real (Beck et al. 2023).</summary>
         public void SetKoppen(KoppenGeiger.Map map)
         {
             if (_koppenTex != null) Destroy(_koppenTex);
             _koppenTex = map.ToTexture();
-            _mat.SetTexture("_KoppenTex", _koppenTex);
+        }
+
+        // ---------- Zonas calculadas pelo modelo ----------
+
+        Texture2D _koppenModelTex, _koppenChangeTex;
+        byte[] _koppenTexelModel, _koppenTexelBase;
+
+        public bool HasKoppenModel => _koppenModelTex != null;
+        /// <summary>Fração da terra (por área) cuja zona mudou em relação à referência; -1 sem mapa.</summary>
+        public float KoppenChangedFraction { get; private set; } = -1f;
+
+        public void ClearKoppenModel()
+        {
+            if (_koppenModelTex != null) Destroy(_koppenModelTex);
+            if (_koppenChangeTex != null) Destroy(_koppenChangeTex);
+            _koppenModelTex = _koppenChangeTex = null;
+            _koppenTexelModel = _koppenTexelBase = null;
+            KoppenChangedFraction = -1f;
+        }
+
+        /// <summary>Classe calculada e de referência no ponto (graus, geografia); 0 = sem dado.</summary>
+        public void KoppenAt(float latDeg, float lonDeg, out int model, out int baseline)
+        {
+            model = baseline = 0;
+            if (_koppenTexelModel == null) return;
+            int r = Mathf.Clamp((int)((latDeg + 90f) / 180f * TexH), 0, TexH - 1);
+            int c = ((int)Mathf.Floor((lonDeg + 180f) / 360f * TexW) % TexW + TexW) % TexW;
+            model = _koppenTexelModel[r * TexW + c];
+            baseline = _koppenTexelBase != null ? _koppenTexelBase[r * TexW + c] : 0;
+        }
+
+        /// <summary>
+        /// Zonas calculadas (classe por célula do clima, no referencial da simulação) e a referência para
+        /// destacar mudanças: o mapa do modelo para a Terra atual (por célula, na geografia de sempre)
+        /// ou, sem ele, o mapa real.
+        /// </summary>
+        public void SetKoppenModel(byte[] cells, byte[] baselineEarthCells, KoppenGeiger.Map observed)
+        {
+            ClearKoppenModel();
+            if (cells == null || _texClimate == null) return;
+            int n = TexW * TexH;
+            var mPx = new Color32[n]; var cPx = new Color32[n];
+            _koppenTexelModel = new byte[n]; _koppenTexelBase = new byte[n];
+            double landW = 0, changedW = 0;
+            for (int r = 0; r < TexH; r++)
+            {
+                float lat = -90f + (r + 0.5f) * 180f / TexH;
+                float wt = Mathf.Cos(lat * Mathf.Deg2Rad);
+                for (int c = 0; c < TexW; c++)
+                {
+                    int k = r * TexW + c;
+                    int cls = cells[_texClimate[k]];
+                    int bas = 0;
+                    if (baselineEarthCells != null) bas = baselineEarthCells[_texClimateGeo[k]];
+                    else if (observed != null) bas = observed.Sample(lat, -180f + (c + 0.5f) * 360f / TexW);
+                    _koppenTexelModel[k] = (byte)cls; _koppenTexelBase[k] = (byte)bas;
+                    if (cls <= 0 || cls > KoppenGeiger.ClassCount) { mPx[k] = new Color32(0, 0, 0, 0); cPx[k] = mPx[k]; continue; }
+                    var col = KoppenGeiger.Color(cls);
+                    mPx[k] = col;
+                    landW += wt;
+                    bool changed = bas > 0 && bas != cls;
+                    if (changed) { changedW += wt; cPx[k] = col; }
+                    else
+                    {
+                        // sem mudança: cinza apagado (pré-multiplicado pelo alfa, como o shader espera)
+                        const float a = 0.35f; byte g = (byte)(0.45f * a * 255f);
+                        cPx[k] = new Color32(g, g, g, (byte)(a * 255f));
+                    }
+                }
+            }
+            KoppenChangedFraction = landW > 0 ? (float)(changedW / landW) : -1f;
+            _koppenModelTex = MakeClassTexture(mPx);
+            _koppenChangeTex = MakeClassTexture(cPx);
+        }
+
+        static Texture2D MakeClassTexture(Color32[] px)
+        {
+            var tex = new Texture2D(TexW, TexH, TextureFormat.RGBA32, false);
+            tex.SetPixels32(px);
+            tex.wrapModeU = TextureWrapMode.Repeat;
+            tex.wrapModeV = TextureWrapMode.Clamp;
+            tex.filterMode = FilterMode.Bilinear;
+            tex.Apply(false);
+            return tex;
         }
 
         public bool HasKoppen => _koppenTex != null;
