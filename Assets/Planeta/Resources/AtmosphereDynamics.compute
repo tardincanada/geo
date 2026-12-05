@@ -73,6 +73,7 @@ float DryPresN;
 float SeaHeatLogN;
 float BmSrcDry;
 float LtsRainMax;
+float CloudDepth;     // >0: espessura óptica das nuvens baixas cresce com a espessura da camada nublada (sigma de referência)
 float CaoCloud;       // nuvem baixa do ar frio sobre mar mais quente (índice M = θ(TSM) − θ(800 hPa)); 0 desliga
 float LtsEis;         // 1: estratos pela inversão estimada (EIS, Wood-Bretherton 2006) em vez da LTS; vale também no frio
 float CloudMuK;
@@ -506,7 +507,7 @@ void PhysicsCells(uint3 id : SV_DispatchThreadID)
 
     // nuvens pela umidade relativa
     // baixas/médias e altas, cada grupo com sobreposição máxima; os dois grupos ao acaso
-    float cLow = 0, cHigh = 0, pw = 0;
+    float cLow = 0, cHigh = 0, pw = 0, dLowSum = 0;
     float cf[K], cfLw[K];
     [unroll] for (int k0 = 0; k0 < K; k0++)
     {
@@ -517,9 +518,10 @@ void PhysicsCells(uint3 id : SV_DispatchThreadID)
         cf[k0] *= cf[k0];
         if (FreezeDryQ > 0 && !high) cf[k0] *= clamp(q[k0] / FreezeDryQ, 0.15, 1.0);
         cfLw[k0] = CloudCold > 0 && !high ? cf[k0] * pow(saturate(Qsat(T[k0], p[k0]) / Qsat(273.15, p[k0])), CloudCold) : cf[k0];
-        if (high) cHigh = max(cHigh, cf[k0]); else cLow = max(cLow, cf[k0]);
+        if (high) cHigh = max(cHigh, cf[k0]); else { cLow = max(cLow, cf[k0]); dLowSum += cf[k0] * DSigma[k0]; }
         pw += q[k0] * mass[k0];
     }
+    float cLowRh = cLow;   // parte da nuvem baixa que vem da umidade (camadas), antes de cúmulos e estratos
     // cúmulos-nimbos: a convecção seca a coluna abaixo do limiar das nuvens por umidade, mas as torres
     // de chuva refletem muito sol (Slingo 1987: 0,245 + 0,125 ln(chuva em mm/dia))
     float prevP = SfcDiag3W[c].x * 86400.0;
@@ -568,7 +570,18 @@ void PhysicsCells(uint3 id : SV_DispatchThreadID)
     // refletividade da nuvem pelo ângulo do sol (duas correntes, t = espessura óptica efetiva): sol baixo reflete mais
     float cAlb = CloudAlb;
     if (CloudMuK > 0) { float mu = MuSun[c]; cAlb = CloudAlb * (CloudMuK / (CloudMuK + 2 * mu)) / (CloudMuK / (CloudMuK + 1.0)); }
-    float refl = min(RefClear + cAlb * (cLow + 0.4 * cHigh * (1 - cLow)), 0.85);   // cirros refletem menos
+    // nuvem baixa espessa: com várias camadas nubladas (frentes, Oceano Austral) a espessura óptica soma, e a nuvem
+    // reflete mais que uma camada fina. Espessura relativa d = Σ cf·Δσ / (cobertura · CloudDepth); os cúmulos e estratos
+    // contam d = 1. Refletividade de duas correntes t/(t + 2μ) com t = CloudMuK·d, normalizada para d = 1.
+    float cAlbLow = cAlb;
+    if (CloudDepth > 0 && CloudMuK > 0 && cLow > 1e-3)
+    {
+        float dRh = dLowSum / (max(cLowRh, 1e-3) * CloudDepth);
+        float d = clamp((cLowRh * dRh + (cLow - cLowRh)) / cLow, 0.25, 6.0);
+        float mu = MuSun[c], t = CloudMuK * d;
+        cAlbLow = cAlb * (t / (t + 2 * mu)) / (CloudMuK / (CloudMuK + 2 * mu));
+    }
+    float refl = min(RefClear + cAlbLow * cLow + cAlb * 0.4 * cHigh * (1 - cLow), 0.85);   // cirros refletem menos
     float sw = S * (1 - refl);
     if (HeatDiag > 0)
     {
