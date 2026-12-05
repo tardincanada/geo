@@ -68,6 +68,8 @@ namespace Planeta
         /// </summary>
         public float[] EkmanW { get; private set; }
         readonly float[] _mx, _my, _mz;
+        /// <summary>Transporte de Ekman por vértice (m²/s, vetor 3D na tangente), para o clima.</summary>
+        public float[] EkmanMX => _mx; public float[] EkmanMY => _my; public float[] EkmanMZ => _mz;
         /// <summary>Atrito de Ekman como latitude (graus): M = tau x k f / (rho (f² + r²)), r = 2 Omega sen(lat); some suave no equador.</summary>
         public float EkmanMinLatDeg = 3f;
         /// <summary>Profundidade da termoclina (m) numa célula de oceano.</summary>

@@ -91,6 +91,18 @@ namespace Planeta
                         float carry = _carryDepth * (_carry != null ? Math.Min(_carry[c], _carry[j]) : 1f);
                         double v = carry * un * cg.EdgeLen[s] * Rc;
                         double q = 4.0e6 * v * t;
+                        if (cl.EkmanHeatSplit)
+                        {
+                            // mesma divisão do clima: Ekman com a água de cima, o resto com a de baixo
+                            float me = 0.5f * ((cl.EkmanX[c] + cl.EkmanX[j]) * cg.ENx[s] + (cl.EkmanY[c] + cl.EkmanY[j]) * cg.ENy[s] + (cl.EkmanZ[c] + cl.EkmanZ[j]) * cg.ENz[s]);
+                            double ve = me * Math.Min(1f, carry / 60f) * cg.EdgeLen[s] * Rc;
+                            int upE = me > 0 ? c : j;
+                            float te = cl.IceThick[upE] > 0f ? -1.8f : cl.T[upE];
+                            double vg = v - ve;
+                            int upG = vg > 0 ? c : j;
+                            float tg = cl.SubT(upG, cl.IceThick[upG] > 0f ? -1.8f : cl.T[upG]);
+                            q = 4.0e6 * (ve * te + vg * tg);
+                        }
                         for (int l = Math.Max(l0, -70); l <= Math.Min(l1, 80); l++) { _heat[l + 70] += q; _vol[l + 70] += v; }
                     }
                 }

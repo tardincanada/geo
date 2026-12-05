@@ -100,6 +100,8 @@ namespace Planeta
             climate.BasinSillM = Env("PLANETA_BASIN_SILL", climate.BasinSillM);
             if (Environment.GetEnvironmentVariable("PLANETA_MLD") == "1") climate.SeasonalMixedLayer = true;
             if (Environment.GetEnvironmentVariable("PLANETA_ADV_CONS") == "1") climate.ConservativeAdvection = true;
+            if (Environment.GetEnvironmentVariable("PLANETA_EK_SPLIT") == "1") climate.EkmanHeatSplit = true;
+            if (float.TryParse(Environment.GetEnvironmentVariable("PLANETA_EKMAN"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float ekf)) climate.UpwellFactor = ekf;
             climate.MldMinFrac = Env("PLANETA_MLD_MIN", climate.MldMinFrac);
             climate.UpdateChannels();
             climate.ResetBasins();

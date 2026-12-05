@@ -211,6 +211,14 @@ namespace Planeta
         public bool ConservativeInAtmosphere = true;
         bool ConsAtm => ConservativeAdvection || ConservativeInAtmosphere;
         float[] _advC, _divC;
+        /// <summary>
+        /// Células rasas de revolvimento: a parte de Ekman da corrente (os primeiros ~50 m, empurrados pelo vento) leva a água
+        /// da superfície; o resto da camada volta com a água mais fria de baixo da camada de mistura (a da termoclina).
+        /// Nos trópicos isso leva calor para os polos nos dois hemisférios, como no oceano real. Só com a advecção conservativa.
+        /// </summary>
+        public bool EkmanHeatSplit = false;
+        /// <summary>Temperatura da água de baixo: T + exp(-termoclina/escala) x (água funda - T).</summary>
+        public float SubT(int i, float ti) => ti + (float)Math.Exp(-Math.Max(50f, ThermoclineDepth[i]) / UpwellScaleM) * ((AtmosphereFluxes ? UpwellTAtm : UpwellT) - ti);
 
         void ComputeConservativeAdv()
         {
@@ -229,7 +237,16 @@ namespace Planeta
                     float c = OceanHeatFactor * Math.Min(_carryFrac[i], _carryFrac[j]);
                     float f = un * c * _advW[s];          // taxa de volume (1/s, numa coluna de 60 m) saindo pela aresta
                     float tj = IceThick[j] > 0f ? Tf : T[j];
-                    h -= f * (un >= 0f ? ti : tj);
+                    if (EkmanHeatSplit)
+                    {
+                        // parte de Ekman (m²/s por metro de aresta, na coluna de 60 m) com a água de cima; o resto com a de baixo
+                        float me = 0.5f * ((EkmanX[i] + EkmanX[j]) * Grid.ENx[s] + (EkmanY[i] + EkmanY[j]) * Grid.ENy[s] + (EkmanZ[i] + EkmanZ[j]) * Grid.ENz[s]);
+                        float fe = me / MixDepth * _advW[s] * Math.Min(1f, Math.Min(_carryFrac[i], _carryFrac[j]) * OceanHeatFactor);
+                        float fg = f - fe;
+                        h -= fe * (me >= 0f ? ti : tj);
+                        h -= fg * (fg >= 0f ? SubT(i, ti) : SubT(j, tj));
+                    }
+                    else h -= f * (un >= 0f ? ti : tj);
                     dv += f;
                 }
                 _advC[i] = h; _divC[i] = dv;
@@ -386,6 +403,8 @@ namespace Planeta
 
         /// <summary>Correntes do oceano no centro de cada célula (vetor 3D tangente, m/s). Transportam calor no mar.</summary>
         public float[] OceanVX, OceanVY, OceanVZ;
+        /// <summary>Transporte de Ekman da água de cima (m²/s), vindo do oceano.</summary>
+        public float[] EkmanX, EkmanY, EkmanZ;
         /// <summary>Subida de água por Ekman na base da camada de mistura (m/s, positiva = sobe), do oceano.</summary>
         public float[] Upwelling;
         /// <summary>Profundidade da termoclina do oceano (m).</summary>
@@ -410,7 +429,7 @@ namespace Planeta
             Grid = grid; Count = grid.CellCount;
             T = new float[Count]; SurfaceT = new float[Count]; AirT = new float[Count]; Albedo = new float[Count]; Frozen = new float[Count];
             SnowLand = new float[Count]; IceSea = new float[Count]; IceThick = new float[Count]; AnnualMean = new float[Count]; Insolation = new float[Count];
-            OceanVX = new float[Count]; OceanVY = new float[Count]; OceanVZ = new float[Count]; Upwelling = new float[Count]; ThermoclineDepth = new float[Count];
+            OceanVX = new float[Count]; OceanVY = new float[Count]; OceanVZ = new float[Count]; EkmanX = new float[Count]; EkmanY = new float[Count]; EkmanZ = new float[Count]; Upwelling = new float[Count]; ThermoclineDepth = new float[Count];
             for (int c = 0; c < Count; c++) ThermoclineDepth[c] = 400f;
             _next = new float[Count]; _annualAcc = new float[Count]; _snowCov = new float[Count]; _openSea = new float[Count];
             _mixFrac = new float[Count]; _carryFrac = new float[Count]; _deepFrac = new float[Count]; _depth = new float[Count];
@@ -570,6 +589,7 @@ namespace Planeta
             Add(PhysicsVersion); Add(Grid.N); Add(ObliquityDeg); Add(Eccentricity); Add(PerihelionLonDeg);
             Add(SolarConstant); Add(Co2Ppm); Add((float)RadiusM); Add(WindSpeed); Add(RotationSign); Add(OceanHeatFactor); Add(DeepOceanHeat); Add(UpwellT); Add(UpwellScaleM); Add(StartT != null ? 1f : 0f); Add(InversionDecoupling); Add(CoastDiffFactor); Add(SurfaceInversionK); Add(InversionSunWm2); Add(UpwellFactor);
             if (ConservativeAdvection) Add(4f);   // só na chave quando ligada
+            if (EkmanHeatSplit) Add(5f);
             if (SeasonalMixedLayer) { Add(3f); Add(MldMinFrac); Add(MldShoalDays); Add(MldDeepenDays); Add(MldStratT); }   // só na chave quando ligada
             if (BasinSillM > 0f) { Add(2f); Add(BasinSillM); Add(BasinColdFrac); Add(BasinMaxFrac); }   // bacias no modo simples (só na chave quando ligado)
             if (AtmosphereFluxes) { Add(1f); Add(OceanDiffusion); Add(ChannelBlock); Add(IceDiffBlock); Add(ChannelWidenDeg); Add(UpwellTAtm); Add(ChannelTaperDeg); Add(BasinSillM); if (ConsAtm) Add(4f); }   // só entra na chave quando ligado: não invalida as partidas salvas sem atmosfera

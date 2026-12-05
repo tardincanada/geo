@@ -138,6 +138,7 @@ namespace Planeta
             runner.PrepareBlocking(null);
             var climate = runner.Climate; var ocean = runner.Ocean;
             if (Environment.GetEnvironmentVariable("PLANETA_ADV_CONS") == "1") { climate.ConservativeAdvection = true; Log("advecção conservativa LIGADA (teste)"); }
+            if (Environment.GetEnvironmentVariable("PLANETA_EK_SPLIT") == "1") { climate.EkmanHeatSplit = true; Log("células rasas de Ekman LIGADAS (teste)"); }
             // teste: camada de mistura sazonal ligada só nos anos medidos (a partida é a de sempre)
             if (Environment.GetEnvironmentVariable("PLANETA_MLD") == "1") {
                 climate.SeasonalMixedLayer = true;

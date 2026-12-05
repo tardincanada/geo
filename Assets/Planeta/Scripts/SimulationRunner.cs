@@ -454,6 +454,7 @@ namespace Planeta
             {
                 int v = map[c];
                 climate.OceanVX[c] = ocean.VelX[v]; climate.OceanVY[c] = ocean.VelY[v]; climate.OceanVZ[c] = ocean.VelZ[v];
+                climate.EkmanX[c] = ocean.EkmanMX[v]; climate.EkmanY[c] = ocean.EkmanMY[v]; climate.EkmanZ[c] = ocean.EkmanMZ[v];
                 // subida de Ekman: média das células do oceano em volta desse vértice
                 float w = 0f, d = 0f; int n = 0;
                 for (int k = 0; k < 4; k++)
