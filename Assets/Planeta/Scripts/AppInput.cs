@@ -237,6 +237,18 @@ namespace Planeta
 #endif
         }
 
-        public static bool XRActive => XRSettings.isDeviceActive;
+        static readonly List<XRDisplaySubsystem> _displays = new List<XRDisplaySubsystem>();
+
+        /// <summary>VR ligado: algum display XR (OpenXR) rodando. XRSettings.isDeviceActive sozinho pode ficar falso com o OpenXR.</summary>
+        public static bool XRActive
+        {
+            get
+            {
+                if (XRSettings.isDeviceActive) return true;
+                SubsystemManager.GetSubsystems(_displays);
+                foreach (var d in _displays) if (d.running) return true;
+                return false;
+            }
+        }
     }
 }

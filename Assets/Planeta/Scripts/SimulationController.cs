@@ -93,7 +93,20 @@ namespace Planeta
             if (sc != null) ApplyScenario(sc);
         }
 
-        void OnDestroy() { _runner?.Dispose(); _coupler?.Dispose(); }
+        void OnDestroy() { Application.onBeforeRender -= ApplyHeadPose; _runner?.Dispose(); _coupler?.Dispose(); }
+
+        /// <summary>
+        /// Em VR a câmera segue a cabeça (posição e rotação do Quest, relativas ao Rig). Feito à mão, sem
+        /// TrackedPoseDriver: no Unity 6 com OpenXR a câmera não é rastreada sozinha. Chamado no Update e de
+        /// novo logo antes de desenhar (pose mais recente, menos atraso).
+        /// </summary>
+        void ApplyHeadPose()
+        {
+            if (!_vr || _cam == null) return;
+            if (!AppInput.HeadPose(out var p, out var q)) return;
+            _cam.transform.localPosition = p;
+            _cam.transform.localRotation = q;
+        }
 
         void BuildParticles()
         {
@@ -223,7 +236,14 @@ namespace Planeta
 
             bool wasVr = _vr;
             _vr = AppInput.XRActive;
-            if (_vr && !wasVr) { _cam.orthographic = false; _cam.ResetProjectionMatrix(); }
+            if (_vr && !wasVr)
+            {
+                _cam.orthographic = false; _cam.ResetProjectionMatrix();
+                _cam.transform.localPosition = Vector3.zero; _cam.transform.localRotation = Quaternion.identity;
+                Application.onBeforeRender -= ApplyHeadPose; Application.onBeforeRender += ApplyHeadPose;
+                Debug.Log("[VR] modo VR ligado");
+            }
+            ApplyHeadPose();
             if (_vr) _input.UpdateXR();
             if (_vr) HandleVR(); else HandleDesktop();
 
