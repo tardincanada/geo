@@ -459,6 +459,7 @@ namespace Planeta
 
             if (gl && gr)
             {
+                _spinVel = Vector3.zero;
                 float dist = Vector3.Distance(lw, rw);
                 if (!(_grabL && _grabR)) { _twoHandStartDist = Mathf.Max(dist, 0.01f); _twoHandStartScale = _globeT.localScale.x; }
                 float s = Mathf.Clamp(_twoHandStartScale * dist / _twoHandStartDist, 0.08f, 3f);
@@ -466,12 +467,13 @@ namespace Planeta
             }
             else if (gl)
             {
-                if (_grabL) DragSurface(_prevPosL, lw);
+                if (_grabL) DragSurface(_prevPosL, lw); else _spinVel = Vector3.zero;   // segurar para o giro
             }
             else if (gr)
             {
-                if (_grabR) DragSurface(_prevPosR, rw);
+                if (_grabR) DragSurface(_prevPosR, rw); else _spinVel = Vector3.zero;
             }
+            else SpinFree();
             _grabL = gl; _grabR = gr;
             _prevRotL = lq; _prevRotR = rq;
             _prevPosL = lw; _prevPosR = rw;
@@ -488,7 +490,26 @@ namespace Planeta
             var c = _globeT.position;
             var a = from - c; var b = to - c;
             if (a.sqrMagnitude < 1e-6f || b.sqrMagnitude < 1e-6f) return;
-            _globeT.rotation = Quaternion.FromToRotation(a, b) * _globeT.rotation;
+            Quaternion.FromToRotation(a, b).ToAngleAxis(out float ang, out var axis);
+            if (ang > 180f) ang -= 360f;
+            if (float.IsNaN(axis.x) || Mathf.Abs(ang) < 1e-4f) return;
+            ang *= DragGain;   // a mão anda pouco perto do globo: amplia o giro
+            _globeT.rotation = Quaternion.AngleAxis(ang, axis) * _globeT.rotation;
+            // velocidade angular (graus/s) para o globo seguir girando ao soltar
+            var w = axis * (ang / Mathf.Max(Time.deltaTime, 1e-3f));
+            _spinVel = Vector3.Lerp(_spinVel, w, 0.5f);
+        }
+
+        const float DragGain = 3f;
+        Vector3 _spinVel;   // giro livre depois de soltar (graus/s, eixo no mundo)
+
+        /// <summary>Depois de soltar o grip o globo continua girando e desacelera aos poucos (~1,5 s).</summary>
+        void SpinFree()
+        {
+            float sp = _spinVel.magnitude;
+            if (sp < 2f) { _spinVel = Vector3.zero; return; }
+            _globeT.rotation = Quaternion.AngleAxis(sp * Time.deltaTime, _spinVel / sp) * _globeT.rotation;
+            _spinVel *= Mathf.Exp(-Time.deltaTime / 0.6f);
         }
 
         void Recenter()
