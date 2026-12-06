@@ -387,7 +387,8 @@ namespace Planeta
         {
             if (!Ready) return;
             RestoreEarthParams();
-            _globeT.rotation = _scenario.Rotated ? GlobeBaseRotation() : Quaternion.Euler(0f, _globeT.eulerAngles.y, -_model.ObliquityDeg);
+            if (_vr) _globeT.rotation = VrBaseRotation();
+            else _globeT.rotation = _scenario.Rotated ? GlobeBaseRotation() : Quaternion.Euler(0f, _globeT.eulerAngles.y, -_model.ObliquityDeg);
             _snap = null;
             _history.Clear();
             _runner.RequestReset();
@@ -416,7 +417,7 @@ namespace Planeta
         void HandleVR()
         {
             if (_xrStartTime < 0f) _xrStartTime = Time.time;
-            if (!_centered && Time.time - _xrStartTime > 0.5f && AppInput.HeadPose(out _, out _)) { Recenter(); _centered = true; }
+            if (!_centered && Time.time - _xrStartTime > 0.5f && AppInput.HeadPose(out _, out _)) { Recenter(); _globeT.rotation = VrBaseRotation(); _centered = true; }
 
             var L = _input.Left; var R = _input.Right;
             _leftMarker.gameObject.SetActive(L.Valid);
@@ -432,7 +433,7 @@ namespace Planeta
                 if (R.SecondaryDown) _paused = !_paused;
                 if (L.PrimaryDown) NextParam(1);
             }
-            if (L.SecondaryDown) { Recenter(); _globeT.rotation = GlobeBaseRotation(); StopSpin(); }   // Y: à frente e com o norte para cima
+            if (L.SecondaryDown) { Recenter(); _globeT.rotation = VrBaseRotation(); StopSpin(); }   // Y: à frente e com o norte para cima
             if (L.StickClickDown && !_editMode) ResetEarth();
             if (R.StickClickDown) CycleLight();
 
@@ -485,7 +486,7 @@ namespace Planeta
         /// <summary>
         /// Segurar e arrastar a superfície, sem rolar o globo: mão para os lados gira em volta do eixo do
         /// planeta; mão para cima/baixo inclina o eixo para a frente ou para trás (para ver os polos), até
-        /// 90° da vertical. O norte nunca vira de lado. O giro é ampliado (DragGain) porque a mão anda pouco.
+        /// 85° da vertical. O norte nunca vira de lado. O giro é ampliado (DragGain) porque a mão anda pouco.
         /// </summary>
         void DragSurface(Vector3 from, Vector3 to)
         {
@@ -515,6 +516,14 @@ namespace Planeta
         float _spinYaw, _spinTilt;   // giro livre depois de soltar (graus/s)
         void StopSpin() { _spinYaw = 0f; _spinTilt = 0f; }
 
+        /// <summary>
+        /// No VR o globo começa com o eixo do planeta em pé (norte para cima), qualquer que seja a inclinação:
+        /// assim girar no eixo (mão para os lados) e inclinar (mão para cima/baixo) são sempre movimentos
+        /// diferentes. A inclinação em relação à órbita continua na física e na luz do Sol.
+        /// </summary>
+        Quaternion VrBaseRotation() => _frameQ;
+        const float MaxTiltDeg = 85f;
+
         Vector3 PoleWorld() => (_globeT.rotation * Quaternion.Inverse(_frameQ) * Vector3.up).normalized;
 
         /// <summary>Eixo horizontal perpendicular à linha cabeça-globo.</summary>
@@ -535,8 +544,8 @@ namespace Planeta
             {
                 var ax = TiltAxis();
                 var q = Quaternion.AngleAxis(tiltDeg, ax);
-                // o polo norte não passa da horizontal (no máximo 90° da vertical)
-                if (Vector3.Angle(q * pole, Vector3.up) <= 90f || Vector3.Angle(q * pole, Vector3.up) < Vector3.Angle(pole, Vector3.up))
+                // o eixo não deita além de MaxTiltDeg (deitado, girar e inclinar virariam o mesmo movimento)
+                if (Vector3.Angle(q * pole, Vector3.up) <= MaxTiltDeg || Vector3.Angle(q * pole, Vector3.up) < Vector3.Angle(pole, Vector3.up))
                     _globeT.rotation = q * _globeT.rotation;
                 else _spinTilt = 0f;
             }
