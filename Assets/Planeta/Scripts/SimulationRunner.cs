@@ -482,6 +482,7 @@ namespace Planeta
                     SampleOcean(ocean, climate, climateToOceanVertex);
                 }
                 climate.Step();
+                SimParallel.Pace();
             }
             if (path != null)
             {
@@ -502,6 +503,7 @@ namespace Planeta
                 SampleOcean();
             }
             Climate.Step();
+            SimParallel.Pace();
             Interlocked.Increment(ref _stepsDone);
         }
 

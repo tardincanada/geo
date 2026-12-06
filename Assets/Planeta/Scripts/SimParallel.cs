@@ -1,4 +1,6 @@
 using System;
+using System.Diagnostics;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace Planeta
@@ -38,6 +40,52 @@ namespace Planeta
         const int ChunksPerThread = 4;
         /// <summary>Abaixo disto o laço roda inteiro na thread que chamou (acordar núcleos custa mais que o trabalho).</summary>
         const int MinParallel = 4096;
+
+        /// <summary>
+        /// Fração do tempo em que a física trabalha sem descanso (1 = sem pausas; 0,7 = descansa 30% do tempo).
+        /// O Ryzen acelera cada núcleo até perto do limite de temperatura, então menos núcleos esquentam quase o mesmo;
+        /// o que baixa a temperatura é a potência média, e pausas curtas e frequentes a reduzem na mesma proporção.
+        /// Não muda nenhum resultado, só o tempo. PLANETA_CPU (0,1 a 1) muda o padrão.
+        /// </summary>
+        public static float Duty
+        {
+            get => _duty;
+            set => _duty = value <= 0.1f ? 0.1f : (value >= 1f ? 1f : value);
+        }
+        static float _duty = DefaultDuty();
+
+        static float DefaultDuty()
+        {
+            var e = Environment.GetEnvironmentVariable("PLANETA_CPU");
+            if (!string.IsNullOrEmpty(e) && float.TryParse(e.Replace(',', '.'), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float d) && d > 0f)
+                return d <= 0.1f ? 0.1f : (d >= 1f ? 1f : d);
+            return 1f;
+        }
+
+        [ThreadStatic] static Stopwatch _paceSw;
+        [ThreadStatic] static double _paceDebtMs;
+
+        /// <summary>
+        /// Chamado depois de cada passo da física (na thread da simulação): guarda o tempo de trabalho desde a última
+        /// chamada e, quando a pausa devida passa de ~20 ms, dorme esse tanto (pausas curtas demais o Windows arredonda).
+        /// </summary>
+        public static void Pace()
+        {
+            var sw = _paceSw;
+            if (sw == null) { _paceSw = Stopwatch.StartNew(); return; }
+            float d = _duty;
+            if (d >= 1f) { _paceDebtMs = 0; sw.Restart(); return; }
+            double busy = Math.Min(sw.Elapsed.TotalMilliseconds, 200.0);   // uma espera longa (pausa, atmosfera) não conta como trabalho
+            _paceDebtMs += busy * (1.0 - d) / d;
+            if (_paceDebtMs >= 20.0)
+            {
+                sw.Restart();
+                Thread.Sleep((int)_paceDebtMs);
+                _paceDebtMs -= sw.Elapsed.TotalMilliseconds;
+                if (_paceDebtMs < -20.0) _paceDebtMs = -20.0;
+            }
+            sw.Restart();
+        }
 
         /// <summary>body(início, fim) para blocos contíguos de [0, n), em paralelo.</summary>
         public static void For(int n, Action<int, int> body)
