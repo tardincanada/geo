@@ -95,6 +95,7 @@ namespace Planeta
             climate.OceanHeatFactor = Env("PLANETA_OCEAN_HEAT_FACTOR", climate.OceanHeatFactor);
             climate.ChannelBlock = Env("PLANETA_CHANNEL_BLOCK", climate.ChannelBlock);
             climate.IceDiffBlock = Env("PLANETA_ICE_DIFF_BLOCK", climate.IceDiffBlock);
+            climate.IceAdvBlock = Env("PLANETA_ICE_ADV_BLOCK", climate.IceAdvBlock);
             climate.ChannelWidenDeg = Env("PLANETA_CHANNEL_WIDEN", climate.ChannelWidenDeg);
             climate.ChannelTaperDeg = Env("PLANETA_CHANNEL_TAPER", climate.ChannelTaperDeg);
             climate.BasinSillM = Env("PLANETA_BASIN_SILL", climate.BasinSillM);
@@ -110,7 +111,7 @@ namespace Planeta
                 Log($"célula de {gp.n}: {gc} centro ({grids.ClimateGrid.Lat[gc]:0.0},{grids.ClimateGrid.Lon[gc]:0.0}), mar {grids.ClimateTerrain.IsOcean(gc)} (fração {grids.ClimateTerrain.SeaFrac[gc]:0.00}), " +
                     $"altitude {grids.ClimateTerrain.Surface(gc):0} m, gelo {grids.ClimateTerrain.Ice[gc]:0}, fundo {grids.ClimateTerrain.Bed[gc]:0} m");
             }
-            Log($"canal circumpolar (latitudes): {climate.ChannelBands()}, bloqueio {climate.ChannelBlock}; difusão sob o gelo bloqueada {climate.IceDiffBlock}");
+            Log($"canal circumpolar (latitudes): {climate.ChannelBands()}, bloqueio {climate.ChannelBlock}; difusão sob o gelo bloqueada {climate.IceDiffBlock}, correntes sob o gelo bloqueadas {climate.IceAdvBlock}");
             climate.Budget = new double[4 * climate.Count];
             Log($"clima com atmosfera: difusão do mar {climate.OceanDiffusion}, água que sobe {climate.UpwellTAtm} °C x{climate.UpwellFactor}, correntes x{climate.OceanHeatFactor}");
 
