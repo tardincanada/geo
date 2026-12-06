@@ -461,14 +461,29 @@ namespace Planeta
             }
             else if (gl)
             {
-                if (_grabL) _globeT.rotation = (lq * Quaternion.Inverse(_prevRotL)) * _globeT.rotation;
+                if (_grabL) DragSurface(_prevPosL, lw);
             }
             else if (gr)
             {
-                if (_grabR) _globeT.rotation = (rq * Quaternion.Inverse(_prevRotR)) * _globeT.rotation;
+                if (_grabR) DragSurface(_prevPosR, rw);
             }
             _grabL = gl; _grabR = gr;
             _prevRotL = lq; _prevRotR = rq;
+            _prevPosL = lw; _prevPosR = rw;
+        }
+
+        Vector3 _prevPosL, _prevPosR;
+
+        /// <summary>
+        /// Segurar e arrastar a superfície: o ponto do globo sob a mão acompanha a mão (mão para baixo,
+        /// superfície da frente para baixo), girando em volta do centro do globo.
+        /// </summary>
+        void DragSurface(Vector3 from, Vector3 to)
+        {
+            var c = _globeT.position;
+            var a = from - c; var b = to - c;
+            if (a.sqrMagnitude < 1e-6f || b.sqrMagnitude < 1e-6f) return;
+            _globeT.rotation = Quaternion.FromToRotation(a, b) * _globeT.rotation;
         }
 
         void Recenter()
@@ -513,8 +528,9 @@ namespace Planeta
             AdjustParam(AppInput.AdjustAxis(), Time.deltaTime);
 
             var drag = _editMode ? AppInput.MouseDragRight() : rotating ? AppInput.MouseDrag() : Vector2.zero;
-            _camYaw += drag.x * 0.25f;
-            _camPitch = Mathf.Clamp(_camPitch - drag.y * 0.25f, -85f, 85f);
+            // a câmera anda ao contrário do arraste, para a superfície acompanhar o mouse
+            _camYaw -= drag.x * 0.25f;
+            _camPitch = Mathf.Clamp(_camPitch + drag.y * 0.25f, -85f, 85f);
             if (!scrollUsed) _camDist = Mathf.Clamp(_camDist * Mathf.Pow(0.9f, AppInput.MouseScroll()), 0.5f, 5f);
 
             // a câmera gira em volta do eixo do próprio planeta (inclinado pela obliquidade), com o norte

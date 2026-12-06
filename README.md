@@ -45,7 +45,7 @@ Ainda faltam no oceano: salinidade e circulação profunda (AMOC) e o El Niño. 
 
 | VR (Quest) | Desktop | Ação |
 | --- | --- | --- |
-| Grip (uma mão) | Arrastar com o mouse | Girar o globo |
+| Grip (uma mão) e mover a mão | Arrastar com o mouse | Girar o globo (a superfície acompanha a mão ou o mouse) |
 | Grip nas duas mãos | Roda do mouse | Aumentar / diminuir |
 | A | L | Trocar camada (natural, temperatura, média anual, insolação, albedo, correntes, termoclina) |
 | B | Espaço | Pausar |
