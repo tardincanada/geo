@@ -95,6 +95,7 @@ namespace Planeta
             climate.OceanHeatFactor = Env("PLANETA_OCEAN_HEAT_FACTOR", climate.OceanHeatFactor);
             climate.ChannelBlock = Env("PLANETA_CHANNEL_BLOCK", climate.ChannelBlock);
             climate.IceDiffBlock = Env("PLANETA_ICE_DIFF_BLOCK", climate.IceDiffBlock);
+            climate.IceAdvBlock = Env("PLANETA_ICE_ADV_BLOCK", climate.IceAdvBlock);
             climate.ChannelWidenDeg = Env("PLANETA_CHANNEL_WIDEN", climate.ChannelWidenDeg);
             climate.ChannelTaperDeg = Env("PLANETA_CHANNEL_TAPER", climate.ChannelTaperDeg);
             climate.BasinSillM = Env("PLANETA_BASIN_SILL", climate.BasinSillM);
@@ -110,7 +111,7 @@ namespace Planeta
                 Log($"célula de {gp.n}: {gc} centro ({grids.ClimateGrid.Lat[gc]:0.0},{grids.ClimateGrid.Lon[gc]:0.0}), mar {grids.ClimateTerrain.IsOcean(gc)} (fração {grids.ClimateTerrain.SeaFrac[gc]:0.00}), " +
                     $"altitude {grids.ClimateTerrain.Surface(gc):0} m, gelo {grids.ClimateTerrain.Ice[gc]:0}, fundo {grids.ClimateTerrain.Bed[gc]:0} m");
             }
-            Log($"canal circumpolar (latitudes): {climate.ChannelBands()}, bloqueio {climate.ChannelBlock}; difusão sob o gelo bloqueada {climate.IceDiffBlock}");
+            Log($"canal circumpolar (latitudes): {climate.ChannelBands()}, bloqueio {climate.ChannelBlock}; difusão sob o gelo bloqueada {climate.IceDiffBlock}, correntes sob o gelo bloqueadas {climate.IceAdvBlock}");
             climate.Budget = new double[4 * climate.Count];
             Log($"clima com atmosfera: difusão do mar {climate.OceanDiffusion}, água que sobe {climate.UpwellTAtm} °C x{climate.UpwellFactor}, correntes x{climate.OceanHeatFactor}");
 
@@ -151,6 +152,7 @@ namespace Planeta
             atm.KappaVap = Env("PLANETA_ATMOS_KVAP", atm.KappaVap);
             atm.Diurnal = Environment.GetEnvironmentVariable("PLANETA_ATMOS_DIURNAL") == "1";
             atm.CloudCold = Env("PLANETA_ATMOS_CLOUDCOLD", atm.CloudCold);
+            atm.IceSat = Env("PLANETA_ATMOS_ICESAT", atm.IceSat); atm.IceSatSpan = Env("PLANETA_ATMOS_ICESATSPAN", atm.IceSatSpan);
             atm.BlockScale = Env("PLANETA_ATMOS_BLOCK", atm.BlockScale);
             atm.CloudAlb = Env("PLANETA_ATMOS_CLOUDALB", atm.CloudAlb); atm.RhCloud = Env("PLANETA_ATMOS_RHCLOUD", atm.RhCloud); atm.RhCloudHigh = Env("PLANETA_ATMOS_RHCLOUDHIGH", atm.RhCloudHigh);
             atm.LtsCloud = Env("PLANETA_ATMOS_LTS", atm.LtsCloud); atm.FreezeDryQ = Env("PLANETA_ATMOS_FREEZEDRY", atm.FreezeDryQ); atm.AbsSwDry = Env("PLANETA_ATMOS_ABSDRY", atm.AbsSwDry); atm.AbsSwVap = Env("PLANETA_ATMOS_ABSVAP", atm.AbsSwVap);

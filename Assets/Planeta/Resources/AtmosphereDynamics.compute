@@ -73,6 +73,8 @@ float DryPresN;
 float SeaHeatLogN;
 float BmSrcDry;
 float LtsRainMax;
+float IceSat;         // 1: abaixo do congelamento a saturação é sobre gelo (mistura água/gelo entre 0 e IceSatSpan K abaixo); 0 = só água
+float IceSatSpan;     // largura (K) da faixa de fase mista: acima de Tf − IceSatSpan parte da nuvem ainda é água líquida
 float IceAlb;         // <1: nuvem baixa/média de gelo (fria) reflete menos que a de água líquida (cristais maiores)
 float ConvAlb;        // <1: cúmulos de chuva (ConvCloud) refletem menos que nuvem em camada (campo quebrado, não homogêneo)
 float CloudDepth;     // >0: espessura óptica das nuvens baixas cresce com a espessura da camada nublada (sigma de referência)
@@ -444,6 +446,16 @@ void HeldSuarezVerts(uint3 id : SV_DispatchThreadID)
 float Qsat(float T, float p)
 {
     float es = 610.78 * exp(17.27 * (T - 273.15) / (T - 35.86));
+    // abaixo do congelamento o vapor condensa em gelo, cuja pressão de saturação é menor (Clausius-Clapeyron com o
+    // calor de fusão: e_gelo/e_água = exp(−Lf/Rv · (1/T − 1/Tf)), ~0,72 a −30 °C). Sem isso o ar frio (polos, alto
+    // da troposfera) guarda vapor e nuvens demais e segura o infravermelho: o Ártico ficava quente e o topo do modelo
+    // perdia ~40 W/m² de OLR nas latitudes altas. Fase mista linear de Tf a Tf − IceSatSpan (como no IFS/ECMWF).
+    if (IceSat > 0 && T < 273.15)
+    {
+        float rIce = exp(-Lf / Rv * (1.0 / T - 1.0 / 273.15));
+        float wLiq = saturate((T - (273.15 - IceSatSpan)) / max(IceSatSpan, 0.1));
+        es *= lerp(1.0, lerp(rIce, 1.0, wLiq), IceSat);
+    }
     return 0.622 * es / max(p - 0.378 * es, 0.1 * p);
 }
 

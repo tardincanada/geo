@@ -63,6 +63,8 @@ namespace Planeta
             atm.StableMin = Env("PLANETA_ATMOS_STABLEMIN", atm.StableMin);
             atm.Diurnal = Environment.GetEnvironmentVariable("PLANETA_ATMOS_DIURNAL") == "1";
             atm.CloudCold = Env("PLANETA_ATMOS_CLOUDCOLD", atm.CloudCold);
+            atm.Co2Ppm = Env("PLANETA_ATMOS_CO2", atm.Co2Ppm); atm.SstPlusK = Env("PLANETA_ATMOS_SSTPLUS", 0f);
+            atm.IceSat = Env("PLANETA_ATMOS_ICESAT", atm.IceSat); atm.IceSatSpan = Env("PLANETA_ATMOS_ICESATSPAN", atm.IceSatSpan);
             atm.BlockScale = Env("PLANETA_ATMOS_BLOCK", atm.BlockScale);
             atm.LtsCloud = Env("PLANETA_ATMOS_LTS", atm.LtsCloud); atm.FreezeDryQ = Env("PLANETA_ATMOS_FREEZEDRY", atm.FreezeDryQ); atm.AbsSwDry = Env("PLANETA_ATMOS_ABSDRY", atm.AbsSwDry); atm.AbsSwVap = Env("PLANETA_ATMOS_ABSVAP", atm.AbsSwVap);
             atm.OroScale = Env("PLANETA_ATMOS_ORO", atm.OroScale); atm.OroLift = Env("PLANETA_ATMOS_OROLIFT", atm.OroLift);
@@ -142,7 +144,7 @@ namespace Planeta
             double mass0 = atm.TotalMass();
             Log($"--- {(hs ? "Held-Suarez" : "física real, mar prescrito")}, rotação {(sign > 0 ? "normal" : "INVERTIDA")}, {days} dias, passo {dt} s, " +
                 $"{g.CellCount} células, {AtmosphereModel.Layers} camadas, relevo {(flat ? "não" : "sim")}; " +
-                $"tauDry {atm.TauDry}, kVap {atm.KappaVap}, faixa forte {atm.StrFrac} kappa {atm.StrKappa} pressão {atm.StrPresN}, umidade vertical {atm.QAdvV}, gases x pressão {atm.DryPresN}, troca mar log {atm.SeaHeatLogN}, BM seca origem {atm.BmSrcDry} UR {atm.BmRh}, estratos até chuva {atm.LtsRainMax}, nuvem x sol {atm.CloudMuK}, cúmulos {atm.ConvCloud}, vapor x pressão {atm.VapPresN}, nuvens alb {atm.CloudAlb} tau {atm.CloudTau} UR baixas {atm.RhCloud} altas {atm.RhCloudHigh}, UR conv {atm.RhConv}, cúmulos {atm.ConvCloud}, entranhamento {atm.BmEntrain} topo puro {atm.BmTopPure} correção livre {atm.BmOffFree}, neve alb {atm.AlbSnow} C {atm.CSnow:0}, ar estável K {atm.StableK} mín {atm.StableMin}, camada limite até sigma {atm.PblSigma} ---");
+                $"tauDry {atm.TauDry}, kVap {atm.KappaVap}, faixa forte {atm.StrFrac} kappa {atm.StrKappa} pressão {atm.StrPresN}, umidade vertical {atm.QAdvV}, gases x pressão {atm.DryPresN}, troca mar log {atm.SeaHeatLogN}, BM seca origem {atm.BmSrcDry} UR {atm.BmRh}, estratos até chuva {atm.LtsRainMax}, nuvem x sol {atm.CloudMuK}, cúmulos {atm.ConvCloud}, vapor x pressão {atm.VapPresN}, nuvens alb {atm.CloudAlb} tau {atm.CloudTau} UR baixas {atm.RhCloud} altas {atm.RhCloudHigh}, UR conv {atm.RhConv}, cúmulos {atm.ConvCloud}, entranhamento {atm.BmEntrain} topo puro {atm.BmTopPure} correção livre {atm.BmOffFree}, neve alb {atm.AlbSnow} C {atm.CSnow:0}, ar estável K {atm.StableK} mín {atm.StableMin}, camada limite até sigma {atm.PblSigma}, CO2 {atm.Co2Ppm} ppm, mar +{atm.SstPlusK} K, saturação no gelo {atm.IceSat} (faixa {atm.IceSatSpan} K), nuvem fria {atm.CloudCold} ---");
 
             int L = AtmosphereModel.Layers;
             const int nb = 18;
