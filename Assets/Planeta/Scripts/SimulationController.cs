@@ -431,7 +431,7 @@ namespace Planeta
                 if (R.SecondaryDown) _paused = !_paused;
                 if (L.PrimaryDown) NextParam(1);
             }
-            if (L.SecondaryDown) Recenter();
+            if (L.SecondaryDown) { Recenter(); _globeT.rotation = GlobeBaseRotation(); StopSpin(); }   // Y: à frente e com o norte para cima
             if (L.StickClickDown && !_editMode) ResetEarth();
             if (R.StickClickDown) CycleLight();
 
@@ -459,7 +459,7 @@ namespace Planeta
 
             if (gl && gr)
             {
-                _spinVel = Vector3.zero;
+                StopSpin();
                 float dist = Vector3.Distance(lw, rw);
                 if (!(_grabL && _grabR)) { _twoHandStartDist = Mathf.Max(dist, 0.01f); _twoHandStartScale = _globeT.localScale.x; }
                 float s = Mathf.Clamp(_twoHandStartScale * dist / _twoHandStartDist, 0.08f, 3f);
@@ -467,11 +467,11 @@ namespace Planeta
             }
             else if (gl)
             {
-                if (_grabL) DragSurface(_prevPosL, lw); else _spinVel = Vector3.zero;   // segurar para o giro
+                if (_grabL) DragSurface(_prevPosL, lw); else StopSpin();   // segurar para o giro
             }
             else if (gr)
             {
-                if (_grabR) DragSurface(_prevPosR, rw); else _spinVel = Vector3.zero;
+                if (_grabR) DragSurface(_prevPosR, rw); else StopSpin();
             }
             else SpinFree();
             _grabL = gl; _grabR = gr;
@@ -482,34 +482,72 @@ namespace Planeta
         Vector3 _prevPosL, _prevPosR;
 
         /// <summary>
-        /// Segurar e arrastar a superfície: o ponto do globo sob a mão acompanha a mão (mão para baixo,
-        /// superfície da frente para baixo), girando em volta do centro do globo.
+        /// Segurar e arrastar a superfície, sem rolar o globo: mão para os lados gira em volta do eixo do
+        /// planeta; mão para cima/baixo inclina o eixo para a frente ou para trás (para ver os polos), até
+        /// 90° da vertical. O norte nunca vira de lado. O giro é ampliado (DragGain) porque a mão anda pouco.
         /// </summary>
         void DragSurface(Vector3 from, Vector3 to)
         {
             var c = _globeT.position;
             var a = from - c; var b = to - c;
             if (a.sqrMagnitude < 1e-6f || b.sqrMagnitude < 1e-6f) return;
-            Quaternion.FromToRotation(a, b).ToAngleAxis(out float ang, out var axis);
-            if (ang > 180f) ang -= 360f;
-            if (float.IsNaN(axis.x) || Mathf.Abs(ang) < 1e-4f) return;
-            ang *= DragGain;   // a mão anda pouco perto do globo: amplia o giro
-            _globeT.rotation = Quaternion.AngleAxis(ang, axis) * _globeT.rotation;
-            // velocidade angular (graus/s) para o globo seguir girando ao soltar
-            var w = axis * (ang / Mathf.Max(Time.deltaTime, 1e-3f));
-            _spinVel = Vector3.Lerp(_spinVel, w, 0.5f);
+            float dt = Mathf.Max(Time.deltaTime, 1e-3f);
+
+            // 1) girar em volta do eixo do planeta
+            var pole = PoleWorld();
+            float yaw = Vector3.SignedAngle(Vector3.ProjectOnPlane(a, pole), Vector3.ProjectOnPlane(b, pole), pole);
+            if (float.IsNaN(yaw)) yaw = 0f;
+            yaw *= DragGain;
+
+            // 2) inclinar em volta do eixo horizontal de quem olha
+            var tiltAxis = TiltAxis();
+            float tilt = Vector3.SignedAngle(Vector3.ProjectOnPlane(a, tiltAxis), Vector3.ProjectOnPlane(b, tiltAxis), tiltAxis);
+            if (float.IsNaN(tilt)) tilt = 0f;
+            tilt *= DragGain;
+
+            ApplySpin(yaw, tilt);
+            _spinYaw = Mathf.Lerp(_spinYaw, yaw / dt, 0.5f);
+            _spinTilt = Mathf.Lerp(_spinTilt, tilt / dt, 0.5f);
         }
 
         const float DragGain = 3f;
-        Vector3 _spinVel;   // giro livre depois de soltar (graus/s, eixo no mundo)
+        float _spinYaw, _spinTilt;   // giro livre depois de soltar (graus/s)
+        void StopSpin() { _spinYaw = 0f; _spinTilt = 0f; }
+
+        Vector3 PoleWorld() => (_globeT.rotation * Quaternion.Inverse(_frameQ) * Vector3.up).normalized;
+
+        /// <summary>Eixo horizontal perpendicular à linha cabeça-globo.</summary>
+        Vector3 TiltAxis()
+        {
+            Vector3 head = _cam.transform.position;
+            if (AppInput.HeadPose(out var hp, out _)) head = _rig.TransformPoint(hp);
+            var f = _globeT.position - head; f.y = 0f;
+            if (f.sqrMagnitude < 1e-6f) f = Vector3.forward;
+            return Vector3.Cross(Vector3.up, f.normalized).normalized;
+        }
+
+        void ApplySpin(float yawDeg, float tiltDeg)
+        {
+            var pole = PoleWorld();
+            _globeT.rotation = Quaternion.AngleAxis(yawDeg, pole) * _globeT.rotation;
+            if (Mathf.Abs(tiltDeg) > 1e-4f)
+            {
+                var ax = TiltAxis();
+                var q = Quaternion.AngleAxis(tiltDeg, ax);
+                // o polo norte não passa da horizontal (no máximo 90° da vertical)
+                if (Vector3.Angle(q * pole, Vector3.up) <= 90f || Vector3.Angle(q * pole, Vector3.up) < Vector3.Angle(pole, Vector3.up))
+                    _globeT.rotation = q * _globeT.rotation;
+                else _spinTilt = 0f;
+            }
+        }
 
         /// <summary>Depois de soltar o grip o globo continua girando e desacelera aos poucos (~1,5 s).</summary>
         void SpinFree()
         {
-            float sp = _spinVel.magnitude;
-            if (sp < 2f) { _spinVel = Vector3.zero; return; }
-            _globeT.rotation = Quaternion.AngleAxis(sp * Time.deltaTime, _spinVel / sp) * _globeT.rotation;
-            _spinVel *= Mathf.Exp(-Time.deltaTime / 0.6f);
+            if (Mathf.Abs(_spinYaw) < 2f && Mathf.Abs(_spinTilt) < 2f) { _spinYaw = _spinTilt = 0f; return; }
+            ApplySpin(_spinYaw * Time.deltaTime, _spinTilt * Time.deltaTime);
+            float k = Mathf.Exp(-Time.deltaTime / 0.6f);
+            _spinYaw *= k; _spinTilt *= k;
         }
 
         void Recenter()

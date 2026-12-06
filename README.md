@@ -45,7 +45,7 @@ Ainda faltam no oceano: salinidade e circulação profunda (AMOC) e o El Niño. 
 
 | VR (Quest) | Desktop | Ação |
 | --- | --- | --- |
-| Grip (uma mão) e mover a mão | Arrastar com o mouse | Girar o globo (a superfície acompanha a mão ou o mouse) |
+| Grip (uma mão) e mover a mão | Arrastar com o mouse | Girar o globo: para os lados gira no eixo, para cima/baixo inclina (norte sempre para cima) |
 | Grip nas duas mãos | Roda do mouse | Aumentar / diminuir |
 | A | L | Trocar camada (natural, temperatura, média anual, insolação, albedo, correntes, termoclina) |
 | B | Espaço | Pausar |
@@ -53,7 +53,7 @@ Ainda faltam no oceano: salinidade e circulação profunda (AMOC) e o El Niño. 
 | X | Tab ou setas cima/baixo | Escolher parâmetro |
 | Stick esquerdo para os lados | Setas esquerda/direita | Ajustar o parâmetro |
 | Clique no stick direito | F | Iluminação: automática, dia e noite, média do dia, luz total |
-| Y | C | Recentralizar o globo à frente |
+| Y | C | Recentralizar o globo à frente (no VR também volta o norte para cima) |
 | Stick esquerdo para cima/baixo | | Subir / descer o painel |
 | Clique no stick esquerdo | R | Voltar à Terra atual |
 
