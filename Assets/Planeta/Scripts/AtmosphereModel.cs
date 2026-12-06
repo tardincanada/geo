@@ -241,7 +241,7 @@ namespace Planeta
 
         // estados: 0 = início do passo, A e B = estágios, C = fim (troca com 0)
         ComputeBuffer _ps0, _psA, _psB, _psC, _pt0, _ptA, _ptB, _ptC, _v0, _vA, _vB, _vC, _pq0, _pqA, _pqB, _pqC;
-        ComputeBuffer _dpq, _land, _sfcDiag3, _acc, _stressAcc, _veg, _vegBase, _heat;
+        ComputeBuffer _dpq, _land, _acc, _stressAcc, _veg, _vegBase, _heat;
         Vector4[] _accRead;
         int _accSteps;
 
@@ -256,7 +256,7 @@ namespace Planeta
         ComputeBuffer _cellVert, _cellNb, _edgeLen, _diffW, _edgeN, _edgeT, _area, _phiS, _cellPos;
         ComputeBuffer _vertCells, _vertNb, _gw, _lapW, _vertPos, _cor, _sigMid, _dSig, _sigInt;
         ComputeBuffer _iceH;
-        ComputeBuffer _insol, _muSun, _kind, _sst, _sfcDiag, _sfcDiag2, _stress;
+        ComputeBuffer _insol, _muSun, _kind, _sst, _sfcDiag, _stress;   // _sfcDiag: 3 blocos de NC (SfcDiag, SfcDiag2, SfcDiag3)
 
         public static bool Supported => SystemInfo.supportsComputeShaders;
 
@@ -292,7 +292,7 @@ namespace Planeta
             _ps0 = F(NC); _psA = F(NC); _psB = F(NC); _psC = F(NC);
             _pt0 = F(L * NC); _ptA = F(L * NC); _ptB = F(L * NC); _ptC = F(L * NC);
             _pq0 = F(L * NC); _pqA = F(L * NC); _pqB = F(L * NC); _pqC = F(L * NC); _dpq = F(L * NC);
-            _land = new ComputeBuffer(NC, 16); _sfcDiag3 = new ComputeBuffer(NC, 16);
+            _land = new ComputeBuffer(NC, 16);
             _veg = new ComputeBuffer(3 * NC, 16); _vegBase = new ComputeBuffer(NC, 16);
             Veg = new Vector4[NC]; VegClim = new Vector4[NC];
             _v0 = F3(L * NV); _vA = F3(L * NV); _vB = F3(L * NV); _vC = F3(L * NV);
@@ -309,7 +309,7 @@ namespace Planeta
             _sst = new ComputeBuffer(NC, 4, ComputeBufferType.Structured, ComputeBufferMode.SubUpdates);
             _iceH = new ComputeBuffer(NC, 4, ComputeBufferType.Structured, ComputeBufferMode.SubUpdates);
             _kind = F(NC);
-            _sfcDiag = new ComputeBuffer(NC, 16); _sfcDiag2 = new ComputeBuffer(NC, 16); _stress = F3(NV);
+            _sfcDiag = new ComputeBuffer(3 * NC, 16); _stress = F3(NV);   // um buffer só: o D3D11 aceita no máximo 8 buffers de escrita por kernel
             _acc = new ComputeBuffer(NC, 16); _stressAcc = F3(NV);
             _heat = new ComputeBuffer(2 * Layers * NC, 16); _heat.SetData(new Vector4[2 * Layers * NC]);
             CoupleHeat = new float[NC]; CouplePrecip = new float[NC]; CoupleEvap = new float[NC]; CoupleRunoff = new float[NC];
@@ -375,7 +375,7 @@ namespace Planeta
             }
             Bind(_kPhC, "MuSun", _muSun);
             Bind(_kPhC, "CellVert", _cellVert, "Insol", _insol, "SfcKind", _kind, "SstIn", _sst, "IceH", _iceH,
-                 "SfcDiagW", _sfcDiag, "SfcDiag2W", _sfcDiag2, "SfcDiag3W", _sfcDiag3, "LandRW", _land);
+                 "SfcDiagW", _sfcDiag, "LandRW", _land);
             Bind(_kPhC, "VegRW", _veg, "VegBaseR", _vegBase);
             Bind(_kPhV, "VegR", _veg);
             // bloqueio pelas montanhas dentro das células: fração da área acima de cada camada / lado da célula, por vértice
@@ -821,8 +821,8 @@ namespace Planeta
         public void ReadBack()
         {
             _ps0.GetData(Ps); _pt0.GetData(PT); _v0.GetData(Vel);
-            _pq0.GetData(PQ); _sfcDiag3.GetData(SfcDiag3); _land.GetData(Land);
-            _sfcDiag.GetData(SfcDiag); _sfcDiag2.GetData(SfcDiag2); _stress.GetData(Stress);
+            _pq0.GetData(PQ); _land.GetData(Land);
+            ReadSurface(); _stress.GetData(Stress);
         }
 
         /// <summary>Só o vento (espera a placa), para diagnósticos leves.</summary>
@@ -852,8 +852,8 @@ namespace Planeta
                 }
                 done(t2m, rh, pw);
             }
-            UnityEngine.Rendering.AsyncGPUReadback.Request(_sfcDiag, r => { if (r.hasError) failed = true; else { var a = r.GetData<Vector4>(); for (int c = 0; c < NC; c++) t2m[c] = a[c].w - 273.15f; } Finish(); });
-            UnityEngine.Rendering.AsyncGPUReadback.Request(_sfcDiag3, r => { if (r.hasError) failed = true; else { var a = r.GetData<Vector4>(); for (int c = 0; c < NC; c++) pw[c] = a[c].w; } Finish(); });
+            UnityEngine.Rendering.AsyncGPUReadback.Request(_sfcDiag, NC * 16, 0, r => { if (r.hasError) failed = true; else { var a = r.GetData<Vector4>(); for (int c = 0; c < NC; c++) t2m[c] = a[c].w - 273.15f; } Finish(); });
+            UnityEngine.Rendering.AsyncGPUReadback.Request(_sfcDiag, NC * 16, 2 * NC * 16, r => { if (r.hasError) failed = true; else { var a = r.GetData<Vector4>(); for (int c = 0; c < NC; c++) pw[c] = a[c].w; } Finish(); });
             UnityEngine.Rendering.AsyncGPUReadback.Request(_ps0, r => { if (r.hasError) failed = true; else r.GetData<float>().CopyTo(ps); Finish(); });
             UnityEngine.Rendering.AsyncGPUReadback.Request(_pt0, NC * 4, k * NC * 4, r => { if (r.hasError) failed = true; else r.GetData<float>().CopyTo(pt); Finish(); });
             UnityEngine.Rendering.AsyncGPUReadback.Request(_pq0, NC * 4, k * NC * 4, r => { if (r.hasError) failed = true; else r.GetData<float>().CopyTo(pq); Finish(); });
@@ -862,7 +862,7 @@ namespace Planeta
         /// <summary>Ar a 2 m (K) por célula, lido da placa agora (espera a placa terminar).</summary>
         public void ReadSurfaceT(float[] kelvin)
         {
-            _sfcDiag.GetData(SfcDiag);
+            _sfcDiag.GetData(SfcDiag, 0, 0, NC);
             for (int c = 0; c < NC; c++) kelvin[c] = SfcDiag[c].w;
         }
 
@@ -892,7 +892,7 @@ namespace Planeta
         /// <summary>Lê só os diagnósticos da superfície (leve; para testes que olham todo dia).</summary>
         public void ReadSurface()
         {
-            _sfcDiag.GetData(SfcDiag); _sfcDiag2.GetData(SfcDiag2); _sfcDiag3.GetData(SfcDiag3);
+            _sfcDiag.GetData(SfcDiag, 0, 0, NC); _sfcDiag.GetData(SfcDiag2, 0, NC, NC); _sfcDiag.GetData(SfcDiag3, 0, 2 * NC, NC);
         }
 
         Vector4[] _zero4; Vector3[] _zero3;
@@ -948,7 +948,7 @@ namespace Planeta
                 for (int v = 0; v < NV; v++) d.Stress[v] = a[v] * inv;
                 Finish();
             });
-            UnityEngine.Rendering.AsyncGPUReadback.Request(_sfcDiag, r =>
+            UnityEngine.Rendering.AsyncGPUReadback.Request(_sfcDiag, NC * 16, 0, r =>
             {
                 if (r.hasError) { failed = true; Finish(); return; }
                 var a = r.GetData<Vector4>();
@@ -1032,8 +1032,8 @@ namespace Planeta
             foreach (var b in new[] { _ps0, _psA, _psB, _psC, _pt0, _ptA, _ptB, _ptC, _v0, _vA, _vB, _vC, _dps, _dpt, _diag, _sdot, _dv, _lapV,
                                       _cellVert, _cellNb, _edgeLen, _diffW, _edgeN, _edgeT, _area, _phiS, _cellPos,
                                       _vertCells, _vertNb, _gw, _lapW, _vertPos, _cor, _sigMid, _dSig, _sigInt,
-                                      _insol, _muSun, _kind, _sst, _iceH, _sfcDiag, _sfcDiag2, _stress,
-                                      _pq0, _pqA, _pqB, _pqC, _dpq, _land, _sfcDiag3, _acc, _stressAcc, _veg, _vegBase, _block, _oro, _heat })
+                                      _insol, _muSun, _kind, _sst, _iceH, _sfcDiag, _stress,
+                                      _pq0, _pqA, _pqB, _pqC, _dpq, _land, _acc, _stressAcc, _veg, _vegBase, _block, _oro, _heat })
                 b?.Release();
         }
     }
