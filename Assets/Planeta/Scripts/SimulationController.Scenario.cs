@@ -161,13 +161,19 @@ namespace Planeta
             for (int m = 0; m < 12; m++) { t[m] = new float[n]; p[m] = new float[n]; }
             if (!_runner.KoppenMonthlyAll(t, p)) return;
             // temperatura ao nível do mar (a média é na altitude da célula); o relevo fino desce de novo
-            var elev = new float[n]; var drop = new float[n]; var isSea = new bool[n];
+            var elev = new float[n]; var drop = new float[n]; var melt = new float[n]; var isSea = new bool[n];
             var snap = _snap;
             for (int i = 0; i < n; i++)
             {
                 elev[i] = climate.SurfaceElev(i);
                 isSea[i] = climate.IsOcean(i);
-                if (snap != null) drop[i] = Mathf.Max(0f, snap.Ice0[i] - snap.IceH[i]);   // manto que derreteu: o relevo fino ainda tem o gelo
+                if (snap != null)
+                {
+                    // manto que derreteu (fração do gelo do início; o relevo fino ainda tem o gelo) e gelo novo (sobe a superfície)
+                    float i0 = snap.Ice0[i], ih = snap.IceH[i];
+                    melt[i] = i0 > 1f ? Mathf.Clamp01((i0 - ih) / i0) : 0f;
+                    drop[i] = Mathf.Max(0f, ih - i0);
+                }
             }
             for (int m = 0; m < 12; m++) for (int i = 0; i < n; i++) t[m][i] += ClimateModel.LapseRate * elev[i];
             // a Terra atual com os valores de sempre vira a referência das mudanças
@@ -177,8 +183,8 @@ namespace Planeta
             _koppenTaskVer = ver;
             _koppenTask = System.Threading.Tasks.Task.Run(() =>
             {
-                var model = KoppenRaster.Classify(g, sc, t, p, drop, isSea, relief);
-                byte[] baseline = bt != null ? KoppenRaster.Classify(g, Scenario.Earth, bt, bp, null, isSea, relief) : KoppenRaster.FromMap(obs);
+                var model = KoppenRaster.Classify(g, sc, t, p, melt, drop, isSea, relief);
+                byte[] baseline = bt != null ? KoppenRaster.Classify(g, Scenario.Earth, bt, bp, null, null, isSea, relief) : KoppenRaster.FromMap(obs);
                 return (model, baseline);
             });
         }
