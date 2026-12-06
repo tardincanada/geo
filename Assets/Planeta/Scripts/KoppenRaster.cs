@@ -95,17 +95,6 @@ namespace Planeta
         public static byte[] FromMap(KoppenGeiger.Map map)
         {
             if (map == null) return null;
-            float[] vMelt = null, vGrow = null;
-            if (iceMelt != null && iceGrow != null)
-            {
-                vMelt = new float[nv]; vGrow = new float[nv];
-                for (int v = 0; v < nv; v++)
-                {
-                    float sm = 0f, sg = 0f; int k = 0;
-                    for (int q = 0; q < 4; q++) { int c = g.VCells[4 * v + q]; if (c < 0) continue; sm += iceMelt[c]; sg += iceGrow[c]; k++; }
-                    if (k > 0) { vMelt[v] = sm / k; vGrow[v] = sg / k; }
-                }
-            }
             var o = new byte[W * H];
             for (int r = 0; r < H; r++)
             {
