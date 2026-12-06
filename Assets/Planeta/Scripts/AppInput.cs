@@ -4,6 +4,7 @@ using UnityEngine.XR;
 #if ENABLE_INPUT_SYSTEM
 using UnityEngine.InputSystem;
 #endif
+using CommonUsages = UnityEngine.XR.CommonUsages;
 
 namespace Planeta
 {
@@ -236,6 +237,21 @@ namespace Planeta
 #endif
         }
 
-        public static bool XRActive => XRSettings.isDeviceActive;
+        static readonly List<XRDisplaySubsystem> _displays = new List<XRDisplaySubsystem>();
+
+        /// <summary>VR ligado: algum display XR (OpenXR) rodando. XRSettings.isDeviceActive sozinho pode ficar falso com o OpenXR.</summary>
+        public static bool XRActive
+        {
+            get
+            {
+                if (XRSettings.isDeviceActive) return true;
+                // OpenXR carregado (Quest no Link): a câmera já é do VR, mesmo antes de o óculos ir para a cabeça
+                var gs = UnityEngine.XR.Management.XRGeneralSettings.Instance;
+                if (gs != null && gs.Manager != null && gs.Manager.activeLoader != null) return true;
+                SubsystemManager.GetSubsystems(_displays);
+                foreach (var d in _displays) if (d.running) return true;
+                return false;
+            }
+        }
     }
 }

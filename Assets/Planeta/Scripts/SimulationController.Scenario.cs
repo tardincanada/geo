@@ -71,7 +71,7 @@ namespace Planeta
             _runner.CacheDir = System.IO.Path.Combine(Application.persistentDataPath, "equilibrio");
             _model = _runner.Climate;
             _frameQ = FrameQuat(sc);
-            _globeT.rotation = GlobeBaseRotation();
+            if (_vr) ResetVrOrientation(); else _globeT.rotation = GlobeBaseRotation();
             _globe.SetGrids(_runner.Climate.Grid, _runner.Ocean.Grid, sc);
             SwitchReliefForScenario();
             SetShowNames(_showNames);   // nomes da época

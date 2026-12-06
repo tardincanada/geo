@@ -52,6 +52,11 @@ namespace Planeta
                 Debug.Log("[BuildGame] zonas de referência incluídas");
             }
 
+            // VR (OpenXR + controles do Quest), se o pacote estiver instalado; sem óculos o jogo abre no monitor
+            var vr = Type.GetType("Planeta.VrSetup, Planeta.VrSetup");
+            if (vr != null) vr.GetMethod("Ensure")?.Invoke(null, null);
+            else Debug.LogWarning("[BuildGame] pacote OpenXR ausente: executável sem VR");
+
             string dir = Environment.GetEnvironmentVariable("PLANETA_BUILD_DIR");
             if (string.IsNullOrEmpty(dir)) dir = Path.Combine(Directory.GetCurrentDirectory(), "Builds", "Planeta");
             PlayerSettings.fullScreenMode = FullScreenMode.Windowed;
