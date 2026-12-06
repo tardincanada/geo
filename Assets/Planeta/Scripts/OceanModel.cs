@@ -139,6 +139,7 @@ namespace Planeta
             SurfaceElev = new float[Cells];
             for (int c = 0; c < Cells; c++) SurfaceElev[c] = terrain.Surface(c);
             for (int c = 0; c < Cells; c++) Ocean[c] = terrain.IsOcean(c);
+            _oceanMaskVersion++;   // costas novas: refaz o que depende delas (fozes dos rios)
             ComputeWet();
             ResetSalt();
             Array.Clear(Hd, 0, Hd.Length);
@@ -174,7 +175,7 @@ namespace Planeta
         void ComputeWet()
         {
             const int S = 12;
-            Parallel.For(0, Verts, () => (new bool[S * S], new int[S * S], new int[S * S]), (v, _, buf) =>
+            Parallel.For(0, Verts, SimParallel.Options, () => (new bool[S * S], new int[S * S], new int[S * S]), (v, _, buf) =>
             {
                 var (sea, label, stack) = buf;
                 bool wet = true;
@@ -405,40 +406,46 @@ namespace Planeta
 
             // 1) continuidade, por célula
             float invTauH = TauHYears > 0f ? 1f / (TauHYears * 365f * 86400f) : 0f;
-            Parallel.For(0, Cells, c =>
+            SimParallel.For(Cells, (lo, hi) =>
             {
-                if (!Ocean[c]) { _hN[c] = 0f; return; }
-                float div = 0f;
-                bool nl = NonlinearContinuity;
-                float hc = nl ? Math.Max(MinThick, H0 + Hd[c]) : H0;
-                for (int e = 0; e < 4; e++)
+                // vetores em variáveis locais: o Mono do Unity relê campos a cada uso (mesma conta, mesmo resultado)
+                bool[] ocean = Ocean, wet = Wet; float[] hN = _hN, hd = Hd, velX = VelX, velY = VelY, velZ = VelZ, sink = Sink, hDiffW = _hDiffW;
+                int[] cellVert = g.CellVert, nb = g.Nb; float[] enx = g.ENx, eny = g.ENy, enz = g.ENz; double[] edgeLen = g.EdgeLen, area = g.Area;
+                bool nl = NonlinearContinuity; float hDiff = HDiff, upwell = Upwell;
+                for (int c = lo; c < hi; c++)
                 {
-                    int s = 4 * c + e;
-                    int va = g.CellVert[s], vb = g.CellVert[4 * c + (e + 1) % 4];
-                    float vn = 0.5f * ((VelX[va] + VelX[vb]) * g.ENx[s] + (VelY[va] + VelY[vb]) * g.ENy[s] + (VelZ[va] + VelZ[vb]) * g.ENz[s]);
-                    // fluxo de massa pela aresta: espessura de onde a água vem (upwind), para a camada nunca ficar negativa
-                    float he = H0;
-                    if (nl)
-                    {
-                        int n = g.Nb[s];
-                        he = vn >= 0f || !Ocean[n] ? hc : Math.Max(MinThick, H0 + Hd[n]);
-                    }
-                    div += vn * he * (float)g.EdgeLen[s];
-                }
-                div /= (float)g.Area[c] * R;
-                // difusão de h só entre células ligadas por água (aresta com algum vértice molhado)
-                float lap = 0f;
-                if (HDiff > 0f)
+                    if (!ocean[c]) { hN[c] = 0f; continue; }
+                    float div = 0f;
+                    float hc = nl ? Math.Max(MinThick, H0 + hd[c]) : H0;
                     for (int e = 0; e < 4; e++)
                     {
-                        int s = 4 * c + e, n = g.Nb[s];
-                        if (!Ocean[n]) continue;
-                        if (!Wet[g.CellVert[s]] && !Wet[g.CellVert[4 * c + (e + 1) % 4]]) continue;
-                        lap += _hDiffW[s] * (Hd[n] - Hd[c]);
+                        int s = 4 * c + e;
+                        int va = cellVert[s], vb = cellVert[4 * c + (e + 1) % 4];
+                        float vn = 0.5f * ((velX[va] + velX[vb]) * enx[s] + (velY[va] + velY[vb]) * eny[s] + (velZ[va] + velZ[vb]) * enz[s]);
+                        // fluxo de massa pela aresta: espessura de onde a água vem (upwind), para a camada nunca ficar negativa
+                        float he = H0;
+                        if (nl)
+                        {
+                            int n = nb[s];
+                            he = vn >= 0f || !ocean[n] ? hc : Math.Max(MinThick, H0 + hd[n]);
+                        }
+                        div += vn * he * (float)edgeLen[s];
                     }
-                // a água que afunda volta à camada de cima espalhada por todo o oceano (subida lenta);
-                // assim o retorno precisa vir de longe, e não só da mistura local
-                _hN[c] = Hd[c] - dt * div + dt * HDiff * lap - dt * Hd[c] * invTauH - dt * Sink[c] + dt * Upwell;
+                    div /= (float)area[c] * R;
+                    // difusão de h só entre células ligadas por água (aresta com algum vértice molhado)
+                    float lap = 0f;
+                    if (hDiff > 0f)
+                        for (int e = 0; e < 4; e++)
+                        {
+                            int s = 4 * c + e, n = nb[s];
+                            if (!ocean[n]) continue;
+                            if (!wet[cellVert[s]] && !wet[cellVert[4 * c + (e + 1) % 4]]) continue;
+                            lap += hDiffW[s] * (hd[n] - hd[c]);
+                        }
+                    // a água que afunda volta à camada de cima espalhada por todo o oceano (subida lenta);
+                    // assim o retorno precisa vir de longe, e não só da mistura local
+                    hN[c] = hd[c] - dt * div + dt * hDiff * lap - dt * hd[c] * invTauH - dt * sink[c] + dt * upwell;
+                }
             });
             if (NonlinearContinuity)
                 for (int c = 0; c < Cells; c++) if (Ocean[c] && _hN[c] < MinThick - H0) _hN[c] = MinThick - H0;
@@ -446,65 +453,73 @@ namespace Planeta
             StepStraits(dt);
 
             // 2) momento com o h novo, por vértice
-            Parallel.For(0, Verts, v =>
+            SimParallel.For(Verts, (lo, hi) =>
             {
-                if (!Wet[v]) { _vxN[v] = _vyN[v] = _vzN[v] = 0f; return; }
-                float gx = 0f, gy = 0f, gz = 0f, hv = 0f; int nh = 0;
-                for (int k = 0; k < 4; k++)
+                bool[] wet = Wet; float[] hd = Hd, velX = VelX, velY = VelY, velZ = VelZ, vxN = _vxN, vyN = _vyN, vzN = _vzN;
+                float[] lapW = _lapW, tx = _tx, ty = _ty, tz = _tz, fv = _f;
+                int[] vCells = g.VCells, vNb = g.VNb; float[] gwx = g.GWx, gwy = g.GWy, gwz = g.GWz;
+                double[] vxs = g.VX, vys = g.VY, vzs = g.VZ, vNbDist = g.VNbDist;
+                bool nl = NonlinearContinuity, momAdv = MomentumAdvection; float visc = Visc;
+                for (int v = lo; v < hi; v++)
                 {
-                    int c = g.VCells[4 * v + k];
-                    if (c < 0) break;
-                    float h = Hd[c];
-                    gx += g.GWx[4 * v + k] * h; gy += g.GWy[4 * v + k] * h; gz += g.GWz[4 * v + k] * h;
-                    hv += h; nh++;
-                }
-                // o vento acelera a camada inteira: camada fina acelera mais
-                float invRhoH = NonlinearContinuity && nh > 0 ? 1f / (Rho * Math.Max(MinWindThick, H0 + hv / nh)) : 1f / (Rho * H0);
-                float invR = 1f / R;
-                float ux = VelX[v], uy = VelY[v], uz = VelZ[v];
-                float lx = 0f, ly = 0f, lz = 0f;
-                for (int k = 0; k < 4; k++)
-                {
-                    int w = g.VNb[4 * v + k];
-                    if (w < 0) break;
-                    float lw = _lapW[4 * v + k];
-                    lx += lw * (VelX[w] - ux); ly += lw * (VelY[w] - uy); lz += lw * (VelZ[w] - uz);
-                }
-                float ax = 0f, ay = 0f, az = 0f;
-                if (MomentumAdvection)
-                {
-                    // (u·∇)u upwind: para cada vizinho de onde a água vem, |u·d|/dist * (u - u_vizinho)
-                    float qx = (float)g.VX[v], qy = (float)g.VY[v], qz = (float)g.VZ[v];
+                    if (!wet[v]) { vxN[v] = vyN[v] = vzN[v] = 0f; continue; }
+                    float gx = 0f, gy = 0f, gz = 0f, hv = 0f; int nh = 0;
                     for (int k = 0; k < 4; k++)
                     {
-                        int w = g.VNb[4 * v + k];
-                        if (w < 0) break;
-                        if (!Wet[w]) continue;
-                        float dx = (float)g.VX[w] - qx, dy = (float)g.VY[w] - qy, dz = (float)g.VZ[w] - qz;
-                        float dl = (float)Math.Sqrt(dx * dx + dy * dy + dz * dz);
-                        if (dl <= 0f) continue;
-                        float ud = (ux * dx + uy * dy + uz * dz) / dl;
-                        if (ud >= 0f) continue;
-                        float c0 = -ud / ((float)g.VNbDist[4 * v + k] * R);
-                        ax += c0 * (ux - VelX[w]); ay += c0 * (uy - VelY[w]); az += c0 * (uz - VelZ[w]);
+                        int c = vCells[4 * v + k];
+                        if (c < 0) break;
+                        float h = hd[c];
+                        gx += gwx[4 * v + k] * h; gy += gwy[4 * v + k] * h; gz += gwz[4 * v + k] * h;
+                        hv += h; nh++;
                     }
-                }
-                float fx = -Gp * gx * invR + _tx[v] * invRhoH - Drag * ux + Visc * lx - ax;
-                float fy = -Gp * gy * invR + _ty[v] * invRhoH - Drag * uy + Visc * ly - ay;
-                float fz = -Gp * gz * invR + _tz[v] * invRhoH - Drag * uz + Visc * lz - az;
+                    // o vento acelera a camada inteira: camada fina acelera mais
+                    float invRhoH = nl && nh > 0 ? 1f / (Rho * Math.Max(MinWindThick, H0 + hv / nh)) : 1f / (Rho * H0);
+                    float invR = 1f / R;
+                    float ux = velX[v], uy = velY[v], uz = velZ[v];
+                    float lx = 0f, ly = 0f, lz = 0f;
+                    for (int k = 0; k < 4; k++)
+                    {
+                        int w = vNb[4 * v + k];
+                        if (w < 0) break;
+                        float lw = lapW[4 * v + k];
+                        lx += lw * (velX[w] - ux); ly += lw * (velY[w] - uy); lz += lw * (velZ[w] - uz);
+                    }
+                    float ax = 0f, ay = 0f, az = 0f;
+                    if (momAdv)
+                    {
+                        // (u·∇)u upwind: para cada vizinho de onde a água vem, |u·d|/dist * (u - u_vizinho)
+                        float qx = (float)vxs[v], qy = (float)vys[v], qz = (float)vzs[v];
+                        for (int k = 0; k < 4; k++)
+                        {
+                            int w = vNb[4 * v + k];
+                            if (w < 0) break;
+                            if (!wet[w]) continue;
+                            float dx = (float)vxs[w] - qx, dy = (float)vys[w] - qy, dz = (float)vzs[w] - qz;
+                            float dl = (float)Math.Sqrt(dx * dx + dy * dy + dz * dz);
+                            if (dl <= 0f) continue;
+                            float ud = (ux * dx + uy * dy + uz * dz) / dl;
+                            if (ud >= 0f) continue;
+                            float c0 = -ud / ((float)vNbDist[4 * v + k] * R);
+                            ax += c0 * (ux - velX[w]); ay += c0 * (uy - velY[w]); az += c0 * (uz - velZ[w]);
+                        }
+                    }
+                    float fx = -Gp * gx * invR + tx[v] * invRhoH - Drag * ux + visc * lx - ax;
+                    float fy = -Gp * gy * invR + ty[v] * invRhoH - Drag * uy + visc * ly - ay;
+                    float fz = -Gp * gz * invR + tz[v] * invRhoH - Drag * uz + visc * lz - az;
 
-                // Crank-Nicolson para Coriolis: v' + a k x v' = v - a k x v + dt F
-                float px = (float)g.VX[v], py = (float)g.VY[v], pz = (float)g.VZ[v];
-                float a = 0.5f * _f[v] * dt;
-                float kxux = py * uz - pz * uy, kxuy = pz * ux - px * uz, kxuz = px * uy - py * ux;
-                float rx = ux - a * kxux + dt * fx, ry = uy - a * kxuy + dt * fy, rz = uz - a * kxuz + dt * fz;
-                // tira a parte radial antes de resolver
-                float rd = rx * px + ry * py + rz * pz; rx -= rd * px; ry -= rd * py; rz -= rd * pz;
-                float kxrx = py * rz - pz * ry, kxry = pz * rx - px * rz, kxrz = px * ry - py * rx;
-                float den = 1f + a * a;
-                _vxN[v] = (rx - a * kxrx) / den;
-                _vyN[v] = (ry - a * kxry) / den;
-                _vzN[v] = (rz - a * kxrz) / den;
+                    // Crank-Nicolson para Coriolis: v' + a k x v' = v - a k x v + dt F
+                    float px = (float)vxs[v], py = (float)vys[v], pz = (float)vzs[v];
+                    float a = 0.5f * fv[v] * dt;
+                    float kxux = py * uz - pz * uy, kxuy = pz * ux - px * uz, kxuz = px * uy - py * ux;
+                    float rx = ux - a * kxux + dt * fx, ry = uy - a * kxuy + dt * fy, rz = uz - a * kxuz + dt * fz;
+                    // tira a parte radial antes de resolver
+                    float rd = rx * px + ry * py + rz * pz; rx -= rd * px; ry -= rd * py; rz -= rd * pz;
+                    float kxrx = py * rz - pz * ry, kxry = pz * rx - px * rz, kxrz = px * ry - py * rx;
+                    float den = 1f + a * a;
+                    vxN[v] = (rx - a * kxrx) / den;
+                    vyN[v] = (ry - a * kxry) / den;
+                    vzN[v] = (rz - a * kxrz) / den;
+                }
             });
             Array.Copy(_vxN, VelX, Verts); Array.Copy(_vyN, VelY, Verts); Array.Copy(_vzN, VelZ, Verts);
 
@@ -518,30 +533,42 @@ namespace Planeta
             var g = Grid;
             float R = (float)RadiusM;
             float fMin = (float)(2.0 * Math.Abs(OmegaRadS) * Math.Sin(EkmanMinLatDeg * Math.PI / 180.0));
-            Parallel.For(0, Verts, v =>
+            SimParallel.For(Verts, (lo, hi) =>
             {
-                if (!Wet[v] || fMin <= 0f) { _mx[v] = _my[v] = _mz[v] = 0f; return; }
-                float f = _f[v];
-                float px = (float)g.VX[v], py = (float)g.VY[v], pz = (float)g.VZ[v];
-                float k = f / (Rho * (f * f + fMin * fMin));
-                _mx[v] = (_ty[v] * pz - _tz[v] * py) * k;
-                _my[v] = (_tz[v] * px - _tx[v] * pz) * k;
-                _mz[v] = (_tx[v] * py - _ty[v] * px) * k;
+                // vetores em variáveis locais: o Mono do Unity não guarda campos em registradores (mesma conta)
+                bool[] wet = Wet; float[] fv = _f, tx = _tx, ty = _ty, tz = _tz, mx = _mx, my = _my, mz = _mz;
+                double[] vx = g.VX, vy = g.VY, vz = g.VZ;
+                float rho = Rho;
+                for (int v = lo; v < hi; v++)
+                {
+                    if (!wet[v] || fMin <= 0f) { mx[v] = my[v] = mz[v] = 0f; continue; }
+                    float f = fv[v];
+                    float px = (float)vx[v], py = (float)vy[v], pz = (float)vz[v];
+                    float k = f / (rho * (f * f + fMin * fMin));
+                    mx[v] = (ty[v] * pz - tz[v] * py) * k;
+                    my[v] = (tz[v] * px - tx[v] * pz) * k;
+                    mz[v] = (tx[v] * py - ty[v] * px) * k;
+                }
             });
             const float WMax = 3e-5f;   // ~2,6 m/dia
-            Parallel.For(0, Cells, c =>
+            SimParallel.For(Cells, (lo, hi) =>
             {
-                if (!Ocean[c]) { EkmanW[c] = 0f; return; }
-                float div = 0f;
-                for (int e = 0; e < 4; e++)
+                bool[] ocean = Ocean; float[] mx = _mx, my = _my, mz = _mz, ekW = EkmanW;
+                int[] cellVert = g.CellVert; float[] enx = g.ENx, eny = g.ENy, enz = g.ENz; double[] edgeLen = g.EdgeLen, area = g.Area;
+                for (int c = lo; c < hi; c++)
                 {
-                    int s = 4 * c + e;
-                    int va = g.CellVert[s], vb = g.CellVert[4 * c + (e + 1) % 4];
-                    float mn = 0.5f * ((_mx[va] + _mx[vb]) * g.ENx[s] + (_my[va] + _my[vb]) * g.ENy[s] + (_mz[va] + _mz[vb]) * g.ENz[s]);
-                    div += mn * (float)g.EdgeLen[s];
+                    if (!ocean[c]) { ekW[c] = 0f; continue; }
+                    float div = 0f;
+                    for (int e = 0; e < 4; e++)
+                    {
+                        int s = 4 * c + e;
+                        int va = cellVert[s], vb = cellVert[4 * c + (e + 1) % 4];
+                        float mn = 0.5f * ((mx[va] + mx[vb]) * enx[s] + (my[va] + my[vb]) * eny[s] + (mz[va] + mz[vb]) * enz[s]);
+                        div += mn * (float)edgeLen[s];
+                    }
+                    float w = div / ((float)area[c] * R);
+                    ekW[c] = w > WMax ? WMax : (w < -WMax ? -WMax : w);
                 }
-                float w = div / ((float)g.Area[c] * R);
-                EkmanW[c] = w > WMax ? WMax : (w < -WMax ? -WMax : w);
             });
         }
 

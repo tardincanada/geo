@@ -194,14 +194,46 @@ namespace Planeta
             if (EarthDefaults) SaveKoppenBaseline(t, p);
             var g = climate.Grid; var sc = _scenario; var relief = _relief; var bt = _koppenBaseT; var bp = _koppenBaseP;
             var obs = KoppenGeiger.Observed;
+            int reliefVer = relief != null ? relief.Version : 0;
+            var prev = _koppenBaseCache;
             _koppenTaskVer = ver;
             _koppenTask = System.Threading.Tasks.Task.Run(() =>
             {
                 var model = KoppenRaster.Classify(g, sc, t, p, melt, drop, isSea, relief);
-                byte[] baseline = bt != null ? KoppenRaster.Classify(g, Scenario.Earth, bt, bp, null, null, isSea, relief) : KoppenRaster.FromMap(obs);
+                // a referência só muda quando muda o clima de referência, o relevo ou a costa: antes era refeita todo mês
+                var key = new KoppenBaseKey { T = bt, P = bp, Obs = obs, Grid = g, Relief = relief, ReliefVersion = reliefVer, IsSea = isSea };
+                byte[] baseline;
+                if (prev != null && prev.Key.Same(key)) baseline = prev.Raster;
+                else if (bt == null) baseline = KoppenRaster.FromMap(obs);
+                // a Terra (ou a era) com os valores de sempre e o gelo do início: a referência é o próprio mapa (mesma conta, mesmo resultado)
+                else if (bt == t && bp == p && !sc.Rotated && AllZero(melt) && AllZero(drop)) baseline = model;
+                else baseline = KoppenRaster.Classify(g, Scenario.Earth, bt, bp, null, null, isSea, relief);
+                _koppenBaseCache = new KoppenBaseEntry { Key = key, Raster = baseline };
                 return (model, baseline);
             });
         }
+
+        static bool AllZero(float[] a) { foreach (float x in a) if (x != 0f) return false; return true; }
+
+        /// <summary>O que define o mapa de referência das mudanças (comparado por referência, versão do relevo e costa).</summary>
+        sealed class KoppenBaseKey
+        {
+            public float[][] T, P; public KoppenGeiger.Map Obs; public CubeGrid Grid; public ReliefMap Relief; public int ReliefVersion; public bool[] IsSea;
+            public bool Same(KoppenBaseKey o)
+            {
+                if (T != o.T || P != o.P || Grid != o.Grid || Relief != o.Relief || ReliefVersion != o.ReliefVersion) return false;
+                if (T == null && Obs != o.Obs) return false;
+                if (T != null && (IsSea == null) != (o.IsSea == null)) return false;
+                if (T != null && IsSea != null)
+                {
+                    if (IsSea.Length != o.IsSea.Length) return false;
+                    for (int i = 0; i < IsSea.Length; i++) if (IsSea[i] != o.IsSea[i]) return false;
+                }
+                return true;
+            }
+        }
+        sealed class KoppenBaseEntry { public KoppenBaseKey Key; public byte[] Raster; }
+        volatile KoppenBaseEntry _koppenBaseCache;
 
         string KoppenStatus()
         {
