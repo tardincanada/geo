@@ -131,7 +131,7 @@ namespace Planeta
         /// </summary>
         public void Apply(AtmosphereModel.CouplingData d, ClimateModel climate, OceanModel ocean)
         {
-            climate.AtmHeat = d.Heat; climate.AtmSurfaceTK = d.SurfaceT; climate.AtmosphereFluxes = true;
+            climate.AtmHeat = d.Heat; climate.AtmSurfaceTK = d.SurfaceT; climate.AtmPrecip = d.Precip; climate.AtmosphereFluxes = true;
             if (ocean == null) return;
             var g = ocean.Grid;
             if (_east == null || _east.Length != g.VertexCount) { _east = new float[g.VertexCount]; _north = new float[g.VertexCount]; }

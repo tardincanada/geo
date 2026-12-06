@@ -24,6 +24,7 @@ namespace Planeta
         float[] _atmAirT, _atmRh, _atmPw;
         double _atmVegDay;   // dia em que a vegetação passa a seguir o clima (as médias já têm três verões)
 
+        int _atmSheetSeen = -1;
         bool AtmosphereOn => _coupler != null;
         bool AtmosphereWarming => _coupler != null && _atmSpinLeft > 0;
 
@@ -49,6 +50,7 @@ namespace Planeta
             atm.Day = climate.Day - AtmSpinDays;
             _atmVegDay = climate.Day + 1100.0;   // três verões de médias antes de prender ao mapa real
             _coupler = new AtmosphereCoupler(atm);
+            _atmSheetSeen = -1;
             _atmSpinLeft = AtmSpinDays;
         }
 
@@ -77,6 +79,9 @@ namespace Planeta
             if (!UseAtmosphere) { StopAtmosphere(); return; }
             var atm = _coupler.Atm;
             SyncAtmosphereParams(atm);
+            // mantos de gelo que nasceram ou sumiram
+            int sv = _runner.Climate.SheetVersion;
+            if (sv != _atmSheetSeen) { _atmSheetSeen = sv; var cl = _runner.Climate; atm.UpdateSheets(cl.IsSheet); }
             if (_atmSpinLeft > 0)
             {
                 // um dia por quadro (a placa só recicla a memória temporária no fim do quadro)

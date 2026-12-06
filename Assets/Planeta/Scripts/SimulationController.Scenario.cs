@@ -19,7 +19,6 @@ namespace Planeta
         // zonas calculadas
         int _koppenSeen = -1;
         byte[] _koppenCells;
-        byte[] _koppenBaseline;      // modelo na Terra atual, por célula do clima (null = compara com o mapa real)
         bool _koppenBaselineTried;
 
         /// <summary>
@@ -65,7 +64,7 @@ namespace Planeta
             _runner.Dispose();
 
             _scenario = sc;
-            _koppenBaseline = null; _koppenBaselineTried = false;   // cada era tem a própria referência
+            _koppenBaseT = null; _koppenBaseP = null; _koppenBaselineTried = false;   // cada era tem a própria referência
             _runner = SimulationRunner.ForEarth(_earth, SpinupYears, sc);
             _runner.BakedDir = System.IO.Path.Combine(Application.streamingAssetsPath, "partida");
             _runner.CacheDir = System.IO.Path.Combine(Application.persistentDataPath, "equilibrio");
@@ -79,7 +78,7 @@ namespace Planeta
             BuildParticles();
             _snap = null;
             _history.Clear();
-            _koppenSeen = -1; _koppenCells = null;
+            _koppenSeen = -1; _koppenCells = null; _koppenTask = null;
             if (_relief != null && _relief.HasEdits) { _runner.RequestTerrain(_relief); _appliedVersion = _relief.Version; }
             _runner.Start();
             // cenários: atmosfera ligada (a chuva decide as zonas climáticas); na Terra, como estava
@@ -104,44 +103,104 @@ namespace Planeta
                     if (!System.IO.File.Exists(path)) continue;
                     var b = System.IO.File.ReadAllBytes(path);
                     int n = _runner.Climate.Count;
-                    if (b.Length != 8 + n || b[0] != 'K' || b[1] != 'G' || b[2] != 'M' || b[3] != '1' || BitConverter.ToInt32(b, 4) != n) continue;
-                    _koppenBaseline = new byte[n];
-                    Buffer.BlockCopy(b, 8, _koppenBaseline, 0, n);
-                    Debug.Log("Planeta: zonas de referência do modelo lidas de " + path);
+                    if (b.Length != 8 + 24 * 4 * n || b[0] != 'K' || b[1] != 'G' || b[2] != 'M' || b[3] != '2' || BitConverter.ToInt32(b, 4) != n) continue;
+                    var t = new float[12][]; var p = new float[12][];
+                    for (int m = 0; m < 12; m++)
+                    {
+                        t[m] = new float[n]; p[m] = new float[n];
+                        Buffer.BlockCopy(b, 8 + 4 * n * m, t[m], 0, 4 * n);
+                        Buffer.BlockCopy(b, 8 + 4 * n * (12 + m), p[m], 0, 4 * n);
+                    }
+                    _koppenBaseT = t; _koppenBaseP = p;
+                    Debug.Log("Planeta: clima de referência das zonas lido de " + path);
                     return;
                 }
                 catch (Exception) { }
             }
         }
 
-        void SaveKoppenBaseline(byte[] cells)
+        /// <summary>Guarda as médias mensais da Terra atual (temperatura ao nível do mar e chuva, por célula).</summary>
+        void SaveKoppenBaseline(float[][] tSea, float[][] p)
         {
-            _koppenBaseline = (byte[])cells.Clone();
+            _koppenBaseT = tSea; _koppenBaseP = p;
             try
             {
+                int n = tSea[0].Length;
                 string path = System.IO.Path.Combine(Application.persistentDataPath, BaselineFile);
                 System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(path));
-                var b = new byte[8 + cells.Length];
-                b[0] = (byte)'K'; b[1] = (byte)'G'; b[2] = (byte)'M'; b[3] = (byte)'1';
-                Buffer.BlockCopy(BitConverter.GetBytes(cells.Length), 0, b, 4, 4);
-                Buffer.BlockCopy(cells, 0, b, 8, cells.Length);
+                var b = new byte[8 + 24 * 4 * n];
+                b[0] = (byte)'K'; b[1] = (byte)'G'; b[2] = (byte)'M'; b[3] = (byte)'2';
+                Buffer.BlockCopy(BitConverter.GetBytes(n), 0, b, 4, 4);
+                for (int m = 0; m < 12; m++)
+                {
+                    Buffer.BlockCopy(tSea[m], 0, b, 8 + 4 * n * m, 4 * n);
+                    Buffer.BlockCopy(p[m], 0, b, 8 + 4 * n * (12 + m), 4 * n);
+                }
                 System.IO.File.WriteAllBytes(path, b);
             }
             catch (Exception e) { Debug.LogWarning("Planeta: não deu para salvar as zonas de referência: " + e.Message); }
         }
 
-        /// <summary>Pega o mapa novo da simulação (um por mês simulado, depois de 12 meses com chuva).</summary>
+        float[][] _koppenBaseT, _koppenBaseP;   // Terra atual no modelo: T ao nível do mar e chuva por mês e célula (null = compara com o mapa real)
+        System.Threading.Tasks.Task<(byte[] model, byte[] baseline)> _koppenTask;
+        int _koppenTaskVer;
+
+        /// <summary>
+        /// Pega o mapa novo da simulação (um por mês simulado) e o refaz em 1/4° numa thread à parte: as médias
+        /// mensais são interpoladas entre as células e a temperatura é corrigida pela altitude do relevo fino, com
+        /// a costa do relevo fino. Assim a malha não aparece e as montanhas têm zonas próprias.
+        /// </summary>
         void UpdateKoppen()
         {
             LoadKoppenBaseline();
+            if (_koppenTask != null && _koppenTask.IsCompleted)
+            {
+                if (_koppenTask.Status == System.Threading.Tasks.TaskStatus.RanToCompletion && _koppenTaskVer == _koppenSeen)
+                {
+                    var (model, baseline) = _koppenTask.Result;
+                    _globe.SetKoppenRaster(model, baseline, KoppenRaster.W, KoppenRaster.H);
+                }
+                else if (_koppenTask.Exception != null) Debug.LogException(_koppenTask.Exception);
+                _koppenTask = null;
+            }
             var cells = _runner.TakeKoppen(out int ver);
-            if (ver == _koppenSeen) return;
+            if (ver == _koppenSeen || _koppenTask != null) return;
             _koppenSeen = ver;
             _koppenCells = cells;
             if (cells == null) { _globe.ClearKoppenModel(); return; }
+
+            var climate = _runner.Climate;
+            int n = climate.Count;
+            var t = new float[12][]; var p = new float[12][];
+            for (int m = 0; m < 12; m++) { t[m] = new float[n]; p[m] = new float[n]; }
+            if (!_runner.KoppenMonthlyAll(t, p)) return;
+            // temperatura ao nível do mar (a média é na altitude da célula); o relevo fino desce de novo
+            var elev = new float[n]; var drop = new float[n]; var melt = new float[n]; var isSea = new bool[n];
+            var snap = _snap;
+            for (int i = 0; i < n; i++)
+            {
+                elev[i] = climate.SurfaceElev(i);
+                isSea[i] = climate.IsOcean(i);
+                if (snap != null)
+                {
+                    // manto que derreteu (fração do gelo do início; o relevo fino ainda tem o gelo) e gelo novo (sobe a superfície)
+                    float i0 = snap.Ice0[i], ih = snap.IceH[i];
+                    melt[i] = i0 > 1f ? Mathf.Clamp01((i0 - ih) / i0) : 0f;
+                    drop[i] = Mathf.Max(0f, ih - i0);
+                }
+            }
+            for (int m = 0; m < 12; m++) for (int i = 0; i < n; i++) t[m][i] += ClimateModel.LapseRate * elev[i];
             // a Terra atual com os valores de sempre vira a referência das mudanças
-            if (EarthDefaults) SaveKoppenBaseline(cells);
-            _globe.SetKoppenModel(cells, _koppenBaseline, KoppenGeiger.Observed);
+            if (EarthDefaults) SaveKoppenBaseline(t, p);
+            var g = climate.Grid; var sc = _scenario; var relief = _relief; var bt = _koppenBaseT; var bp = _koppenBaseP;
+            var obs = KoppenGeiger.Observed;
+            _koppenTaskVer = ver;
+            _koppenTask = System.Threading.Tasks.Task.Run(() =>
+            {
+                var model = KoppenRaster.Classify(g, sc, t, p, melt, drop, isSea, relief);
+                byte[] baseline = bt != null ? KoppenRaster.Classify(g, Scenario.Earth, bt, bp, null, null, isSea, relief) : KoppenRaster.FromMap(obs);
+                return (model, baseline);
+            });
         }
 
         string KoppenStatus()
@@ -149,10 +208,13 @@ namespace Planeta
             if (_koppenCells != null)
             {
                 float f = _globe.KoppenChangedFraction;
+                bool hasBase = _koppenBaseT != null;
                 string refName = _scenario.Type == Scenario.Kind.Era
-                    ? (_koppenBaseline != null ? $"ao {_scenario.Era.Name} com os valores da época" : "ao mapa real de hoje (outra geografia!)")
-                    : (_koppenBaseline != null ? "à Terra atual no modelo" : "ao mapa real (inclui erros do modelo)");
-                return f >= 0f ? $"Zonas dos últimos 12 meses. Mudou {F(100f * f, "0")}% da terra\nem relação {refName}." : "Zonas dos últimos 12 meses.";
+                    ? (hasBase ? $"ao {_scenario.Era.Name} com os valores da época" : "ao mapa real de hoje (outra geografia!)")
+                    : (hasBase ? "à Terra atual no modelo" : "ao mapa real (inclui erros do modelo)");
+                int yrs = Mathf.Max(1, _runner.KoppenYearsInMap);
+                string per = yrs == 1 ? "do último ano" : $"dos últimos {yrs} anos";
+                return f >= 0f ? $"Zonas {per}. Mudou {F(100f * f, "0")}% da terra\nem relação {refName}." : $"Zonas {per}.";
             }
             if (!AtmosphereOn) return "As zonas precisam da chuva da atmosfera:\nligue a atmosfera (aba Tempo).";
             if (AtmosphereWarming || !_runner.AtmosphereActive) return "Aquecendo a atmosfera; depois são 12 meses\nsimulados até o primeiro mapa.";

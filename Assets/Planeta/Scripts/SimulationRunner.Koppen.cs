@@ -4,7 +4,8 @@ namespace Planeta
 {
     /// <summary>
     /// Zonas climáticas de Köppen-Geiger calculadas da própria simulação: médias mensais da temperatura
-    /// (na altitude da superfície) e chuva mensal dos últimos 12 meses completos, classificadas por
+    /// (na altitude da superfície) e chuva mensal dos anos mais recentes (até KoppenYears; o mapa sai com o
+    /// primeiro ano completo e fica mais estável depois, como as normais de 30 anos do mapa real), classificadas por
     /// KoppenGeiger.Classify em cada célula de terra. A chuva vem da atmosfera; sem ela não há mapa.
     /// Vale para qualquer cenário ou planeta (as regras não dependem da Terra).
     /// </summary>
@@ -16,6 +17,12 @@ namespace Planeta
         readonly double[] _kHoursT = new double[12], _kHoursP = new double[12];
         readonly bool[] _kValid = new bool[12];
         float[][] _kMonT, _kMonP;
+        /// <summary>Quantos anos entram na média de cada mês (os mais recentes).</summary>
+        public const int KoppenYears = 5;
+        float[][][] _kRingT, _kRingP;           // [mês][ano no anel][célula]
+        readonly int[] _kRingCount = new int[12], _kRingNext = new int[12];
+        /// <summary>Anos na média do último mapa (1 a KoppenYears).</summary>
+        public volatile int KoppenYearsInMap;
         int _kMonth = -1;
         byte[] _koppen;          // classe por célula do clima (0 = mar); null até ter 12 meses
         int _koppenVersion;
@@ -42,6 +49,18 @@ namespace Planeta
             }
         }
 
+        /// <summary>Médias mensais de todas as células (T na altitude da célula, °C; chuva mm/mês). false sem os 12 meses.</summary>
+        public bool KoppenMonthlyAll(float[][] t12, float[][] p12)
+        {
+            lock (_lock)
+            {
+                if (_kMonT == null) return false;
+                for (int m = 0; m < 12; m++) if (!_kValid[m]) return false;
+                for (int m = 0; m < 12; m++) { Array.Copy(_kMonT[m], t12[m], t12[m].Length); Array.Copy(_kMonP[m], p12[m], p12[m].Length); }
+                return true;
+            }
+        }
+
         void KoppenReset()
         {
             int n = Climate.Count;
@@ -49,10 +68,17 @@ namespace Planeta
             {
                 _kSumT = new double[12][]; _kSumP = new double[12][]; _kMonT = new float[12][]; _kMonP = new float[12][];
                 for (int m = 0; m < 12; m++) { _kSumT[m] = new double[n]; _kSumP[m] = new double[n]; _kMonT[m] = new float[n]; _kMonP[m] = new float[n]; }
+                _kRingT = new float[12][][]; _kRingP = new float[12][][];
+                for (int m = 0; m < 12; m++)
+                {
+                    _kRingT[m] = new float[KoppenYears][]; _kRingP[m] = new float[KoppenYears][];
+                    for (int y = 0; y < KoppenYears; y++) { _kRingT[m][y] = new float[n]; _kRingP[m][y] = new float[n]; }
+                }
             }
             lock (_lock)
             {
-                for (int m = 0; m < 12; m++) { Array.Clear(_kSumT[m], 0, n); Array.Clear(_kSumP[m], 0, n); _kHoursT[m] = _kHoursP[m] = 0; _kValid[m] = false; }
+                for (int m = 0; m < 12; m++) { Array.Clear(_kSumT[m], 0, n); Array.Clear(_kSumP[m], 0, n); _kHoursT[m] = _kHoursP[m] = 0; _kValid[m] = false; _kRingCount[m] = _kRingNext[m] = 0; }
+                KoppenYearsInMap = 0;
                 _kMonth = -1; _koppen = null; _koppenVersion++;
             }
             KoppenMonthsReady = 0;
@@ -97,21 +123,40 @@ namespace Planeta
             int n = Climate.Count;
             lock (_lock)
             {
-                _kValid[m] = ok;
+                // um mês incompleto (atmosfera desligada) não entra; os anos já guardados seguem valendo
                 if (ok)
                 {
                     double secMonth = (KMonthStart[m + 1] - KMonthStart[m]) * 86400.0;
+                    int slot = _kRingNext[m];
+                    var rt = _kRingT[m][slot]; var rp = _kRingP[m][slot];
                     for (int i = 0; i < n; i++)
                     {
-                        _kMonT[m][i] = (float)(_kSumT[m][i] / _kHoursT[m]);
-                        _kMonP[m][i] = (float)(_kSumP[m][i] / _kHoursP[m] * secMonth);   // kg/m²/s médio x segundos = mm no mês
+                        rt[i] = (float)(_kSumT[m][i] / _kHoursT[m]);
+                        rp[i] = (float)(_kSumP[m][i] / _kHoursP[m] * secMonth);   // kg/m²/s médio x segundos = mm no mês
                     }
+                    _kRingNext[m] = (slot + 1) % KoppenYears;
+                    _kRingCount[m] = Math.Min(_kRingCount[m] + 1, KoppenYears);
+                    // média dos anos guardados deste mês
+                    int cnt = _kRingCount[m];
+                    for (int i = 0; i < n; i++)
+                    {
+                        float st = 0f, sp = 0f;
+                        for (int y = 0; y < cnt; y++) { st += _kRingT[m][y][i]; sp += _kRingP[m][y][i]; }
+                        _kMonT[m][i] = st / cnt; _kMonP[m][i] = sp / cnt;
+                    }
+                    _kValid[m] = true;
                 }
             }
             int ready = 0;
             for (int k = 0; k < 12; k++) if (_kValid[k]) ready++;
             KoppenMonthsReady = ready;
-            if (ready == 12) KoppenClassify();
+            if (ready == 12)
+            {
+                int yrs = KoppenYears;
+                for (int k = 0; k < 12; k++) yrs = Math.Min(yrs, _kRingCount[k]);
+                KoppenYearsInMap = yrs;
+                KoppenClassify();
+            }
         }
 
         void KoppenClassify()

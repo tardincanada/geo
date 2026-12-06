@@ -20,6 +20,7 @@ namespace Planeta
         const string Key = "Planeta.ScenarioTest";
         static double _start, _readyAt = -1, _lastLog;
         static int _stage = -1;
+        static double _readyDay = -1;
 
         static ScenarioTest()
         {
@@ -63,7 +64,7 @@ namespace Planeta
             {
                 _lastLog = now;
                 string st = runner.Ready && snap != null
-                    ? $"dia {snap.Day:0} · {runner.MeasuredDaysPerSecond:0.0} dias/s · T global {snap.GlobalMeanT:0.00} °C · gelo N {100 * snap.FrozenN:0}% S {100 * snap.FrozenS:0}% · atmosfera {(runner.AtmosphereActive ? "acoplada" : "não")} · meses Köppen {runner.KoppenMonthsReady}"
+                    ? $"dia {snap.Day:0} · {runner.MeasuredDaysPerSecond:0.0} dias/s · T global {snap.GlobalMeanT:0.00} °C · gelo N {100 * snap.FrozenN:0}% S {100 * snap.FrozenS:0}% · atmosfera {(runner.AtmosphereActive ? "acoplada" : "não")} · meses Köppen {runner.KoppenMonthsReady} · mantos {100 * snap.IceVolumeFrac:0.0}% do início" + IceSites(runner, sc)
                     : runner.Status;
                 Debug.Log($"[ScenarioTest] {now - _start:0} s · {sc.Name} · {st}");
             }
@@ -73,9 +74,16 @@ namespace Planeta
             {
                 _readyAt = now;
                 t.GetField("_speedIndex", bf).SetValue(ctrl, 7);   // o mais rápido possível (a placa limita)
+                _readyDay = snap.Day;
+                // PLANETA_GELO_X: aceleração do tempo dos mantos de gelo (1, 10, 100, 1000)
+                if (float.TryParse(Environment.GetEnvironmentVariable("PLANETA_GELO_X"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float gx))
+                    runner.Climate.IceSpeedup = gx;
                 Debug.Log($"[ScenarioTest] {sc.Name}: simulação pronta em {now - _start:0} s (partida: {(string.IsNullOrEmpty(runner.LoadedStartFrom) ? "calculada agora" : runner.LoadedStartFrom)})");
             }
             if (runner.TakeKoppen(out _) == null) return;
+            // PLANETA_TESTE_ANOS: anos simulados mínimos depois da partida (para ver os mantos mudarem)
+            if (double.TryParse(Environment.GetEnvironmentVariable("PLANETA_TESTE_ANOS"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double anos)
+                && snap.Day - _readyDay < anos * ClimateModel.DaysPerYear) return;
             if (_stage < 0)
             {
                 // espera o controlador entregar o mapa ao globo (senão a fração de mudança ainda é -1)
@@ -83,10 +91,37 @@ namespace Planeta
                 if (!gl.HasKoppenModel) return;
                 Debug.Log($"[ScenarioTest] mapa de zonas pronto em {now - _start:0} s, dia {snap.Day:0}");
                 LogKoppen(runner, ctrl, t, bf);
-                if (sc.Rotated) t.GetField("_camPitch", bf).SetValue(ctrl, 50f);   // olha para o polo novo
                 _stage = 0;
             }
             if (Shots(ctrl, t, bf, false)) Finish(0);
+        }
+
+        static readonly (string, float, float)[] IceSiteList =
+        {
+            ("Antártida leste", -80f, 90f), ("Antártida oeste", -80f, -110f), ("Groenlândia", 72f, -40f), ("Brasília", -15.8f, -47.9f),
+            ("Canadá (Hudson)", 60f, -90f), ("Sibéria", 65f, 100f), ("Escandinávia", 65f, 18f), ("Himalaia/Tibete", 33f, 85f),
+            ("Alpes", 46f, 10f), ("Andes (Peru)", -13f, -72f), ("Andes (Chile)", -33f, -70f), ("Rochosas", 40f, -106f),
+        };
+
+        static string IceSites(SimulationRunner runner, Scenario sc)
+        {
+            var c = runner.Climate; var g = c.Grid;
+            var sb = new System.Text.StringBuilder(" · gelo (m):");
+            foreach (var (name, la, lo) in IceSiteList)
+            {
+                sc.GeoToPhys(la, lo, out double pla, out double plo);
+                int i = g.LocateLatLon(pla, plo, out _, out _);
+                sb.Append($" {name} {c.IceH[i]:0} ({c.IceSmbYear[i]:+0.00;-0.00}/ano, cobre {100f * c.IceCover[i]:0}%);");
+            }
+            // área com geleira/manto (km²): células de manto inteiras e as frações cobertas das outras
+            double sheet = 0, glac = 0, R2 = c.RadiusM * c.RadiusM / 1e6;
+            for (int i = 0; i < g.CellCount; i++)
+            {
+                double a = g.Area[i] * R2;
+                if (c.IceH[i] > ClimateModel.SheetMinM) sheet += a; else glac += c.IceCover[i] * a;
+            }
+            sb.Append($" · área de mantos {sheet / 1e6:0.00} milhões km², geleiras fora deles {glac / 1e6:0.00} milhões km²");
+            return sb.ToString();
         }
 
         static void LogKoppen(SimulationRunner runner, SimulationController ctrl, Type t, BindingFlags bf)
@@ -106,7 +141,7 @@ namespace Planeta
             }
             Debug.Log($"[ScenarioTest] zonas (área da terra): A {100 * area[0] / land:0}% · B {100 * area[1] / land:0}% · C {100 * area[2] / land:0}% · D {100 * area[3] / land:0}% · E {100 * area[4] / land:0}%");
             var globe = (GlobeRenderer)t.GetField("_globe", bf).GetValue(ctrl);
-            var baseline = t.GetField("_koppenBaseline", bf).GetValue(ctrl);
+            var baseline = t.GetField("_koppenBaseT", bf).GetValue(ctrl);
             Debug.Log($"[ScenarioTest] terra com zona diferente da referência ({(baseline != null ? "Terra no modelo" : "mapa real")}): {100 * globe.KoppenChangedFraction:0}%");
 
             // médias do ano por faixa de latitude no referencial do eixo (terra e mar)
@@ -138,9 +173,10 @@ namespace Planeta
             }
         }
 
-        static readonly (string name, DataLayer layer, bool scenTab)[] Plan =
+        static readonly (string name, DataLayer layer, bool scenTab, float pitch)[] Plan =
         {
-            ("zonas", DataLayer.KoppenModel, true), ("mudancas", DataLayer.KoppenChange, false), ("temperatura_ano", DataLayer.AnnualTemperature, false), ("correntes", DataLayer.Currents, false),
+            ("zonas", DataLayer.KoppenModel, true, 10f), ("mudancas", DataLayer.KoppenChange, false, 10f), ("temperatura_ano", DataLayer.AnnualTemperature, false, 10f),
+            ("gelo_norte", DataLayer.Natural, false, 65f), ("gelo_sul", DataLayer.Natural, false, -65f), ("zonas_norte", DataLayer.KoppenModel, false, 65f),
         };
 
         /// <summary>Uma imagem por chamada (o painel precisa de um quadro para redesenhar). true quando acabou.</summary>
@@ -158,6 +194,8 @@ namespace Planeta
                 if (_stage % 2 == 0)
                 {
                     t.GetField("_layer", bf).SetValue(ctrl, p.layer);
+                    t.GetField("_camPitch", bf).SetValue(ctrl, p.pitch);
+                    t.GetField("_lightOverride", bf).SetValue(ctrl, 2);   // luz total: o lado da noite também aparece
                     var tabField = t.GetField("_tab", bf);
                     tabField.SetValue(ctrl, Enum.Parse(tabField.FieldType, p.scenTab ? "Scenarios" : "Layers"));
                     _stage++;

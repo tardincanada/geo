@@ -16,6 +16,9 @@ namespace Planeta
         const int TexW = 360, TexH = 180;   // textura lat-lon que o shader lê; cada texel aponta para uma célula
         Material _mat;
         int[] _texClimate, _texOcean, _texV;   // por texel: célula do clima, célula do oceano, 4 vértices do oceano
+        int[] _texCV; float[] _texCW;          // por texel: 4 vértices do clima e pesos (neve e gelo interpolados, sem a malha)
+        CubeGrid _climateGrid;
+        float[] _vSnow, _vMelt;
         int[] _texClimateGeo;                  // por texel: célula do clima na geografia de sempre (sem girar o eixo), para comparar com a Terra
         float[] _texW;                         // 4 pesos por texel
         double _lastDay = -1; DataLayer _lastLayer; bool _lastAnnual;
@@ -194,6 +197,8 @@ namespace Planeta
         public void SetGrids(CubeGrid climate, CubeGrid ocean, Scenario scenario = null)
         {
             int n = TexW * TexH;
+            _climateGrid = climate; _texCV = new int[4 * n]; _texCW = new float[4 * n];
+            _vSnow = new float[climate.VertexCount]; _vMelt = new float[climate.VertexCount];
             _texClimate = new int[n]; _texOcean = new int[n]; _texV = new int[4 * n]; _texW = new float[4 * n]; _texClimateGeo = new int[n];
             for (int r = 0; r < TexH; r++)
             for (int c = 0; c < TexW; c++)
@@ -203,7 +208,10 @@ namespace Planeta
                 double lat = glat, lon = glon;
                 if (scenario != null) scenario.GeoToPhys(glat, glon, out lat, out lon);
                 int k = r * TexW + c;
-                _texClimate[k] = climate.LocateLatLon(lat, lon, out _, out _);
+                int cc = climate.LocateLatLon(lat, lon, out float ci, out float cj);
+                _texClimate[k] = cc;
+                for (int q = 0; q < 4; q++) _texCV[4 * k + q] = climate.CellVert[4 * cc + q];
+                _texCW[4 * k] = (1 - ci) * (1 - cj); _texCW[4 * k + 1] = ci * (1 - cj); _texCW[4 * k + 2] = ci * cj; _texCW[4 * k + 3] = (1 - ci) * cj;
                 _texClimateGeo[k] = climate.LocateLatLon(glat, glon, out _, out _);
                 int oc = ocean.LocateLatLon(lat, lon, out float fi, out float fj);
                 _texOcean[k] = oc;
@@ -268,69 +276,64 @@ namespace Planeta
             KoppenChangedFraction = -1f;
         }
 
+        int _kW, _kH;
+
         /// <summary>Classe calculada e de referência no ponto (graus, geografia); 0 = sem dado.</summary>
         public void KoppenAt(float latDeg, float lonDeg, out int model, out int baseline)
         {
             model = baseline = 0;
             if (_koppenTexelModel == null) return;
-            int r = Mathf.Clamp((int)((latDeg + 90f) / 180f * TexH), 0, TexH - 1);
-            int c = ((int)Mathf.Floor((lonDeg + 180f) / 360f * TexW) % TexW + TexW) % TexW;
-            model = _koppenTexelModel[r * TexW + c];
-            baseline = _koppenTexelBase != null ? _koppenTexelBase[r * TexW + c] : 0;
+            int r = Mathf.Clamp((int)((latDeg + 90f) / 180f * _kH), 0, _kH - 1);
+            int c = ((int)Mathf.Floor((lonDeg + 180f) / 360f * _kW) % _kW + _kW) % _kW;
+            model = _koppenTexelModel[r * _kW + c];
+            baseline = _koppenTexelBase != null ? _koppenTexelBase[r * _kW + c] : 0;
         }
 
         /// <summary>
-        /// Zonas calculadas (classe por célula do clima, no referencial da simulação) e a referência para
-        /// destacar mudanças: o mapa do modelo para a Terra atual (por célula, na geografia de sempre)
-        /// ou, sem ele, o mapa real.
+        /// Zonas calculadas na grade fina (KoppenRaster, linha 0 no sul) e a referência na mesma grade (a Terra
+        /// atual no modelo ou o mapa real; null = sem destaque de mudança).
         /// </summary>
-        public void SetKoppenModel(byte[] cells, byte[] baselineEarthCells, KoppenGeiger.Map observed)
+        public void SetKoppenRaster(byte[] model, byte[] baseline, int w, int h)
         {
             ClearKoppenModel();
-            if (cells == null || _texClimate == null) return;
-            int n = TexW * TexH;
+            if (model == null) return;
+            int n = w * h;
             var mPx = new Color32[n]; var cPx = new Color32[n];
-            _koppenTexelModel = new byte[n]; _koppenTexelBase = new byte[n];
             double landW = 0, changedW = 0;
-            for (int r = 0; r < TexH; r++)
+            const float a = 0.35f; byte gray = (byte)(0.45f * a * 255f);
+            var same = new Color32(gray, gray, gray, (byte)(a * 255f));   // sem mudança: cinza apagado (pré-multiplicado)
+            for (int r = 0; r < h; r++)
             {
-                float lat = -90f + (r + 0.5f) * 180f / TexH;
-                float wt = Mathf.Cos(lat * Mathf.Deg2Rad);
-                for (int c = 0; c < TexW; c++)
+                float wt = Mathf.Cos((-90f + (r + 0.5f) * 180f / h) * Mathf.Deg2Rad);
+                for (int c = 0; c < w; c++)
                 {
-                    int k = r * TexW + c;
-                    int cls = cells[_texClimate[k]];
-                    int bas = 0;
-                    if (baselineEarthCells != null) bas = baselineEarthCells[_texClimateGeo[k]];
-                    else if (observed != null) bas = observed.Sample(lat, -180f + (c + 0.5f) * 360f / TexW);
-                    _koppenTexelModel[k] = (byte)cls; _koppenTexelBase[k] = (byte)bas;
-                    if (cls <= 0 || cls > KoppenGeiger.ClassCount) { mPx[k] = new Color32(0, 0, 0, 0); cPx[k] = mPx[k]; continue; }
+                    int k = r * w + c;
+                    int cls = model[k];
+                    if (cls <= 0 || cls > KoppenGeiger.ClassCount) continue;
                     var col = KoppenGeiger.Color(cls);
                     mPx[k] = col;
                     landW += wt;
-                    bool changed = bas > 0 && bas != cls;
-                    if (changed) { changedW += wt; cPx[k] = col; }
-                    else
-                    {
-                        // sem mudança: cinza apagado (pré-multiplicado pelo alfa, como o shader espera)
-                        const float a = 0.35f; byte g = (byte)(0.45f * a * 255f);
-                        cPx[k] = new Color32(g, g, g, (byte)(a * 255f));
-                    }
+                    int bas = baseline != null ? baseline[k] : 0;
+                    if (bas > 0 && bas != cls) { changedW += wt; cPx[k] = col; }
+                    else cPx[k] = same;
                 }
             }
-            KoppenChangedFraction = landW > 0 ? (float)(changedW / landW) : -1f;
-            _koppenModelTex = MakeClassTexture(mPx);
-            _koppenChangeTex = MakeClassTexture(cPx);
+            _kW = w; _kH = h;
+            _koppenTexelModel = model; _koppenTexelBase = baseline;
+            KoppenChangedFraction = baseline != null && landW > 0 ? (float)(changedW / landW) : -1f;
+            _koppenModelTex = MakeClassTexture(mPx, w, h);
+            _koppenChangeTex = MakeClassTexture(cPx, w, h);
         }
 
-        static Texture2D MakeClassTexture(Color32[] px)
+        static Texture2D MakeClassTexture(Color32[] px, int w, int h)
         {
-            var tex = new Texture2D(TexW, TexH, TextureFormat.RGBA32, false);
+            var tex = new Texture2D(w, h, TextureFormat.RGBA32, true);
             tex.SetPixels32(px);
             tex.wrapModeU = TextureWrapMode.Repeat;
             tex.wrapModeV = TextureWrapMode.Clamp;
-            tex.filterMode = FilterMode.Bilinear;
-            tex.Apply(false);
+            tex.filterMode = FilterMode.Trilinear;
+            tex.anisoLevel = 4;
+            tex.Apply(true, true);
             return tex;
         }
 
@@ -353,6 +356,20 @@ namespace Planeta
             _lastDay = m.Day; _lastLayer = layer; _lastAnnual = m.HasAnnualMean;
             float[] T = m.SurfaceT;
             float[] annual = m.HasAnnualMean ? m.AnnualMean : m.SurfaceT;
+            // neve e manto que derreteu: das células para os vértices, interpolados em cada texel (bordas sem blocos)
+            var cg = _climateGrid;
+            for (int v = 0; v < cg.VertexCount; v++)
+            {
+                float ss = 0f, sm = 0f; int nk = 0;
+                for (int q = 0; q < 4; q++)
+                {
+                    int c = cg.VCells[4 * v + q]; if (c < 0) continue;
+                    ss += m.SnowLand[c];
+                    sm += m.Ice0[c] > 100f ? Mathf.Clamp01(1f - m.IceH[c] / 100f) : 0f;
+                    nk++;
+                }
+                _vSnow[v] = nk > 0 ? ss / nk : 0f; _vMelt[v] = nk > 0 ? sm / nk : 0f;
+            }
             for (int k = 0; k < _simPixels.Length; k++)
             {
                 int i = _texClimate[k];
@@ -391,7 +408,11 @@ namespace Planeta
                     default: v = 0f; break;
                 }
                 // g = neve sobre terra, a = gelo sobre o mar; o shader escolhe pela máscara de alta resolução
-                _simPixels[k] = new Color(v, m.SnowLand[i], ins / 500f, m.IceSea[i]);
+                // manto de gelo que derreteu: a imagem do relevo ainda mostra gelo; g < 0 pede rocha exposta
+                float g = 0f, melt = 0f;
+                for (int q = 0; q < 4; q++) { float w = _texCW[4 * k + q]; int vv = _texCV[4 * k + q]; g += w * _vSnow[vv]; melt += w * _vMelt[vv]; }
+                if (melt > 0.05f && g < 0.05f) g = -melt;
+                _simPixels[k] = new Color(v, g, ins / 500f, m.IceSea[i]);
             }
             _simTex.SetPixels(_simPixels);
             _simTex.Apply(false);

@@ -16,7 +16,7 @@ namespace Planeta
     /// Calibrado para a Terra atual: média global ~15 °C, equador ~29 °C, 50° N ~5 °C,
     /// Antártida ~ -22 °C (média da faixa), Ártico ~ -9 °C.
     /// </summary>
-    public class ClimateModel
+    public partial class ClimateModel
     {
         public const double DaysPerYear = 365.2422;
         public const float StepSeconds = 3600f; // passo de 1 hora
@@ -406,6 +406,9 @@ namespace Planeta
         public bool IsOcean(int i) => _ocean[i];
         /// <summary>Temperatura na altitude da superfície (°C; T é reduzida ao nível do mar).</summary>
         public float LocalT(int i) => T[i] - _lapse[i];
+        /// <summary>Altitude da superfície agora (m; com o manto de gelo atual).</summary>
+        public float SurfaceElev(int i) => _lapse[i] / Lapse;
+        public const float LapseRate = Lapse;
 
         public ClimateModel(CubeGrid grid, CubeTerrain terrain)
         {
@@ -417,7 +420,7 @@ namespace Planeta
             _next = new float[Count]; _annualAcc = new float[Count]; _snowCov = new float[Count]; _openSea = new float[Count];
             _mixFrac = new float[Count]; _carryFrac = new float[Count]; _deepFrac = new float[Count]; _depth = new float[Count];
             _ocean = new bool[Count]; _sheet = new bool[Count];
-            _lapse = new float[Count]; _baseAlbedo = new float[Count];
+            _lapse = new float[Count]; _lapse0 = new float[Count]; _baseAlbedo = new float[Count];
             _sinLat = new float[Count]; _cosLat = new float[Count];
             _diffW = new float[4 * Count]; _advW = new float[4 * Count]; _windN = new float[4 * Count];
             for (int c = 0; c < Count; c++)
@@ -464,10 +467,12 @@ namespace Planeta
                 _carryFrac[i] = _ocean[i] ? Math.Min(1f, depth / (MixDepth * Math.Max(1f, OceanHeatFactor))) : 1f;
                 _deepFrac[i] = _ocean[i] ? Clamp01((depth - MixDepth) / 100f) : 0f;
                 _lapse[i] = Lapse * t.Surface(i);
+                _lapse0[i] = _lapse[i];
                 float p2 = 0.5f * (3f * _sinLat[i] * _sinLat[i] - 1f);
                 _baseAlbedo[i] = (_ocean[i] ? 0.29f : 0.30f) + 0.07f * p2;
             }
             ComputeChannels();
+            InitIce(t);
         }
 
         void ComputeChannels()
@@ -551,6 +556,7 @@ namespace Planeta
                 IceThick[i] = _ocean[i] && StartIce != null ? StartIce[i] : 0f;
                 if (_ocean[i] && T[i] < Tf) T[i] = Tf;
             }
+            ResetIce();
             Day = 0; CompletedYears = 0; HasAnnualMean = false;
             Array.Clear(_annualAcc, 0, _annualAcc.Length);
             _annualSeconds = 0; _accYear = 0;
@@ -575,7 +581,8 @@ namespace Planeta
             if (SeasonalMixedLayer) { Add(3f); Add(MldMinFrac); Add(MldShoalDays); Add(MldDeepenDays); Add(MldStratT); }   // só na chave quando ligada
             if (BasinSillM > 0f) { Add(2f); Add(BasinSillM); Add(BasinColdFrac); Add(BasinMaxFrac); }   // bacias no modo simples (só na chave quando ligado)
             if (AtmosphereFluxes) { Add(1f); Add(OceanDiffusion); Add(ChannelBlock); Add(IceDiffBlock); Add(ChannelWidenDeg); Add(UpwellTAtm); Add(ChannelTaperDeg); Add(BasinSillM); if (ConsAtm) Add(4f); }   // só entra na chave quando ligado: não invalida as partidas salvas sem atmosfera
-            for (int i = 0; i < Count; i++) { Add(_lapse[i]); h ^= (byte)((_ocean[i] ? 1 : 0) | (_sheet[i] ? 2 : 0)); h *= 16777619u; }
+            // relevo e mantos de gelo do início (os mantos mudam com o clima; a chave é a do planeta como começou)
+            for (int i = 0; i < Count; i++) { Add(_lapse0[i]); h ^= (byte)((_ocean[i] ? 1 : 0) | (_ice0[i] > 100f ? 2 : 0)); h *= 16777619u; }
             return h;
         }
 
@@ -665,6 +672,7 @@ namespace Planeta
             float A = A0 - 5.35f * (float)Math.Log(Math.Max(Co2Ppm, 1f) / Co2Ref);
             var nb = Grid.Nb;
             float windU = WindSpeed * (RotationSign < 0f ? -1f : 1f);
+            if (IceActive) IceHour(dt);
             if (AtmosphereFluxes && AtmHeat != null && AtmSurfaceTK != null) { StepWithAtmosphere(dt); return; }
             if (BasinSillM > 0f) UpdateBasinDeepT();
             if (ConservativeAdvection) ComputeConservativeAdv();
@@ -804,7 +812,8 @@ namespace Planeta
                 if (!_ocean[i])
                 {
                     // terra e gelo continental: a atmosfera já calcula a superfície (no nível do mar = + lapse)
-                    _next[i] = AtmSurfaceTK[i] - 273.15f + _lapse[i];
+                    // (a atmosfera tem o relevo do início: volta ao nível do mar com a altitude dela)
+                    _next[i] = AtmSurfaceTK[i] - 273.15f + _lapse0[i];
                 }
                 else
                 {
