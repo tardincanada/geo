@@ -91,6 +91,8 @@ namespace Planeta
             // testes: PLANETA_CENARIO = invertida | polo:lat,lon[,S]
             var sc = Scenario.Parse(Environment.GetEnvironmentVariable("PLANETA_CENARIO"));
             if (sc != null) ApplyScenario(sc);
+            // testes: PLANETA_NOMES=1 liga os nomes no globo
+            if (Environment.GetEnvironmentVariable("PLANETA_NOMES") == "1") SetShowNames(true);
         }
 
         void OnDestroy() { Application.onBeforeRender -= ApplyHeadPose; _runner?.Dispose(); _coupler?.Dispose(); }
@@ -348,7 +350,8 @@ namespace Planeta
             int dayOfMonth = d - MonthStart[mo] + 1;
             int year = (int)(_snap.Day / ClimateModel.DaysPerYear) + 1;
             string speed = _paused ? "pausado" : SpeedNames[_speedIndex];
-            string sc = _scenario.Type == Scenario.Kind.Earth ? "" : (_scenario.Type == Scenario.Kind.ReversedRotation ? "Rotação invertida · " : "Novo polo · ");
+            string sc = _scenario.Type == Scenario.Kind.Earth ? "" : _scenario.Type == Scenario.Kind.ReversedRotation ? "Rotação invertida · " :
+                _scenario.Type == Scenario.Kind.Era ? _scenario.Name + " · " : "Novo polo · ";
             return $"{sc}{dayOfMonth} {MonthNames[mo]}, ano {year}   ·   {speed}";
         }
 
@@ -392,11 +395,13 @@ namespace Planeta
         void RestoreEarthParams()
         {
             float old = _model.ObliquityDeg;
-            _model.ObliquityDeg = 23.44f;
+            // valores do cenário: os da Terra de hoje, ou os da época numa era
+            _model.ObliquityDeg = DefObliquity;
             _globeT.rotation = Quaternion.AngleAxis(-(_model.ObliquityDeg - old), Vector3.forward) * _globeT.rotation;
-            _model.Eccentricity = 0.0167f;
-            _model.SolarConstant = 1361f;
-            _model.Co2Ppm = 420f;
+            _model.Eccentricity = DefEccentricity;
+            _model.SolarConstant = DefSolar;
+            _model.Co2Ppm = DefCo2;
+            if (_scenario.Era != null) _model.PerihelionLonDeg = _scenario.Era.PerihelionLonDeg;
         }
 
         void NextLayer() => _layer = (DataLayer)(((int)_layer + 1) % LayerCount);
