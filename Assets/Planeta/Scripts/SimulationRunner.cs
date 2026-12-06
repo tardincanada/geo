@@ -95,10 +95,14 @@ namespace Planeta
         public string LoadedStartFrom { get; private set; }
         public int OceanSpinupYears = 10;
         /// <summary>
-        /// Horas por passo do oceano no equilíbrio inicial (1 = como sempre). Com 2 h o equilíbrio de 10 anos gasta ~40%
-        /// menos CPU e fica a 0,007 °C (RMS) do de 1 h, 18 vezes menos que a deriva de um ano nesse ponto.
+        /// Horas por passo do oceano no equilíbrio inicial (no jogo o oceano anda sempre de hora em hora). Com 2 h o
+        /// equilíbrio de 10 anos gasta ~40% menos CPU e fica a 0,007 °C (RMS) do de 1 h, 18 vezes menos que a deriva
+        /// de um ano nesse ponto (escolha do Guilherme, 2026-12-06). Testes: PLANETA_OCEANO_PASSO=1 volta ao antigo.
         /// </summary>
-        public int OceanSpinupStepHours = int.TryParse(Environment.GetEnvironmentVariable("PLANETA_OCEANO_PASSO"), out int ph) && ph > 0 ? ph : 1;   // testes: PLANETA_OCEANO_PASSO=2
+        public int OceanSpinupStepHours = DefaultOceanSpinupStepHours();
+
+        public static int DefaultOceanSpinupStepHours() =>
+            int.TryParse(Environment.GetEnvironmentVariable("PLANETA_OCEANO_PASSO"), out int h) && h > 0 ? h : 2;
 
         public SimulationRunner(PlanetGrids planet, byte[] oceanSpinup, int spinupYears)
         {
@@ -355,7 +359,7 @@ namespace Planeta
             Add(1u);   // versão do formato da partida
             Add(Ocean.StateKey()); Add(Climate.ParamKey());
             Add((uint)_spinupYears); Add((uint)OceanSpinupYears);
-            if (OceanSpinupStepHours != 1) Add((uint)OceanSpinupStepHours);   // 1 h mantém as chaves (e as partidas) de antes
+            if (OceanSpinupStepHours != 1) Add((uint)OceanSpinupStepHours);   // 1 h teria as chaves (e as partidas) de antes
             return h;
         }
 
@@ -452,9 +456,9 @@ namespace Planeta
         /// oceano fica guardado no PC para a próxima vez. Devolve false se foi cancelado.
         /// </summary>
         public static bool EquilibrateOcean(OceanModel ocean, ClimateModel climate, int[] climateToOceanVertex, string cacheDir, int years,
-                                            Action<int> progress = null, Func<bool> cancel = null, int oceanStepHours = 1)
+                                            Action<int> progress = null, Func<bool> cancel = null, int oceanStepHours = 0)
         {
-            int k = Math.Max(1, oceanStepHours);
+            int k = oceanStepHours > 0 ? oceanStepHours : DefaultOceanSpinupStepHours();   // 0 = o padrão do jogo
             string path = null;
             if (!string.IsNullOrEmpty(cacheDir))
             {
