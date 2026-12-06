@@ -107,9 +107,12 @@ StructuredBuffer<float> SfcKind;    // 0 mar, 1 terra, 2 manto de gelo
 StructuredBuffer<float> SstIn;      // temperatura do mar (K)
 StructuredBuffer<float> IceH;       // espessura do gelo marinho (m)
 RWStructuredBuffer<float4> LandRW;    // (água no solo kg/m², neve kg/m², escoamento acumulado kg/m², temperatura da superfície K)
-RWStructuredBuffer<float4> SfcDiagW;  // (Ts, OLR, albedo da superfície, calor sensível)
-RWStructuredBuffer<float4> SfcDiag2W; // (sol absorvido na superfície, infravermelho líquido, fluxo líquido para a superfície, sol refletido ao espaço)
-RWStructuredBuffer<float4> SfcDiag3W; // (chuva+neve kg/m²/s, evaporação kg/m²/s, cobertura de nuvens, água na coluna kg/m²)
+// diagnósticos da superfície num buffer só, em três blocos de NC (o D3D11 só aceita 8 buffers de escrita por kernel
+// e pula o PhysicsCells inteiro se passar disso: foi o que esfriou os continentes no jogo em VR, que roda em D3D11):
+//   [c]        (Ts, OLR, albedo da superfície, ar a 2 m K)
+//   [NC + c]   (sol absorvido na superfície, infravermelho líquido, fluxo líquido para a superfície, sol refletido ao espaço)
+//   [2NC + c]  (chuva+neve kg/m²/s, evaporação kg/m²/s, cobertura de nuvens, água na coluna kg/m²)
+RWStructuredBuffer<float4> SfcDiagW;
 RWStructuredBuffer<float3> StressW;   // tensão do vento na superfície (N/m²), por vértice
 // somas para o acoplamento (zeradas pelo C# a cada troca com o oceano)
 RWStructuredBuffer<float4> AccW;      // (calor para o mar W/m², chuva+neve, evaporação, escoamento do solo kg/m²/s) somados a cada passo
@@ -526,7 +529,7 @@ void PhysicsCells(uint3 id : SV_DispatchThreadID)
     float cLowRh = cLow;   // parte da nuvem baixa que vem da umidade (camadas), antes de cúmulos e estratos
     // cúmulos-nimbos: a convecção seca a coluna abaixo do limiar das nuvens por umidade, mas as torres
     // de chuva refletem muito sol (Slingo 1987: 0,245 + 0,125 ln(chuva em mm/dia))
-    float prevP = SfcDiag3W[c].x * 86400.0;
+    float prevP = SfcDiagW[2 * NC + c].x * 86400.0;
     if (ConvCloud > 0 && prevP > 0.2) cLow = max(cLow, ConvCloud * saturate(0.245 + 0.125 * log(prevP)));
     float cConv = max(cLow - cLowRh, 0.0);   // parte da nuvem baixa que só existe pelos cúmulos de chuva
     // estratos a oeste dos continentes: ar quente por cima de ar frio do mar segura a umidade numa camada nublada
@@ -1013,8 +1016,8 @@ void PhysicsCells(uint3 id : SV_DispatchThreadID)
         veg.y = min(veg.y, nat - veg.x);
         VegRW[c] = veg;
     }
-    SfcDiag2W[c] = float4(swSfc, lwNet, net, S * refl + swSfcIn * alb);
-    SfcDiag3W[c] = float4(precip, E, cloud, pw);
+    SfcDiagW[NC + c] = float4(swSfc, lwNet, net, S * refl + swSfcIn * alb);
+    SfcDiagW[2 * NC + c] = float4(precip, E, cloud, pw);
     AccW[c] += float4(oceanHeat, precip, E, runoff / Dt);
 }
 
