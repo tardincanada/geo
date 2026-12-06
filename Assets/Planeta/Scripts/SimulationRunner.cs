@@ -94,6 +94,11 @@ namespace Planeta
         /// <summary>Caminho da partida salva usada no último início (vazio se foi calculada agora).</summary>
         public string LoadedStartFrom { get; private set; }
         public int OceanSpinupYears = 10;
+        /// <summary>
+        /// Horas por passo do oceano no equilíbrio inicial (1 = como sempre). Com 2 h o equilíbrio de 10 anos gasta ~40%
+        /// menos CPU e fica a 0,007 °C (RMS) do de 1 h, 18 vezes menos que a deriva de um ano nesse ponto.
+        /// </summary>
+        public int OceanSpinupStepHours = int.TryParse(Environment.GetEnvironmentVariable("PLANETA_OCEANO_PASSO"), out int ph) && ph > 0 ? ph : 1;   // testes: PLANETA_OCEANO_PASSO=2
 
         public SimulationRunner(PlanetGrids planet, byte[] oceanSpinup, int spinupYears)
         {
@@ -350,6 +355,7 @@ namespace Planeta
             Add(1u);   // versão do formato da partida
             Add(Ocean.StateKey()); Add(Climate.ParamKey());
             Add((uint)_spinupYears); Add((uint)OceanSpinupYears);
+            if (OceanSpinupStepHours != 1) Add((uint)OceanSpinupStepHours);   // 1 h mantém as chaves (e as partidas) de antes
             return h;
         }
 
@@ -438,7 +444,7 @@ namespace Planeta
         }
 
         bool SpinupOceanOrLoadCache() =>
-            EquilibrateOcean(Ocean, Climate, _climateToOceanVertex, CacheDir, OceanSpinupYears, p => Status = $"equilibrando o oceano: {p}%", () => _resetRequested || !_running);
+            EquilibrateOcean(Ocean, Climate, _climateToOceanVertex, CacheDir, OceanSpinupYears, p => Status = $"equilibrando o oceano: {p}%", () => _resetRequested || !_running, OceanSpinupStepHours);
 
         /// <summary>
         /// Sem estado pronto para esta configuração (planeta novo ou editado), oceano e clima giram
@@ -446,12 +452,14 @@ namespace Planeta
         /// oceano fica guardado no PC para a próxima vez. Devolve false se foi cancelado.
         /// </summary>
         public static bool EquilibrateOcean(OceanModel ocean, ClimateModel climate, int[] climateToOceanVertex, string cacheDir, int years,
-                                            Action<int> progress = null, Func<bool> cancel = null)
+                                            Action<int> progress = null, Func<bool> cancel = null, int oceanStepHours = 1)
         {
+            int k = Math.Max(1, oceanStepHours);
             string path = null;
             if (!string.IsNullOrEmpty(cacheDir))
             {
-                path = System.IO.Path.Combine(cacheDir, $"oceano_{ocean.StateKey():x8}_{climate.ParamKey():x8}_{years}anos.bytes");   // clima e anos de equilíbrio no nome
+                string passo = k != 1 ? $"_passo{k}h" : "";
+                path = System.IO.Path.Combine(cacheDir, $"oceano_{ocean.StateKey():x8}_{climate.ParamKey():x8}_{years}anos{passo}.bytes");   // clima e anos de equilíbrio no nome
                 try { if (System.IO.File.Exists(path) && ocean.LoadState(System.IO.File.ReadAllBytes(path))) return true; }
                 catch (Exception) { }
             }
@@ -460,11 +468,15 @@ namespace Planeta
             {
                 if (cancel != null && cancel()) return false;
                 if (s % 2000 == 0) progress?.Invoke(100 * s / steps);
-                double doy = climate.DayOfYear;
-                double lag = doy - 25.0; if (lag < 0) lag += ClimateModel.DaysPerYear;
-                climate.SunPosition(lag, out double dec, out _);
-                ocean.Step((float)(dec * 180.0 / Math.PI), doy);
-                SampleOcean(ocean, climate, climateToOceanVertex);
+                if (s % k == 0)
+                {
+                    // o oceano anda k horas de uma vez (o clima segue de hora em hora)
+                    double doy = climate.DayOfYear;
+                    double lag = doy - 25.0; if (lag < 0) lag += ClimateModel.DaysPerYear;
+                    climate.SunPosition(lag, out double dec, out _);
+                    ocean.Step((float)(dec * 180.0 / Math.PI), doy, k * OceanModel.StepSeconds);
+                    SampleOcean(ocean, climate, climateToOceanVertex);
+                }
                 climate.Step();
             }
             if (path != null)

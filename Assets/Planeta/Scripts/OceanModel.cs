@@ -394,13 +394,19 @@ namespace Planeta
 
         // ---------- Passo de tempo ----------
 
-        public void Step(float lagDeclinationDeg, double dayOfYear)
+        public void Step(float lagDeclinationDeg, double dayOfYear) => Step(lagDeclinationDeg, dayOfYear, StepSeconds);
+
+        /// <summary>
+        /// Um passo de dtSeconds (o normal é StepSeconds, 1 hora). Passos de 2-3 h são estáveis (onda de gravidade e
+        /// viscosidade aguentam bem mais) e servem para o equilíbrio inicial, onde só importa chegar perto do equilíbrio.
+        /// </summary>
+        public void Step(float lagDeclinationDeg, double dayOfYear, float dtSeconds)
         {
             if (AtmosphereCoupled && _atmStressSet) { /* _tx.._tz já vieram de SetWindStress */ }
             else if (_obsE != null) InterpolateObservedWind(dayOfYear); else ComputeWind(lagDeclinationDeg);
             ComputeEkman();
             UpdateDensityAndSinking();
-            float dt = StepSeconds;
+            float dt = dtSeconds;
             float R = (float)RadiusM;
             var g = Grid;
 
