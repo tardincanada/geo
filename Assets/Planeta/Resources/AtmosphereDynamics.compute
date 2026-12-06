@@ -84,7 +84,9 @@ float CwRhoLiq, CwRhoIce;   // densidade do líquido e do gelo da nuvem (kg/m³)
 float CwKLw;                // absorção no infravermelho: k (m²/g) = CwKLw / raio (µm)
 float CwAutoC0, CwQcrit;    // autoconversão: taxa (1/s) e água dentro da nuvem a partir da qual chove (kg/kg)
 float CwInhom;              // nuvem real é desigual por dentro: reflete como uma homogênea de espessura x CwInhom (Cahalan 1994: ~0,7)
-float CwIceFall;            // velocidade de queda dos cristais de gelo (m/s): o gelo da nuvem cai e sai da camada (0 desliga)
+float CwIceFall;            // queda dos cristais de gelo: fator da velocidade de Heymsfield-Donner (1990), v = 3,29 (ρ q_gelo)^0,16 m/s;
+                            // o gelo desce para a camada de baixo (pode sublimar lá) e só vira neve ao sair da de baixo; 0 desliga
+float CwDetrain;            // fração da água condensada pela convecção profunda que fica no topo da torre como nuvem (bigorna); 0 = tudo chove
 float CwAreaPow;            // camada grossa: a nuvem cobre mais área do que volume (cobertura = fração em volume ^ CwAreaPow; 1 = igual)
 float IceAlb;         // <1: nuvem baixa/média de gelo (fria) reflete menos que a de água líquida (cristais maiores)
 float ConvAlb;        // <1: cúmulos de chuva (ConvCloud) refletem menos que nuvem em camada (campo quebrado, não homogêneo)
@@ -874,26 +876,38 @@ void PhysicsCells(uint3 id : SV_DispatchThreadID)
         // a água de nuvem vira chuva (Sundqvist 1989): taxa CwAutoC0 que liga quando a água dentro da nuvem passa de
         // CwQcrit; a chuva que cai de cima recolhe gotas (coleta) e, abaixo de −5 °C, os cristais crescem à custa
         // das gotas (Bergeron-Findeisen) e a chuva começa com menos água
-        float pf = 0;   // chuva que vem das camadas de cima (kg/m²/s)
+        float pf = 0;     // chuva que vem das camadas de cima (kg/m²/s)
+        float fin = 0;    // gelo que desceu da camada de cima neste passo (kg/m²): entra depois, não cai duas vezes no mesmo passo
         [unroll] for (int kau = 0; kau < K; kau++)
         {
-            if (qw[kau] <= 0) continue;
-            float fbf = 1 + 0.5 * sqrt(max(268.15 - T[kau], 0.0));
-            float fco = 1 + 300.0 * sqrt(pf);
-            float qin = qw[kau] / max(cf[kau], 0.02);
-            float xr = qin * fbf / CwQcrit;
-            float rate = CwAutoC0 * fco * fbf * (1 - exp(-xr * xr));
-            // cristais de gelo caem (~0,5-1 m/s): a parte gelada da nuvem sai da camada em espessura / velocidade
-            if (CwIceFall > 0)
+            float qwk = qw[kau], dqf = 0;
+            if (qwk > 0)
             {
-                float dzk = Rd * T[kau] / Grav * DSigma[kau] / SigmaMid[kau];
-                rate += (1 - LiqFrac(T[kau])) * CwIceFall / dzk;
+                float fbf = 1 + 0.5 * sqrt(max(268.15 - T[kau], 0.0));
+                float fco = 1 + 300.0 * sqrt(pf + fin / Dt);
+                float qin = qwk / max(cf[kau], 0.02);
+                float xr = qin * fbf / CwQcrit;
+                float rate = CwAutoC0 * fco * fbf * (1 - exp(-xr * xr));
+                float dqau = qwk * (1 - exp(-rate * Dt));
+                qwk -= dqau;
+                rain += dqau * mass[kau];
+                pf += dqau * mass[kau] / Dt;
+                // cristais de gelo caem (Heymsfield-Donner 1990: mais gelo, cristais maiores, queda mais rápida) e descem
+                // para a camada de baixo; lá sublimam se o ar estiver seco (umedecem a troposfera do meio) ou seguem caindo
+                if (CwIceFall > 0)
+                {
+                    float fi = 1 - LiqFrac(T[kau]);
+                    float rho = p[kau] / (Rd * T[kau]);
+                    float vt = CwIceFall * 3.29 * pow(max(rho * fi * qwk / max(cf[kau], 0.02), 1e-12), 0.16);
+                    float dzk = Rd * T[kau] / Grav * DSigma[kau] / SigmaMid[kau];
+                    dqf = fi * qwk * (1 - exp(-vt / dzk * Dt));
+                    qwk -= dqf;
+                }
             }
-            float dqau = qw[kau] * (1 - exp(-rate * Dt));
-            qw[kau] -= dqau;
-            rain += dqau * mass[kau];
-            pf += dqau * mass[kau] / Dt;
+            qw[kau] = qwk + fin / mass[kau];
+            fin = dqf * mass[kau];
         }
+        rain += fin;   // o gelo que sai da camada de baixo chega ao chão
     }
 
     if (HeatDiag > 0) HeatAdd(c, 2, T, Tb);
@@ -972,7 +986,17 @@ void PhysicsCells(uint3 id : SV_DispatchThreadID)
                     float dqa = f * (q[ka] - Qr[ka]);
                     q[ka] -= dqa; wet += dqa * mass[ka];
                 }
-                rain += max(wet, 0.0);
+                wet = max(wet, 0.0);
+                // bigorna: parte da água condensada nas torres não chove e se espalha no topo como nuvem (gelo, se frio).
+                // O calor dela já entrou no aquecimento acima; se a bigorna evaporar depois, o calor volta.
+                if (CloudWater > 0 && CwDetrain > 0)
+                {
+                    int kd = SigmaMid[top] > 0.15 ? top : top + 1;
+                    float det = CwDetrain * wet;
+                    [unroll] for (int kdd = 0; kdd < K; kdd++) if (kdd == kd) qw[kdd] += det / mass[kdd];
+                    wet -= det;
+                }
+                rain += wet;
             }
         }
     }

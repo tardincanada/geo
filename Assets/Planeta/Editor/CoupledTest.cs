@@ -153,7 +153,7 @@ namespace Planeta
             atm.Diurnal = Environment.GetEnvironmentVariable("PLANETA_ATMOS_DIURNAL") == "1";
             atm.CloudCold = Env("PLANETA_ATMOS_CLOUDCOLD", atm.CloudCold); atm.CloudColdTau = Env("PLANETA_ATMOS_CLOUDCOLDTAU", atm.CloudColdTau);
             atm.CloudWater = Env("PLANETA_ATMOS_CLOUDWATER", atm.CloudWater); atm.CwReLiq = Env("PLANETA_ATMOS_CWRELIQ", atm.CwReLiq); atm.CwReIce = Env("PLANETA_ATMOS_CWREICE", atm.CwReIce);
-            atm.CwKLw = Env("PLANETA_ATMOS_CWKLW", atm.CwKLw); atm.CwAutoC0 = Env("PLANETA_ATMOS_CWC0", atm.CwAutoC0); atm.CwQcrit = Env("PLANETA_ATMOS_CWQCRIT", atm.CwQcrit); atm.CwInhom = Env("PLANETA_ATMOS_CWINHOM", atm.CwInhom); atm.CwAreaPow = Env("PLANETA_ATMOS_CWAREAPOW", atm.CwAreaPow); atm.CwIceFall = Env("PLANETA_ATMOS_CWICEFALL", atm.CwIceFall);
+            atm.CwKLw = Env("PLANETA_ATMOS_CWKLW", atm.CwKLw); atm.CwAutoC0 = Env("PLANETA_ATMOS_CWC0", atm.CwAutoC0); atm.CwQcrit = Env("PLANETA_ATMOS_CWQCRIT", atm.CwQcrit); atm.CwInhom = Env("PLANETA_ATMOS_CWINHOM", atm.CwInhom); atm.CwAreaPow = Env("PLANETA_ATMOS_CWAREAPOW", atm.CwAreaPow); atm.CwIceFall = Env("PLANETA_ATMOS_CWICEFALL", atm.CwIceFall); atm.CwDetrain = Env("PLANETA_ATMOS_CWDETRAIN", atm.CwDetrain);
             atm.IceSat = Env("PLANETA_ATMOS_ICESAT", atm.IceSat); atm.IceSatSpan = Env("PLANETA_ATMOS_ICESATSPAN", atm.IceSatSpan);
             atm.BlockScale = Env("PLANETA_ATMOS_BLOCK", atm.BlockScale);
             atm.CloudAlb = Env("PLANETA_ATMOS_CLOUDALB", atm.CloudAlb); atm.RhCloud = Env("PLANETA_ATMOS_RHCLOUD", atm.RhCloud); atm.RhCloudHigh = Env("PLANETA_ATMOS_RHCLOUDHIGH", atm.RhCloudHigh);
@@ -164,7 +164,7 @@ namespace Planeta
             atm.TauDry = Env("PLANETA_ATMOS_TAUDRY", atm.TauDry);
             Log($"atmosfera: viscosidade {atm.Visc} m²/s, hiperviscosidade {atm.Visc4} m⁴/s, esponja {atm.SpongePerDay}/dia, arrasto do vento x{atm.DragScale}");
             Log($"atmosfera: convecção Betts-Miller {atm.BmTau} s, nuvens de convecção x{atm.ConvCloud}");
-            Log($"nuvens: albedo {atm.CloudAlb}, UR baixas {atm.RhCloud} altas {atm.RhCloudHigh}, freeze-dry {atm.FreezeDryQ}, nuvem fria {atm.CloudCold} (Beer τ0 {atm.CloudColdTau}), água de nuvem {atm.CloudWater} (raio {atm.CwReLiq}/{atm.CwReIce} µm, kIV {atm.CwKLw}, chuva c0 {atm.CwAutoC0} qcrit {atm.CwQcrit}, desigual {atm.CwInhom}, área^{atm.CwAreaPow}, gelo cai {atm.CwIceFall} m/s), estratos {atm.LtsCloud}, absorção do sol {atm.AbsSwDry}/{atm.AbsSwVap}, montanhas {atm.BlockScale}");
+            Log($"nuvens: albedo {atm.CloudAlb}, UR baixas {atm.RhCloud} altas {atm.RhCloudHigh}, freeze-dry {atm.FreezeDryQ}, nuvem fria {atm.CloudCold} (Beer τ0 {atm.CloudColdTau}), água de nuvem {atm.CloudWater} (raio {atm.CwReLiq}/{atm.CwReIce} µm, kIV {atm.CwKLw}, chuva c0 {atm.CwAutoC0} qcrit {atm.CwQcrit}, desigual {atm.CwInhom}, área^{atm.CwAreaPow}, gelo cai x{atm.CwIceFall} (Heymsfield-Donner), bigorna {atm.CwDetrain}), estratos {atm.LtsCloud}, absorção do sol {atm.AbsSwDry}/{atm.AbsSwVap}, montanhas {atm.BlockScale}");
             atm.Setup();
             if (Environment.GetEnvironmentVariable("PLANETA_ATMOS_VEG") == "1")
             {
