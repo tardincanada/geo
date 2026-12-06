@@ -238,7 +238,7 @@ namespace Planeta
             _vr = AppInput.XRActive;
             if (_vr && !wasVr)
             {
-                _cam.orthographic = false; _cam.ResetProjectionMatrix();
+                _cam.orthographic = false; _cam.ResetProjectionMatrix(); _cam.ResetAspect(); _cam.ResetWorldToCameraMatrix();
                 _cam.transform.localPosition = Vector3.zero; _cam.transform.localRotation = Quaternion.identity;
                 Application.onBeforeRender -= ApplyHeadPose; Application.onBeforeRender += ApplyHeadPose;
                 Debug.Log("[VR] modo VR ligado");

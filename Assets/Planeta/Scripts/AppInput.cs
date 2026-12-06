@@ -245,6 +245,9 @@ namespace Planeta
             get
             {
                 if (XRSettings.isDeviceActive) return true;
+                // OpenXR carregado (Quest no Link): a câmera já é do VR, mesmo antes de o óculos ir para a cabeça
+                var gs = UnityEngine.XR.Management.XRGeneralSettings.Instance;
+                if (gs != null && gs.Manager != null && gs.Manager.activeLoader != null) return true;
                 SubsystemManager.GetSubsystems(_displays);
                 foreach (var d in _displays) if (d.running) return true;
                 return false;
