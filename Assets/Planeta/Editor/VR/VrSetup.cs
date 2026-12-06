@@ -2,6 +2,7 @@ using System.IO;
 using UnityEditor;
 using UnityEditor.XR.Management;
 using UnityEditor.XR.Management.Metadata;
+using UnityEditor.XR.OpenXR.Features;
 using UnityEngine;
 using UnityEngine.XR.Management;
 using UnityEngine.XR.OpenXR;
@@ -75,10 +76,12 @@ namespace Planeta
             EditorUtility.SetDirty(gs); EditorUtility.SetDirty(gs.Manager); EditorUtility.SetDirty(perTarget);
 
             // 3) Perfis dos controles do Quest
+            FeatureHelpers.RefreshFeatures(g); // cria as entradas dos perfis se o pacote acabou de ser instalado
             var ox = OpenXRSettings.GetSettingsForBuildTargetGroup(g);
             if (ox == null) Debug.LogWarning("[VrSetup] configurações do OpenXR ainda não existem; rode de novo depois que o Unity terminar de importar.");
             else
             {
+                Debug.Log("[VrSetup] perfis de controle disponíveis: " + ox.GetFeatures<OpenXRInteractionFeature>().Length);
                 foreach (var f in ox.GetFeatures<OpenXRInteractionFeature>())
                 {
                     string n = f.GetType().Name;

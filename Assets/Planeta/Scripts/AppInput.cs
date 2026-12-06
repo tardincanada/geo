@@ -4,6 +4,7 @@ using UnityEngine.XR;
 #if ENABLE_INPUT_SYSTEM
 using UnityEngine.InputSystem;
 #endif
+using CommonUsages = UnityEngine.XR.CommonUsages;
 
 namespace Planeta
 {
