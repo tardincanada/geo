@@ -12,12 +12,19 @@ namespace Planeta
     /// </summary>
     public sealed class Scenario
     {
-        public enum Kind { Earth, ReversedRotation, NewPole }
+        public enum Kind { Earth, ReversedRotation, NewPole, Era }
 
         public Kind Type = Kind.Earth;
         /// <summary>Ponto geográfico (graus) que vira polo norte (ou sul, com PoleIsSouth).</summary>
         public float PoleLat, PoleLon;
         public bool PoleIsSouth;
+        /// <summary>Era geológica (Kind.Era): relevo e parâmetros da época.</summary>
+        public GeoEra Era;
+
+        /// <summary>Recurso do relevo (superfície e rocha em grade lat-lon de 1/4°).</summary>
+        public string ReliefResource => Type == Kind.Era && Era != null ? Era.Resource : "noaa_etopo";
+        /// <summary>A geografia é a da Terra atual (vale o que foi medido nela: vegetação, ventos, sal).</summary>
+        public bool PresentGeography => Type != Kind.Era && !Rotated;
 
         public static readonly Scenario Earth = new Scenario();
 
@@ -32,6 +39,7 @@ namespace Planeta
                 {
                     case Kind.ReversedRotation: return "Rotação invertida";
                     case Kind.NewPole: return $"Polo {(PoleIsSouth ? "sul" : "norte")} em {LatLonText(PoleLat, PoleLon)}";
+                    case Kind.Era: return Era != null ? Era.Name : "Era";
                     default: return "Terra atual";
                 }
             }
@@ -40,12 +48,13 @@ namespace Planeta
         public static string LatLonText(float lat, float lon) =>
             $"{Math.Abs(lat):0.0}° {(lat >= 0 ? "N" : "S")}, {Math.Abs(lon):0.0}° {(lon >= 0 ? "L" : "O")}".Replace('.', ',');
 
-        /// <summary>Texto de teste: "invertida" ou "polo:lat,lon" (",S" = polo sul). null se vazio ou inválido.</summary>
+        /// <summary>Texto de teste: "invertida", "polo:lat,lon" (",S" = polo sul) ou "era:id" (GeoEra). null se vazio ou inválido.</summary>
         public static Scenario Parse(string s)
         {
             if (string.IsNullOrWhiteSpace(s)) return null;
             s = s.Trim().ToLowerInvariant();
             if (s == "invertida") return new Scenario { Type = Kind.ReversedRotation };
+            if (s.StartsWith("era:")) { var e = GeoEra.Find(s.Substring(4).Trim()); return e != null ? new Scenario { Type = Kind.Era, Era = e } : null; }
             if (!s.StartsWith("polo:")) return null;
             var p = s.Substring(5).Split(',');
             var ci = System.Globalization.CultureInfo.InvariantCulture;
@@ -197,6 +206,7 @@ namespace Planeta
                 switch (Type)
                 {
                     case Kind.ReversedRotation: return "invertida";
+                    case Kind.Era: return "era_" + (Era != null ? Era.Id : "x");
                     case Kind.NewPole: return $"polo{(PoleIsSouth ? "S" : "N")}_{Math.Round(PoleLat * 10):0}_{Math.Round(PoleLon * 10):0}";
                     default: return "terra";
                 }
