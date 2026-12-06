@@ -246,6 +246,7 @@ namespace Planeta
                 Debug.Log("[VR] modo VR ligado");
             }
             ApplyHeadPose();
+            LimitFrameRate();
             if (_vr) _input.UpdateXR();
             if (_vr) HandleVR(); else HandleDesktop();
 
@@ -262,6 +263,39 @@ namespace Planeta
             _effectiveSpeed = _paused ? 0f : _runner.MeasuredDaysPerSecond;
 
             UpdateVisuals();
+            ThrottleFrame();
+        }
+
+        /// <summary>
+        /// Quadros por segundo no modo tela. Sem limite o Unity desenha centenas de quadros por segundo à toa (um núcleo
+        /// inteiro e a placa no máximo), esquentando o PC. Com a atmosfera ligada fica sem limite, porque ela avança um
+        /// pouco a cada quadro; sem ela a simulação anda pelo relógio e não depende dos quadros. No VR quem manda é o
+        /// óculos (o limite não vale lá), então fica como antes.
+        /// </summary>
+        void LimitFrameRate()
+        {
+            int fps = _vr || _coupler != null ? -1 : (!_runner.Ready || _paused ? 30 : 120);
+            if (Application.targetFrameRate != fps) Application.targetFrameRate = fps;
+        }
+
+        readonly System.Diagnostics.Stopwatch _frameClock = System.Diagnostics.Stopwatch.StartNew();
+
+        /// <summary>
+        /// Garante o limite de quadros também no editor (modo Play), onde o targetFrameRate nem sempre segura o laço (o
+        /// Unity diz que o ignora no editor; com vSync ligado ele também é ignorado). No PC do Guilherme, o aquecimento de um
+        /// cenário no editor ocupava ~5 núcleos e passava de 85 °C, enquanto a mesma física sem desenhar nada (partida em
+        /// lote) ocupou 1,6 núcleo e não passou de 80 °C. Dorme o que falta para o quadro durar 1/limite; quando o Unity já
+        /// segura o ritmo, o quadro já dura isso e nada muda.
+        /// </summary>
+        void ThrottleFrame()
+        {
+            int fps = Application.targetFrameRate;
+            if (fps > 0 && !_vr)
+            {
+                double left = 1000.0 / fps - _frameClock.Elapsed.TotalMilliseconds;
+                if (left >= 1.0) System.Threading.Thread.Sleep((int)left);
+            }
+            _frameClock.Restart();
         }
 
         int ShadeMode

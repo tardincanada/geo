@@ -225,9 +225,11 @@ namespace Planeta
                     if (_bandF[k] <= 0f) continue;
                     double tl = tSea - Lapse * (_bandG[k] + _bandH[k]);
                     double z = tl / sig;
-                    double pdd = sig * Math.Exp(-0.5 * z * z) * inv2pi + tl * Phi(z);   // °C por dia, esperado
+                    // Phi(z) e Phi(-z) com uma erf só: Erf(-x) = -Erf(x) exatamente (o sinal sai à parte), mesmo resultado
+                    double ez = Erf(z / Math.Sqrt(2.0));
+                    double pdd = sig * Math.Exp(-0.5 * z * z) * inv2pi + tl * (0.5 * (1.0 + ez));   // °C por dia, esperado
                     double p = atm ? pDay : FallbackPrecip * years * Math.Exp(0.07 * Math.Min(tl, 15.0));
-                    double smb = p * Phi(-z) - IceDdf * pdd * days;                       // kg/m²
+                    double smb = p * (0.5 * (1.0 + -ez)) - IceDdf * pdd * days;                     // kg/m²
                     _smbYearAcc[k] += smb;
                     double trend = haveYear ? _smbBandYear[k] * (speed - 1.0) * years : 0.0;
                     _bandH[k] = (float)Math.Max(0.0, _bandH[k] + smb / IceDensity + trend);
@@ -323,7 +325,7 @@ namespace Planeta
             }
         }
 
-        double[] _dH, _out;
+        double[] _dH, _out, _h5;
 
         /// <summary>Escoamento do gelo raso entre vizinhos, em dtYears anos (subpassos para não passar do estável).</summary>
         void IceFlow(double dtYears)
@@ -333,9 +335,12 @@ namespace Planeta
             double R = RadiusM, rg = IceDensity * Gravity, c0 = 2.0 * IceFlowA / 5.0 * rg * rg * rg;
             var nb = Grid.Nb;
             double left = dtYears;
+            if (_h5 == null) _h5 = new double[Count];
             for (int sub = 0; sub < 200 && left > 1e-9; sub++)
             {
                 Array.Clear(_dH, 0, Count); Array.Clear(_out, 0, Count);
+                // h^5 de cada célula uma vez por subpasso (antes, uma vez por aresta: a mesma conta repetida)
+                for (int i = 0; i < Count; i++) _h5[i] = !_ocean[i] && IceH[i] > 0f ? Math.Pow(IceH[i], 5) : 0.0;
                 for (int i = 0; i < Count; i++)
                 {
                     if (_ocean[i]) continue;
@@ -353,7 +358,7 @@ namespace Planeta
                         double h = IceH[donor];
                         if (h <= 0) continue;
                         double slope = Math.Abs(ds) / (Grid.EdgeDist[s] * R);
-                        double q = c0 * Math.Pow(h, 5) * slope * slope * slope;   // m²/ano por metro de borda
+                        double q = c0 * _h5[donor] * slope * slope * slope;   // m²/ano por metro de borda
                         double vol = q * Grid.EdgeLen[s] * R;                     // m³/ano
                         double aD = Grid.Area[donor] * R * R;
                         _dH[donor] -= vol / aD;

@@ -13,6 +13,8 @@ namespace Planeta
         public float ReliefExaggeration = 30f;
         public const float EarthRadiusM = 6371000f;
 
+        const float MinRedrawSeconds = 1f / 30f;
+        float _lastRedraw = float.NegativeInfinity;
         const int TexW = 360, TexH = 180;   // textura lat-lon que o shader lê; cada texel aponta para uma célula
         Material _mat;
         int[] _texClimate, _texOcean, _texV;   // por texel: célula do clima, célula do oceano, 4 vértices do oceano
@@ -218,7 +220,7 @@ namespace Planeta
                 for (int q = 0; q < 4; q++) _texV[4 * k + q] = ocean.CellVert[4 * oc + q];
                 _texW[4 * k] = (1 - fi) * (1 - fj); _texW[4 * k + 1] = fi * (1 - fj); _texW[4 * k + 2] = fi * fj; _texW[4 * k + 3] = (1 - fi) * fj;
             }
-            _lastDay = -1;
+            _lastDay = -1; _lastRedraw = float.NegativeInfinity;
             ClearKoppenModel();
         }
 
@@ -353,6 +355,11 @@ namespace Planeta
             SetLayer(layer);
             if (_texClimate == null) return;
             if (m.Day == _lastDay && layer == _lastLayer && m.HasAnnualMean == _lastAnnual) return;
+            // quando só o dia mudou, refaz a textura no máximo 30 vezes por segundo: a conta é toda da CPU (65 mil texels)
+            // e acima disso o olho não vê diferença; o retrato mais novo é desenhado no próximo quadro liberado
+            float now = Time.unscaledTime;
+            if (layer == _lastLayer && m.HasAnnualMean == _lastAnnual && now - _lastRedraw < MinRedrawSeconds) return;
+            _lastRedraw = now;
             _lastDay = m.Day; _lastLayer = layer; _lastAnnual = m.HasAnnualMean;
             float[] T = m.SurfaceT;
             float[] annual = m.HasAnnualMean ? m.AnnualMean : m.SurfaceT;
