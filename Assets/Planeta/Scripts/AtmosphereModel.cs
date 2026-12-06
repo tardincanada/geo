@@ -91,6 +91,18 @@ namespace Planeta
         /// </summary>
         public float CloudColdTau = 0f;
         /// <summary>
+        /// 1: água de nuvem prognóstica. A água condensada é uma variável própria (viaja com o vento, evapora, vira chuva):
+        /// fração e água da nuvem pela distribuição da água total dentro da célula (Smith 1990, largura pelo RhCloud),
+        /// chuva por autoconversão com coleta e Bergeron (Sundqvist 1989), e a nuvem reflete o sol e segura o
+        /// infravermelho conforme a água que tem (gotas e cristais pelo raio efetivo). Substitui o freeze-dry e a
+        /// nuvem fria nas nuvens das camadas. 0 = nuvens pela umidade relativa (como antes).
+        /// </summary>
+        public float CloudWater = 0f;
+        public float CwReLiq = 10f, CwReIce = 30f;       // raio efetivo das gotas e dos cristais (µm)
+        public float CwRhoLiq = 1000f, CwRhoIce = 917f;  // densidade do líquido e do gelo da nuvem (kg/m³): outros líquidos, outros valores
+        public float CwKLw = 1.3f;                       // absorção no infravermelho: k (m²/g) = CwKLw / raio (µm); 0,13 m²/g para gotas de 10 µm
+        public float CwAutoC0 = 1e-4f, CwQcrit = 3e-4f;  // autoconversão (Sundqvist): taxa (1/s) e água na nuvem onde a chuva começa (kg/kg)
+        /// <summary>
         /// Montanhas menores que a célula: as camadas de baixo perdem vento na proporção da área da célula com
         /// relevo acima delas (pela curva de altitudes do CubeTerrain), taxa = BlockScale · fração · |u| / lado da célula.
         /// Represa o ar frio atrás das cordilheiras e freia o vento. 0 = desligado.
@@ -220,6 +232,7 @@ namespace Planeta
         public static readonly float[] SigmaInt = { 0f, 0.05f, 0.14f, 0.26f, 0.42f, 0.60f, 0.77f, 0.90f, 1f };
         public const int Layers = 8;
         public static float SigmaMid(int k) => 0.5f * (SigmaInt[k] + SigmaInt[k + 1]);
+        public static float DSigmaOf(int k) => SigmaInt[k + 1] - SigmaInt[k];
 
         public readonly CubeGrid Grid;
         public readonly int NC, NV;
@@ -232,7 +245,7 @@ namespace Planeta
         public readonly Vector3[] Vel;        // m/s, camada * NV + vértice
         public readonly Vector4[] SfcDiag;    // por célula: Ts (K), radiação que sai no topo (W/m²), albedo da superfície, ar a 2 m (K)
         public readonly Vector4[] SfcDiag2;   // sol absorvido na superfície, infravermelho líquido, fluxo líquido para a superfície, sol refletido ao espaço
-        public readonly float[] PQ;           // ps * umidade específica, camada * NC + célula
+        public readonly float[] PQ;           // ps * umidade específica, camada * NC + célula; camadas Layers..2·Layers-1: ps * água de nuvem (CloudWater)
         public readonly Vector4[] SfcDiag3;   // chuva+neve (kg/m²/s), evaporação (kg/m²/s), cobertura de nuvens, água na coluna (kg/m²)
         public readonly Vector4[] Land;       // água no solo, neve, escoamento acumulado (kg/m²), temperatura da superfície (K)
         public readonly Vector3[] Stress;     // tensão do vento na superfície (N/m²) por vértice
@@ -287,7 +300,7 @@ namespace Planeta
             for (int c = 0; c < NC; c++) { SurfaceElevM[c] = terrain != null ? terrain.Surface(c) : 0f; SubgridStdM[c] = terrain != null ? terrain.SubgridStd(c) : 0f; }
             _block = new ComputeBuffer(Layers * grid.VertexCount, 4); _oro = new ComputeBuffer(NC, 8);
             Ps = new float[NC]; PT = new float[Layers * NC]; Vel = new Vector3[Layers * NV];
-            PQ = new float[Layers * NC]; SfcDiag3 = new Vector4[NC]; Land = new Vector4[NC];
+            PQ = new float[2 * Layers * NC]; SfcDiag3 = new Vector4[NC]; Land = new Vector4[NC];
             SfcDiag = new Vector4[NC]; SfcDiag2 = new Vector4[NC]; Stress = new Vector3[NV];
             InsolationTop = new float[NC]; SeaTempK = new float[NC]; SurfaceKind = new float[NC]; SeaIceH = new float[NC]; for (int i = 0; i < NC; i++) SeaIceH[i] = 1.5f;
             for (int c = 0; c < NC; c++)
@@ -301,7 +314,7 @@ namespace Planeta
             ComputeBuffer F3(int n) => new ComputeBuffer(n, 12);
             _ps0 = F(NC); _psA = F(NC); _psB = F(NC); _psC = F(NC);
             _pt0 = F(L * NC); _ptA = F(L * NC); _ptB = F(L * NC); _ptC = F(L * NC);
-            _pq0 = F(L * NC); _pqA = F(L * NC); _pqB = F(L * NC); _pqC = F(L * NC); _dpq = F(L * NC);
+            _pq0 = F(2 * L * NC); _pqA = F(2 * L * NC); _pqB = F(2 * L * NC); _pqC = F(2 * L * NC); _dpq = F(2 * L * NC);   // vapor e água de nuvem
             _land = new ComputeBuffer(NC, 16);
             _veg = new ComputeBuffer(3 * NC, 16); _vegBase = new ComputeBuffer(NC, 16);
             Veg = new Vector4[NC]; VegClim = new Vector4[NC];
@@ -465,6 +478,7 @@ namespace Planeta
                 }
             }
             Array.Clear(Vel, 0, Vel.Length);
+            Array.Clear(PQ, Layers * NC, Layers * NC);   // sem água de nuvem na partida
             _ps0.SetData(Ps); _pt0.SetData(PT); _v0.SetData(Vel); _pq0.SetData(PQ);
             for (int c = 0; c < NC; c++)
             {
@@ -539,7 +553,8 @@ namespace Planeta
                 PblSigma, PblRatePerDay / day, SpongePerDay / day,
                 HsT0, HsDTy, HsDThz, HsKaPerDay / day, HsKsPerDay / day, HsKfPerDay / day, HsSigmaB,
                 HeldSuarez ? 1f : 0f, CSnow, StableK, StableMin, KIce, BmTau, BmRh, ConvCloud, Visc4 * Mathf.Pow((float)(RadiusM / 6.371e6), 4f), DragScale, ReEvap, WinFrac, WinKappa, WinTauDry, VapPresN,
-                VegetationOn ? 1f : 0f, VegetationDynamic ? VegYears : 0f, VegGrassYears, VegLossYears, VegYearNo(), VegetationAnchored ? 1f : 0f, AlbBare, AlbGrass, AlbForest, AlbSnowOpen, AlbSnowForest, CloudCold, BlockScale, OroScale, OroLift, LtsCloud, FreezeDryQ, SeaZ0, PblHeat, BmEntrain, HeatDiag ? 1f : 0f, BmTopPure, BmOffFree, StrFrac, StrKappa, EvapScale, HsRad ? 1f : 0f, StrPresN, QAdvV, DryPresN, SeaHeatLogN, BmSrcDry, LtsRainMax, CloudMuK, LtsEis, CaoCloud, CloudDepth, ConvAlb, IceAlb, IceSat, IceSatSpan, CloudColdTau
+                VegetationOn ? 1f : 0f, VegetationDynamic ? VegYears : 0f, VegGrassYears, VegLossYears, VegYearNo(), VegetationAnchored ? 1f : 0f, AlbBare, AlbGrass, AlbForest, AlbSnowOpen, AlbSnowForest, CloudCold, BlockScale, OroScale, OroLift, LtsCloud, FreezeDryQ, SeaZ0, PblHeat, BmEntrain, HeatDiag ? 1f : 0f, BmTopPure, BmOffFree, StrFrac, StrKappa, EvapScale, HsRad ? 1f : 0f, StrPresN, QAdvV, DryPresN, SeaHeatLogN, BmSrcDry, LtsRainMax, CloudMuK, LtsEis, CaoCloud, CloudDepth, ConvAlb, IceAlb, IceSat, IceSatSpan, CloudColdTau,
+                CloudWater, CwReLiq, CwReIce, CwRhoLiq, CwRhoIce, CwKLw, CwAutoC0, CwQcrit
             };
         }
 
@@ -553,7 +568,8 @@ namespace Planeta
             "PblSigma", "PblRate", "SpongeRate",
             "HsT0", "HsDTy", "HsDThz", "HsKa", "HsKs", "HsKf", "HsSigmaB",
             null, "CSnow", "StableK", "StableMin", "KIce", "BmTau", "BmRh", "ConvCloud", "Visc4", "DragScale", "ReEvap", "WinFrac", "WinKappa", "WinTauDry", "VapPresN",
-            "VegOn", "VegYears", "VegGrassYears", "VegLossYears", "VegYearNo", "VegAnchor", "AlbBare", "AlbGrass", "AlbForest", "AlbSnowOpen", "AlbSnowForest", "CloudCold", "BlockScale", "OroScale", "OroLift", "LtsCloud", "FreezeDryQ", "SeaZ0", "PblHeat", "BmEntrain", "HeatDiag", "BmTopPure", "BmOffFree", "StrFrac", "StrKappa", "EvapScale", "HsRad", "StrPresN", "QAdvV", "DryPresN", "SeaHeatLogN", "BmSrcDry", "LtsRainMax", "CloudMuK", "LtsEis", "CaoCloud", "CloudDepth", "ConvAlb", "IceAlb", "IceSat", "IceSatSpan", "CloudColdTau"
+            "VegOn", "VegYears", "VegGrassYears", "VegLossYears", "VegYearNo", "VegAnchor", "AlbBare", "AlbGrass", "AlbForest", "AlbSnowOpen", "AlbSnowForest", "CloudCold", "BlockScale", "OroScale", "OroLift", "LtsCloud", "FreezeDryQ", "SeaZ0", "PblHeat", "BmEntrain", "HeatDiag", "BmTopPure", "BmOffFree", "StrFrac", "StrKappa", "EvapScale", "HsRad", "StrPresN", "QAdvV", "DryPresN", "SeaHeatLogN", "BmSrcDry", "LtsRainMax", "CloudMuK", "LtsEis", "CaoCloud", "CloudDepth", "ConvAlb", "IceAlb", "IceSat", "IceSatSpan", "CloudColdTau",
+            "CloudWater", "CwReLiq", "CwReIce", "CwRhoLiq", "CwRhoIce", "CwKLw", "CwAutoC0", "CwQcrit"
         };
 
         void RebuildCommands(float[] key)
