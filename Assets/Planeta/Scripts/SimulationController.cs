@@ -368,8 +368,8 @@ namespace Planeta
                 case Param.Obliquity:
                     float old = _model.ObliquityDeg;
                     _model.ObliquityDeg = Mathf.Clamp(old + axis * 10f * dt, 0f, 90f);
-                    // gira o eixo do globo junto com a inclinação
-                    _globeT.rotation = Quaternion.AngleAxis(-(_model.ObliquityDeg - old), Vector3.forward) * _globeT.rotation;
+                    // no monitor o eixo do globo inclina junto; no VR o globo fica parado (o eixo sempre em pé)
+                    if (!_vr) _globeT.rotation = Quaternion.AngleAxis(-(_model.ObliquityDeg - old), Vector3.forward) * _globeT.rotation;
                     break;
                 case Param.Co2:
                     _model.Co2Ppm = Mathf.Clamp(_model.Co2Ppm * Mathf.Pow(2f, axis * dt), 50f, 20000f);
@@ -387,7 +387,7 @@ namespace Planeta
         {
             if (!Ready) return;
             RestoreEarthParams();
-            if (_vr) _globeT.rotation = VrBaseRotation();
+            if (_vr) ResetVrOrientation();
             else _globeT.rotation = _scenario.Rotated ? GlobeBaseRotation() : Quaternion.Euler(0f, _globeT.eulerAngles.y, -_model.ObliquityDeg);
             _snap = null;
             _history.Clear();
@@ -399,7 +399,7 @@ namespace Planeta
             float old = _model.ObliquityDeg;
             // valores do cenário: os da Terra de hoje, ou os da época numa era
             _model.ObliquityDeg = DefObliquity;
-            _globeT.rotation = Quaternion.AngleAxis(-(_model.ObliquityDeg - old), Vector3.forward) * _globeT.rotation;
+            if (!_vr) _globeT.rotation = Quaternion.AngleAxis(-(_model.ObliquityDeg - old), Vector3.forward) * _globeT.rotation;
             _model.Eccentricity = DefEccentricity;
             _model.SolarConstant = DefSolar;
             _model.Co2Ppm = DefCo2;
@@ -417,7 +417,7 @@ namespace Planeta
         void HandleVR()
         {
             if (_xrStartTime < 0f) _xrStartTime = Time.time;
-            if (!_centered && Time.time - _xrStartTime > 0.5f && AppInput.HeadPose(out _, out _)) { Recenter(); _globeT.rotation = VrBaseRotation(); _centered = true; }
+            if (!_centered && Time.time - _xrStartTime > 0.5f && AppInput.HeadPose(out _, out _)) { Recenter(); ResetVrOrientation(); _centered = true; }
 
             var L = _input.Left; var R = _input.Right;
             _leftMarker.gameObject.SetActive(L.Valid);
@@ -433,7 +433,7 @@ namespace Planeta
                 if (R.SecondaryDown) _paused = !_paused;
                 if (L.PrimaryDown) NextParam(1);
             }
-            if (L.SecondaryDown) { Recenter(); _globeT.rotation = VrBaseRotation(); StopSpin(); }   // Y: à frente e com o norte para cima
+            if (L.SecondaryDown) { Recenter(); ResetVrOrientation(); }   // Y: à frente e com o norte para cima
             if (L.StickClickDown && !_editMode) ResetEarth();
             if (R.StickClickDown) CycleLight();
 
@@ -476,6 +476,7 @@ namespace Planeta
                 if (_grabR) DragSurface(_prevPosR, rw); else StopSpin();
             }
             else SpinFree();
+            if (_centered) ApplyVrOrientation();   // segue a cabeça mesmo parado (inclinação sempre em direção a quem olha)
             _grabL = gl; _grabR = gr;
             _prevRotL = lq; _prevRotR = rq;
             _prevPosL = lw; _prevPosR = rw;
@@ -508,11 +509,12 @@ namespace Planeta
             tilt *= DragGain;
 
             ApplySpin(yaw, tilt);
+            if (_vrTilt >= MaxTiltDeg || _vrTilt <= -MaxTiltDeg) tilt = 0f;
             _spinYaw = Mathf.Lerp(_spinYaw, yaw / dt, 0.5f);
             _spinTilt = Mathf.Lerp(_spinTilt, tilt / dt, 0.5f);
         }
 
-        const float DragGain = 3f;
+        const float DragGain = 5f;
         float _spinYaw, _spinTilt;   // giro livre depois de soltar (graus/s)
         void StopSpin() { _spinYaw = 0f; _spinTilt = 0f; }
 
@@ -536,20 +538,25 @@ namespace Planeta
             return Vector3.Cross(Vector3.up, f.normalized).normalized;
         }
 
+        // Orientação do globo no VR = dois ângulos: giro no eixo do planeta e inclinação do eixo em direção a
+        // quem olha. A inclinação é refeita a cada quadro na direção atual da cabeça, então o eixo nunca fica
+        // "de lado" para o jogador (andar em volta não deita o globo) e girar e inclinar nunca viram o mesmo
+        // movimento. A inclinação do eixo do planeta (menu) não mexe nisso.
+        float _vrSpin, _vrTilt;
+
         void ApplySpin(float yawDeg, float tiltDeg)
         {
-            var pole = PoleWorld();
-            _globeT.rotation = Quaternion.AngleAxis(yawDeg, pole) * _globeT.rotation;
-            if (Mathf.Abs(tiltDeg) > 1e-4f)
-            {
-                var ax = TiltAxis();
-                var q = Quaternion.AngleAxis(tiltDeg, ax);
-                // o eixo não deita além de MaxTiltDeg (deitado, girar e inclinar virariam o mesmo movimento)
-                if (Vector3.Angle(q * pole, Vector3.up) <= MaxTiltDeg || Vector3.Angle(q * pole, Vector3.up) < Vector3.Angle(pole, Vector3.up))
-                    _globeT.rotation = q * _globeT.rotation;
-                else _spinTilt = 0f;
-            }
+            _vrSpin = Mathf.Repeat(_vrSpin + yawDeg, 360f);
+            _vrTilt = Mathf.Clamp(_vrTilt + tiltDeg, -MaxTiltDeg, MaxTiltDeg);
+            ApplyVrOrientation();
         }
+
+        void ApplyVrOrientation()
+        {
+            _globeT.rotation = Quaternion.AngleAxis(_vrTilt, TiltAxis()) * Quaternion.AngleAxis(_vrSpin, Vector3.up) * VrBaseRotation();
+        }
+
+        void ResetVrOrientation() { _vrSpin = 0f; _vrTilt = 0f; StopSpin(); ApplyVrOrientation(); }
 
         /// <summary>Depois de soltar o grip o globo continua girando e desacelera aos poucos (~1,5 s).</summary>
         void SpinFree()
