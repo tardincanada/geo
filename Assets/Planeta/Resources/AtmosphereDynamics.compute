@@ -87,6 +87,7 @@ float CwInhom;              // nuvem real é desigual por dentro: reflete como u
 float CwIceFall;            // queda dos cristais de gelo: fator da velocidade de Heymsfield-Donner (1990), v = 3,29 (ρ q_gelo)^0,16 m/s;
                             // o gelo desce para a camada de baixo (pode sublimar lá) e só vira neve ao sair da de baixo; 0 desliga
 float CwDetrain;            // fração da água condensada pela convecção profunda que fica no topo da torre como nuvem (bigorna); 0 = tudo chove
+float SwMultiRef;           // 1: reflexões múltiplas do sol entre o chão e as nuvens (luz refletida pelo chão volta em parte para baixo)
 float CwAreaPow;            // camada grossa: a nuvem cobre mais área do que volume (cobertura = fração em volume ^ CwAreaPow; 1 = igual)
 float IceAlb;         // <1: nuvem baixa/média de gelo (fria) reflete menos que a de água líquida (cristais maiores)
 float ConvAlb;        // <1: cúmulos de chuva (ConvCloud) refletem menos que nuvem em camada (campo quebrado, não homogêneo)
@@ -726,6 +727,10 @@ void PhysicsCells(uint3 id : SV_DispatchThreadID)
     }
     float absFrac = AbsSwDry + AbsSwVap * pw / (pw + 15.0);
     float swSfcIn = sw * (1 - absFrac);
+    // reflexões múltiplas entre o chão e a atmosfera (nuvens): a luz que o chão reflete volta em parte (refl) para baixo,
+    // e só (1 − refl) dela sai para o espaço. Sobre neve e gelo, nuvem quase não clareia o planeta e o chão recebe mais sol.
+    float swUpEsc = 1;   // fração da luz refletida pelo chão que sai para o espaço
+    if (SwMultiRef > 0) { swSfcIn /= max(1 - refl * alb, 0.05); swUpEsc = 1 - refl; }
     float swSfc = swSfcIn * (1 - alb);
     float wsum = 0;
     [unroll] for (int k1 = 0; k1 < K; k1++) wsum += mass[k1] * (q[k1] + 1e-4);
@@ -1195,9 +1200,11 @@ void PhysicsCells(uint3 id : SV_DispatchThreadID)
         veg.y = min(veg.y, nat - veg.x);
         VegRW[c] = veg;
     }
-    SfcDiagW[NC + c] = float4(swSfc, lwNet, net, S * refl + swSfcIn * alb);
+    SfcDiagW[NC + c] = float4(swSfc, lwNet, net, S * refl + swSfcIn * alb * swUpEsc);
     SfcDiagW[2 * NC + c] = float4(precip, E, cloud, pw);
-    SfcDiagW[3 * NC + c] = float4(olrClr, S * RefClear + S * (1 - RefClear) * (1 - absFrac) * alb, cLow, cHigh);   // céu limpo: OLR e sol refletido; nuvens baixas e altas
+    float swClrSfc = S * (1 - RefClear) * (1 - absFrac) * alb;   // céu limpo: luz refletida pelo chão (antes das reflexões múltiplas)
+    if (SwMultiRef > 0) swClrSfc *= (1 - RefClear) / max(1 - RefClear * alb, 0.05);
+    SfcDiagW[3 * NC + c] = float4(olrClr, S * RefClear + swClrSfc, cLow, cHigh);   // céu limpo: OLR e sol refletido; nuvens baixas e altas
     AccW[c] += float4(oceanHeat, precip, E, runoff / Dt);
 }
 
