@@ -49,7 +49,7 @@ namespace Planeta
         public float CloudAlb = 0.32f;        // refletividade de uma cobertura total de nuvens (2026-12-04: 0,32 com RhCloudHigh 0,80, OLR e SW perto do CERES)
         public float AbsSwDry = 0.08f, AbsSwVap = 0.28f;   // calibrado contra o CERES (sol no chão 181 contra 187 W/m²)
         public float TauDry = 0.8f;           // infravermelho dos gases bem misturados com CO2 de 280 ppm (0,8 com DryPresN 1, 2026-12-04)
-        public float TauCo2PerLn = 0.2f;      // acréscimo por ln(CO2/280)
+        public float TauCo2PerLn = 0.24f;     // acréscimo por ln(CO2/280); 0,24 (2026-12-06): AMIP com CO2 x2 dá ~3,9 W/m² no topo (0,2 dava 3,3; real ~3,7-4)
         public float KappaVap = 0.04f;        // m²/kg de vapor (0,04 em 2026-12-04: o ar úmido perto do mar devolve o infravermelho real)
         public float CloudTau = 1.5f;
         public float RhCloud = 0.75f, RhCloudHigh = 0.80f, RhConv = 1.0f;   // RhConv 1: Manabe desligado (esquentava 500 hPa); baixas 0,75 com BmOffFree 1 (camada de baixo úmida como a real, 2026-12-05)
@@ -83,7 +83,13 @@ namespace Planeta
         /// <summary>Expoente do alargamento pela pressão na absorção do vapor fora da janela (0 desliga; 1 é o usual).</summary>
         public float VapPresN = 1f;   // 2026-12-04: com a faixa forte, evita que ela sature no alto úmido dos trópicos
         /// <summary>Nuvens frias são finas no infravermelho: a espessura óptica cai como (qsat(T)/qsat(0 °C))^CloudCold (0 = desligado).</summary>
-        public float CloudCold = 0f;
+        public float CloudCold = 0.5f;   // 2026-12-06: com a saturação no gelo, nuvens frias finas no IV (Ártico de inverno menos coberto de "cobertor")
+        /// <summary>
+        /// &gt;0: nuvem fria fina pela lei de Beer em vez da potência: emissividade (1 − e^(−τ0·r))/(1 − e^(−τ0)) com
+        /// r = qsat(T)/qsat(0 °C) e τ0 = CloudColdTau (espessura óptica de uma nuvem a 0 °C). A nuvem de água espessa
+        /// das latitudes médias continua quase negra até ~−10 °C; só as muito frias (inverno polar) afinam. 0 = usa CloudCold.
+        /// </summary>
+        public float CloudColdTau = 0f;
         /// <summary>
         /// Montanhas menores que a célula: as camadas de baixo perdem vento na proporção da área da célula com
         /// relevo acima delas (pela curva de altitudes do CubeTerrain), taxa = BlockScale · fração · |u| / lado da célula.
@@ -179,6 +185,10 @@ namespace Planeta
         /// <summary>Refletividade relativa da nuvem baixa/média de gelo: abaixo de −20 °C a nuvem vira gelo (cristais grandes,
         /// menos espessura óptica com a mesma água) e reflete menos. 1 = sem diferença de fase (antigo).</summary>
         public float IceAlb = 1f;
+        /// <summary>Saturação sobre gelo abaixo do congelamento (1) ou só sobre água (0, antigo). Pressão de vapor do gelo pela
+        /// Clausius-Clapeyron com o calor de fusão Lf (genérico para outros líquidos), fase mista linear em IceSatSpan kelvins.</summary>
+        public float IceSat = 1f;   // 2026-12-06: ligado (AMIP: UR polar 0,9 → 0,66, OLR 85N +12 W/m², topo +4,5 → +3,3)
+        public float IceSatSpan = 23f;
         public float EvapScale = 1f;
         /// <summary>Teste híbrido: o ar relaxa para o perfil do Held-Suarez em vez de receber a radiação (a superfície continua com a radiação). Só diagnóstico.</summary>
         public bool HsRad;
@@ -529,7 +539,7 @@ namespace Planeta
                 PblSigma, PblRatePerDay / day, SpongePerDay / day,
                 HsT0, HsDTy, HsDThz, HsKaPerDay / day, HsKsPerDay / day, HsKfPerDay / day, HsSigmaB,
                 HeldSuarez ? 1f : 0f, CSnow, StableK, StableMin, KIce, BmTau, BmRh, ConvCloud, Visc4 * Mathf.Pow((float)(RadiusM / 6.371e6), 4f), DragScale, ReEvap, WinFrac, WinKappa, WinTauDry, VapPresN,
-                VegetationOn ? 1f : 0f, VegetationDynamic ? VegYears : 0f, VegGrassYears, VegLossYears, VegYearNo(), VegetationAnchored ? 1f : 0f, AlbBare, AlbGrass, AlbForest, AlbSnowOpen, AlbSnowForest, CloudCold, BlockScale, OroScale, OroLift, LtsCloud, FreezeDryQ, SeaZ0, PblHeat, BmEntrain, HeatDiag ? 1f : 0f, BmTopPure, BmOffFree, StrFrac, StrKappa, EvapScale, HsRad ? 1f : 0f, StrPresN, QAdvV, DryPresN, SeaHeatLogN, BmSrcDry, LtsRainMax, CloudMuK, LtsEis, CaoCloud, CloudDepth, ConvAlb, IceAlb
+                VegetationOn ? 1f : 0f, VegetationDynamic ? VegYears : 0f, VegGrassYears, VegLossYears, VegYearNo(), VegetationAnchored ? 1f : 0f, AlbBare, AlbGrass, AlbForest, AlbSnowOpen, AlbSnowForest, CloudCold, BlockScale, OroScale, OroLift, LtsCloud, FreezeDryQ, SeaZ0, PblHeat, BmEntrain, HeatDiag ? 1f : 0f, BmTopPure, BmOffFree, StrFrac, StrKappa, EvapScale, HsRad ? 1f : 0f, StrPresN, QAdvV, DryPresN, SeaHeatLogN, BmSrcDry, LtsRainMax, CloudMuK, LtsEis, CaoCloud, CloudDepth, ConvAlb, IceAlb, IceSat, IceSatSpan, CloudColdTau
             };
         }
 
@@ -543,7 +553,7 @@ namespace Planeta
             "PblSigma", "PblRate", "SpongeRate",
             "HsT0", "HsDTy", "HsDThz", "HsKa", "HsKs", "HsKf", "HsSigmaB",
             null, "CSnow", "StableK", "StableMin", "KIce", "BmTau", "BmRh", "ConvCloud", "Visc4", "DragScale", "ReEvap", "WinFrac", "WinKappa", "WinTauDry", "VapPresN",
-            "VegOn", "VegYears", "VegGrassYears", "VegLossYears", "VegYearNo", "VegAnchor", "AlbBare", "AlbGrass", "AlbForest", "AlbSnowOpen", "AlbSnowForest", "CloudCold", "BlockScale", "OroScale", "OroLift", "LtsCloud", "FreezeDryQ", "SeaZ0", "PblHeat", "BmEntrain", "HeatDiag", "BmTopPure", "BmOffFree", "StrFrac", "StrKappa", "EvapScale", "HsRad", "StrPresN", "QAdvV", "DryPresN", "SeaHeatLogN", "BmSrcDry", "LtsRainMax", "CloudMuK", "LtsEis", "CaoCloud", "CloudDepth", "ConvAlb", "IceAlb"
+            "VegOn", "VegYears", "VegGrassYears", "VegLossYears", "VegYearNo", "VegAnchor", "AlbBare", "AlbGrass", "AlbForest", "AlbSnowOpen", "AlbSnowForest", "CloudCold", "BlockScale", "OroScale", "OroLift", "LtsCloud", "FreezeDryQ", "SeaZ0", "PblHeat", "BmEntrain", "HeatDiag", "BmTopPure", "BmOffFree", "StrFrac", "StrKappa", "EvapScale", "HsRad", "StrPresN", "QAdvV", "DryPresN", "SeaHeatLogN", "BmSrcDry", "LtsRainMax", "CloudMuK", "LtsEis", "CaoCloud", "CloudDepth", "ConvAlb", "IceAlb", "IceSat", "IceSatSpan", "CloudColdTau"
         };
 
         void RebuildCommands(float[] key)
@@ -674,6 +684,9 @@ namespace Planeta
         /// Temperatura do mar prescrita (°C, 12 meses, grade lat-lon; NOAA OISST), como nos testes
         /// "AMIP" de modelos de atmosfera. Depois o oceano do jogo assume esse papel (SetSeaTemperature).
         /// </summary>
+        /// <summary>Teste de sensibilidade: soma isto (K) ao mar aberto prescrito (o gelo marinho fica como está).</summary>
+        public float SstPlusK;
+
         public void SetObservedSst(NoaaField sst)
         {
             if (sst == null || sst.N != 12) { _sstMonths = null; return; }
@@ -694,7 +707,9 @@ namespace Planeta
                         float v = sst[m, rr * w + cc];
                         if (v != 0f) { sum += v; n++; }
                     }
-                    a[c] = 273.15f + (n > 0 ? (float)(sum / n) : -1.8f);
+                    float tC = n > 0 ? (float)(sum / n) : -1.8f;
+                    if (tC > -1.75f) tC += SstPlusK;   // teste de sensibilidade (Cess): o mar aberto esquenta, o gelo fica
+                    a[c] = 273.15f + tC;
                 }
                 _sstMonths[m] = a;
             }

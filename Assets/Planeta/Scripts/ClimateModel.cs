@@ -66,7 +66,13 @@ namespace Planeta
         /// Sob o gelo marinho a água de cima é doce e fria (haloclina) e quase não se mistura com a de lado:
         /// fração da difusão bloqueada numa aresta em que uma das células tem gelo.
         /// </summary>
-        public float IceDiffBlock = 0.7f;
+        public float IceDiffBlock = 0.95f;   // 2026-12-06: 0,7 deixava +25 W/m² chegarem sob o gelo a 85N (real 2-5) e o Ártico ficava sem gelo em setembro
+        /// <summary>
+        /// Idem para as correntes: sob o gelo a água quente que as correntes trazem passa por baixo da haloclina e quase
+        /// não chega à camada de cima (no Ártico real o calor do mar para o gelo é só ~2-5 W/m²). Fração bloqueada
+        /// do calor das correntes numa célula com gelo (0 = antigo).
+        /// </summary>
+        public float IceAdvBlock = 0.9f;   // 2026-12-06: com 0,95 na difusão, gelo de setembro no Norte 0 → 4,4 milhões de km² (real 3,6) no acoplado de 4 anos
         /// <summary>Largura extra do canal (graus de cada lado): a corrente circumpolar é mais larga que a faixa sem terra.</summary>
         public float ChannelWidenDeg = 6f;
         /// <summary>Depois da faixa bloqueada, a difusão volta aos poucos ao longo destes graus (sem degrau onde o calor se acumulava).</summary>
@@ -580,7 +586,7 @@ namespace Planeta
             if (ConservativeAdvection) Add(4f);   // só na chave quando ligada
             if (SeasonalMixedLayer) { Add(3f); Add(MldMinFrac); Add(MldShoalDays); Add(MldDeepenDays); Add(MldStratT); }   // só na chave quando ligada
             if (BasinSillM > 0f) { Add(2f); Add(BasinSillM); Add(BasinColdFrac); Add(BasinMaxFrac); }   // bacias no modo simples (só na chave quando ligado)
-            if (AtmosphereFluxes) { Add(1f); Add(OceanDiffusion); Add(ChannelBlock); Add(IceDiffBlock); Add(ChannelWidenDeg); Add(UpwellTAtm); Add(ChannelTaperDeg); Add(BasinSillM); if (ConsAtm) Add(4f); }   // só entra na chave quando ligado: não invalida as partidas salvas sem atmosfera
+            if (AtmosphereFluxes) { Add(1f); Add(OceanDiffusion); Add(ChannelBlock); Add(IceDiffBlock); if (IceAdvBlock > 0f) Add(IceAdvBlock + 10f); Add(ChannelWidenDeg); Add(UpwellTAtm); Add(ChannelTaperDeg); Add(BasinSillM); if (ConsAtm) Add(4f); }   // só entra na chave quando ligado: não invalida as partidas salvas sem atmosfera
             // relevo e mantos de gelo do início (os mantos mudam com o clima; a chave é a do planeta como começou)
             for (int i = 0; i < Count; i++) { Add(_lapse0[i]); h ^= (byte)((_ocean[i] ? 1 : 0) | (_ice0[i] > 100f ? 2 : 0)); h *= 16777619u; }
             return h;
@@ -844,6 +850,7 @@ namespace Planeta
                     float cOc = COcean * Math.Max(0.25f, _mixFrac[i]) * MixScale(i);
                     float oht = OceanHeatFactor * _carryFrac[i];
                     if (ConsAtm) { adv = _advC[i]; oht = 1f; }
+                    if (iceI && IceAdvBlock > 0f) adv *= 1f - IceAdvBlock;
                     float q = AtmHeat[i] + diff + COcean * (adv * oht + up);
                     if (Budget != null)
                     {
