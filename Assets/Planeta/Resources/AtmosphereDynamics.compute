@@ -73,6 +73,9 @@ float DryPresN;
 float SeaHeatLogN;
 float BmSrcDry;
 float LtsRainMax;
+float IceSat;         // 1: abaixo do congelamento a saturação é sobre gelo (mistura água/gelo entre 0 e IceSatSpan K abaixo); 0 = só água
+float IceSatSpan;     // largura (K) da faixa de fase mista: acima de Tf − IceSatSpan parte da nuvem ainda é água líquida
+float CloudColdTau;   // >0: nuvem fria fina pela lei de Beer: emissividade (1 − e^(−τ0·r))/(1 − e^(−τ0)), r = qsat(T)/qsat(0 °C); substitui CloudCold
 float IceAlb;         // <1: nuvem baixa/média de gelo (fria) reflete menos que a de água líquida (cristais maiores)
 float ConvAlb;        // <1: cúmulos de chuva (ConvCloud) refletem menos que nuvem em camada (campo quebrado, não homogêneo)
 float CloudDepth;     // >0: espessura óptica das nuvens baixas cresce com a espessura da camada nublada (sigma de referência)
@@ -444,6 +447,16 @@ void HeldSuarezVerts(uint3 id : SV_DispatchThreadID)
 float Qsat(float T, float p)
 {
     float es = 610.78 * exp(17.27 * (T - 273.15) / (T - 35.86));
+    // abaixo do congelamento o vapor condensa em gelo, cuja pressão de saturação é menor (Clausius-Clapeyron com o
+    // calor de fusão: e_gelo/e_água = exp(−Lf/Rv · (1/T − 1/Tf)), ~0,72 a −30 °C). Sem isso o ar frio (polos, alto
+    // da troposfera) guarda vapor e nuvens demais e segura o infravermelho: o Ártico ficava quente e o topo do modelo
+    // perdia ~40 W/m² de OLR nas latitudes altas. Fase mista linear de Tf a Tf − IceSatSpan (como no IFS/ECMWF).
+    if (IceSat > 0 && T < 273.15)
+    {
+        float rIce = exp(-Lf / Rv * (1.0 / T - 1.0 / 273.15));
+        float wLiq = saturate((T - (273.15 - IceSatSpan)) / max(IceSatSpan, 0.1));
+        es *= lerp(1.0, lerp(rIce, 1.0, wLiq), IceSat);
+    }
     return 0.622 * es / max(p - 0.378 * es, 0.1 * p);
 }
 
@@ -522,7 +535,12 @@ void PhysicsCells(uint3 id : SV_DispatchThreadID)
         cf[k0] = SigmaMid[k0] > 0.15 ? saturate((rh - rc) / (1 - rc)) : 0;
         cf[k0] *= cf[k0];
         if (FreezeDryQ > 0 && !high) cf[k0] *= clamp(q[k0] / FreezeDryQ, 0.15, 1.0);
-        cfLw[k0] = CloudCold > 0 && !high ? cf[k0] * pow(saturate(Qsat(T[k0], p[k0]) / Qsat(273.15, p[k0])), CloudCold) : cf[k0];
+        // nuvem fria tem pouca água (a água condensável cai com qsat): fina no infravermelho. Com CloudColdTau a emissividade
+        // segue a lei de Beer (nuvem de água espessa continua negra até bem abaixo de 0 °C; só a muito fria afina)
+        float rqs = saturate(Qsat(T[k0], p[k0]) / Qsat(273.15, p[k0]));
+        if (high) cfLw[k0] = cf[k0];
+        else if (CloudColdTau > 0) cfLw[k0] = cf[k0] * (1 - exp(-CloudColdTau * rqs)) / (1 - exp(-CloudColdTau));
+        else cfLw[k0] = CloudCold > 0 ? cf[k0] * pow(rqs, CloudCold) : cf[k0];
         if (high) cHigh = max(cHigh, cf[k0]); else { cLow = max(cLow, cf[k0]); dLowSum += cf[k0] * DSigma[k0]; tLowCf += cf[k0] * DSigma[k0] * T[k0]; }
         pw += q[k0] * mass[k0];
     }
