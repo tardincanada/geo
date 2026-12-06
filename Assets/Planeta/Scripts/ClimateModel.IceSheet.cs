@@ -259,7 +259,8 @@ namespace Planeta
                     }
                 }
             }
-            double dtY = years * speed;
+            // o escoamento só acelera junto com a tendência do balanço (antes, um ano de escoamento x1000 sem a neve x1000 afinava os mantos)
+            double dtY = years * (haveYear ? speed : 1.0);
             BandFlow(dtY);
             SumBands();
             if (_hBefore == null) _hBefore = new float[Count];
