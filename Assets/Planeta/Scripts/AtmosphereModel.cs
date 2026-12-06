@@ -47,12 +47,12 @@ namespace Planeta
         public float Lv = 2.501e6f, Ls = 2.834e6f, Lf = 3.34e5f, Rv = 461.5f;
         public float RefClear = 0.08f;        // sol refletido pelo ar limpo
         public float CloudAlb = 0.32f;        // refletividade de uma cobertura total de nuvens (2026-12-04: 0,32 com RhCloudHigh 0,80, OLR e SW perto do CERES)
-        public float AbsSwDry = 0.08f, AbsSwVap = 0.28f;   // calibrado contra o CERES (sol no chão 181 contra 187 W/m²)
-        public float TauDry = 0.8f;           // infravermelho dos gases bem misturados com CO2 de 280 ppm (0,8 com DryPresN 1, 2026-12-04)
+        public float AbsSwDry = 0.12f, AbsSwVap = 0.28f;   // calibrado contra o CERES; 0,12 com a água de nuvem e as reflexões múltiplas (sol no chão 187 contra 186 W/m², 2026-12-06)
+        public float TauDry = 1.0f;           // infravermelho dos gases bem misturados com CO2 de 280 ppm (1,0 com DryPresN 1 e faixa forte 0,4: OLR de céu limpo perto do CERES clr_t, 2026-12-06)
         public float TauCo2PerLn = 0.24f;     // acréscimo por ln(CO2/280); 0,24 (2026-12-06): AMIP com CO2 x2 dá ~3,9 W/m² no topo (0,2 dava 3,3; real ~3,7-4)
         public float KappaVap = 0.04f;        // m²/kg de vapor (0,04 em 2026-12-04: o ar úmido perto do mar devolve o infravermelho real)
         public float CloudTau = 1.5f;
-        public float RhCloud = 0.75f, RhCloudHigh = 0.80f, RhConv = 1.0f;   // RhConv 1: Manabe desligado (esquentava 500 hPa); baixas 0,75 com BmOffFree 1 (camada de baixo úmida como a real, 2026-12-05)
+        public float RhCloud = 0.80f, RhCloudHigh = 0.80f, RhConv = 1.0f;   // RhConv 1: Manabe desligado (esquentava 500 hPa); baixas 0,75 com BmOffFree 1 (camada de baixo úmida como a real, 2026-12-05)
         public float CdSea = 1.3e-3f, CdLand = 3e-3f, Gust = 2f;
         /// <summary>Multiplica o arrasto só no vento de baixo (calor e evaporação ficam com o coeficiente cheio).</summary>
         public float DragScale = 1f;
@@ -97,19 +97,19 @@ namespace Planeta
         /// infravermelho conforme a água que tem (gotas e cristais pelo raio efetivo). Substitui o freeze-dry e a
         /// nuvem fria nas nuvens das camadas. 0 = nuvens pela umidade relativa (como antes).
         /// </summary>
-        public float CloudWater = 0f;
-        public float CwReLiq = 10f, CwReIce = 30f;       // raio efetivo das gotas e dos cristais (µm)
+        public float CloudWater = 1f;   // 2026-12-06: padrão (lotes AMIP a-d contra o CERES com céu limpo)
+        public float CwReLiq = 14f, CwReIce = 30f;       // raio efetivo das gotas e dos cristais (µm); gotas 14 µm: média das nuvens baixas (MODIS)
         public float CwRhoLiq = 1000f, CwRhoIce = 917f;  // densidade do líquido e do gelo da nuvem (kg/m³): outros líquidos, outros valores
         public float CwKLw = 1.3f;                       // absorção no infravermelho: k (m²/g) = CwKLw / raio (µm); 0,13 m²/g para gotas de 10 µm
-        public float CwAutoC0 = 1e-4f, CwQcrit = 3e-4f;  // autoconversão (Sundqvist): taxa (1/s) e água na nuvem onde a chuva começa (kg/kg)
-        public float CwInhom = 0.7f;     // nuvem desigual por dentro reflete como homogênea de espessura x 0,7 (Cahalan 1994)
-        public float CwIceFall = 0f;     // queda do gelo da nuvem: fator da velocidade de Heymsfield-Donner (1 = fórmula, ~0,3-0,8 m/s); o gelo desce para a camada de baixo. 0 = só autoconversão
+        public float CwAutoC0 = 1e-4f, CwQcrit = 1.5e-4f;  // autoconversão (Sundqvist): taxa (1/s) e água na nuvem onde a chuva começa (kg/kg)
+        public float CwInhom = 0.35f;    // nuvem desigual por dentro reflete como homogênea de espessura x CwInhom (Cahalan 1994: ~0,7 numa camada fina; nas camadas grossas do modelo, menos)
+        public float CwIceFall = 0.5f;     // queda do gelo da nuvem: fator da velocidade de Heymsfield-Donner (1 = fórmula, ~0,3-0,8 m/s); o gelo desce para a camada de baixo. 0 = só autoconversão
         /// <summary>1: reflexões múltiplas do sol entre o chão e a atmosfera (nuvens). A luz refletida pelo chão volta em parte para
         /// baixo (refletividade da atmosfera) e só o resto sai para o espaço: sobre neve e gelo as nuvens clareiam pouco o planeta e o
         /// chão recebe mais sol (série geométrica, energia conservada). 0 = a luz refletida pelo chão sai toda (antes).</summary>
-        public float SwMultiRef = 0f;
-        public float CwDetrain = 0f;     // fração da água condensada na convecção profunda que fica no topo como nuvem (bigorna); 0 = tudo vira chuva
-        public float CwAreaPow = 1f;     // camadas grossas: cobertura = fração em volume ^ CwAreaPow (1 = igual; <1 = nuvem mais larga e fina)
+        public float SwMultiRef = 1f;
+        public float CwDetrain = 0.2f;     // fração da água condensada na convecção profunda que fica no topo como nuvem (bigorna); 0 = tudo vira chuva
+        public float CwAreaPow = 0.5f;     // camadas grossas: cobertura = fração em volume ^ CwAreaPow (1 = igual; <1 = nuvem mais larga e fina)
         /// <summary>
         /// Montanhas menores que a célula: as camadas de baixo perdem vento na proporção da área da célula com
         /// relevo acima delas (pela curva de altitudes do CubeTerrain), taxa = BlockScale · fração · |u| / lado da célula.
@@ -173,7 +173,7 @@ namespace Planeta
         ComputeBuffer _block, _oro;
         public float WinFrac = 0.12f, WinKappa = 0.1f, WinTauDry = 0.05f;
         /// <summary>Faixa forte do vapor no infravermelho: fração do espectro (0 desliga) e absorção (m²/kg). Leva o resfriamento para o meio da troposfera.</summary>
-        public float StrFrac = 0.3f, StrKappa = 1f;   // 2026-12-04: resfriamento a 500 hPa nas latitudes médias, tempestades do sul +25%
+        public float StrFrac = 0.4f, StrKappa = 1f;   // 2026-12-04: resfriamento a 500 hPa nas latitudes médias, tempestades do sul +25%; 0,4 em 2026-12-06 (OLR de céu limpo)
         /// <summary>Multiplica a evaporação da superfície (0 = atmosfera seca, para testes de diagnóstico).</summary>
         /// <summary>Expoente do alargamento pela pressão só na faixa forte do vapor (0 = linhas opacas até no alto).</summary>
         public float StrPresN = 0f;
@@ -192,10 +192,10 @@ namespace Planeta
         public float CloudMuK = 1f;
         /// <summary>1 = estratos pela inversão estimada (EIS = LTS − Γm·(z700 − zLCL), Wood-Bretherton 2006: nuvem baixa
         /// 0,06·EIS + 0,14) em vez da LTS; acerta os estratos do ar frio (latitudes altas). 0 = LTS (antigo).</summary>
-        public float LtsEis = 0f;
+        public float LtsEis = 1f;   // 2026-12-06: estratos do Peru e da Califórnia certos com a água de nuvem
         /// <summary>Nuvem baixa do ar frio sobre mar mais quente: CaoCloud · (0,5 + M/8), M = θ(TSM) − θ(800 hPa) (K).
         /// Pega os estratocúmulos do Oceano Austral e das saídas de ar frio, que a LTS não vê. 0 = desligado.</summary>
-        public float CaoCloud = 0f;
+        public float CaoCloud = 0.5f;
         /// <summary>Nuvens baixas espessas: a espessura óptica cresce com a espessura da camada nublada (Σ cobertura·Δσ),
         /// relativa a esta espessura de referência em sigma. Várias camadas nubladas (frentes) refletem mais. 0 = desligado.</summary>
         public float CloudDepth = 0f;

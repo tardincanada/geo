@@ -164,7 +164,7 @@ namespace Planeta
             atm.TauDry = Env("PLANETA_ATMOS_TAUDRY", atm.TauDry);
             Log($"atmosfera: viscosidade {atm.Visc} m²/s, hiperviscosidade {atm.Visc4} m⁴/s, esponja {atm.SpongePerDay}/dia, arrasto do vento x{atm.DragScale}");
             Log($"atmosfera: convecção Betts-Miller {atm.BmTau} s, nuvens de convecção x{atm.ConvCloud}");
-            Log($"nuvens: albedo {atm.CloudAlb}, UR baixas {atm.RhCloud} altas {atm.RhCloudHigh}, freeze-dry {atm.FreezeDryQ}, nuvem fria {atm.CloudCold} (Beer τ0 {atm.CloudColdTau}), água de nuvem {atm.CloudWater} (raio {atm.CwReLiq}/{atm.CwReIce} µm, kIV {atm.CwKLw}, chuva c0 {atm.CwAutoC0} qcrit {atm.CwQcrit}, desigual {atm.CwInhom}, área^{atm.CwAreaPow}, gelo cai x{atm.CwIceFall} (Heymsfield-Donner), bigorna {atm.CwDetrain}), reflexões múltiplas chão-nuvem {atm.SwMultiRef}, estratos {atm.LtsCloud}, absorção do sol {atm.AbsSwDry}/{atm.AbsSwVap}, montanhas {atm.BlockScale}");
+            Log($"nuvens: albedo {atm.CloudAlb}, UR baixas {atm.RhCloud} altas {atm.RhCloudHigh}, freeze-dry {atm.FreezeDryQ}, nuvem fria {atm.CloudCold} (Beer τ0 {atm.CloudColdTau}), água de nuvem {atm.CloudWater} (raio {atm.CwReLiq}/{atm.CwReIce} µm, kIV {atm.CwKLw}, chuva c0 {atm.CwAutoC0} qcrit {atm.CwQcrit}, desigual {atm.CwInhom}, área^{atm.CwAreaPow}, gelo cai x{atm.CwIceFall} (Heymsfield-Donner), bigorna {atm.CwDetrain}), reflexões múltiplas chão-nuvem {atm.SwMultiRef}, sol absorvido no ar {atm.AbsSwDry}/{atm.AbsSwVap}, estratos EIS {atm.LtsEis}, ar frio sobre mar {atm.CaoCloud}, estratos {atm.LtsCloud}, absorção do sol {atm.AbsSwDry}/{atm.AbsSwVap}, montanhas {atm.BlockScale}");
             atm.Setup();
             if (Environment.GetEnvironmentVariable("PLANETA_ATMOS_VEG") == "1")
             {
