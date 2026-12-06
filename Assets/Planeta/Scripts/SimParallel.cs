@@ -13,7 +13,7 @@ namespace Planeta
     /// núcleos, e todos esquentavam. Aqui cada laço vira alguns blocos contíguos por núcleo, num número limitado de núcleos.
     /// O resultado é idêntico (cada célula é calculada do mesmo jeito; nenhuma soma é dividida entre blocos).
     ///
-    /// Threads: PLANETA_THREADS (variável de ambiente) ou o padrão, metade dos núcleos lógicos (no máximo 8).
+    /// Threads: PLANETA_THREADS (variável de ambiente) ou o padrão, metade dos núcleos lógicos (no máximo 4).
     /// </summary>
     public static class SimParallel
     {
@@ -33,7 +33,9 @@ namespace Planeta
         static int DefaultThreads()
         {
             if (int.TryParse(Environment.GetEnvironmentVariable("PLANETA_THREADS"), out int n) && n > 0) return n;
-            return Math.Max(1, Math.Min(8, Environment.ProcessorCount / 2));
+            // 4 bastam: no PC do Guilherme (Ryzen 7700X, 16 threads) o equilíbrio do oceano andou no mesmo ritmo com 4, 6 e 8
+            // (o passo do clima, que é serial, pesa tanto quanto o oceano), e cada núcleo a menos é potência a menos
+            return Math.Max(1, Math.Min(4, Environment.ProcessorCount / 2));
         }
 
         /// <summary>Blocos por núcleo: mais de um equilibra a carga (células de terra saem quase de graça).</summary>
