@@ -55,7 +55,7 @@ namespace Planeta
                 tm.fontStyle = l.Kind == Kind.Continent || l.Kind == Kind.Ocean ? FontStyle.Bold : (l.Kind == Kind.Sea ? FontStyle.Italic : FontStyle.Normal);
                 tm.color = ColorOf(l.Kind);
                 // altura das letras em unidades do globo (raio = 1); como no painel, characterSize = altura * 10 / fontSize
-                float h = l.Kind == Kind.Continent || l.Kind == Kind.Ocean ? 0.05f : 0.032f;
+                float h = l.Kind == Kind.Continent || l.Kind == Kind.Ocean ? 0.05f : 0.04f;
                 tm.characterSize = h * 10f / tm.fontSize;
                 var mr = go.GetComponent<MeshRenderer>();
                 mr.sharedMaterial = _font.material;
@@ -145,8 +145,8 @@ namespace Planeta
                 new Label("antartida", -80f, 30f, Kind.Continent),
                 new Label("oceano_pacifico", 0f, -150f, Kind.Ocean),
                 new Label("oceano_pacifico", 20f, 165f, Kind.Ocean),
-                new Label("oceano_atlantico", 25f, -40f, Kind.Ocean),
-                new Label("oceano_atlantico", -25f, -15f, Kind.Ocean),
+                new Label("atlantico_norte", 25f, -40f, Kind.Ocean),
+                new Label("atlantico_sul", -25f, -15f, Kind.Ocean),
                 new Label("oceano_indico", -20f, 80f, Kind.Ocean),
                 new Label("oceano_antartico", -62f, -60f, Kind.Ocean),
                 new Label("oceano_artico", 84f, 0f, Kind.Ocean),
@@ -180,7 +180,7 @@ namespace Planeta
             ["pangeia"] = new[]
             {
                 new Label("pangeia", 5f, -5f, Kind.Continent),
-                new Label("laurasia", 50f, 40f, Kind.Continent),
+                new Label("laurasia", 40f, 18f, Kind.Continent),
                 new Label("gondwana", -45f, 15f, Kind.Continent),
                 new Label("oceano_pantalassa", 0f, -120f, Kind.Ocean),
                 new Label("oceano_pantalassa", 15f, 160f, Kind.Ocean),
@@ -230,8 +230,8 @@ namespace Planeta
                 new Label("groenlandia", 67f, -15f, Kind.Region),
                 new Label("oceano_pacifico", 10f, -150f, Kind.Ocean),
                 new Label("oceano_pacifico", 10f, 170f, Kind.Ocean),
-                new Label("oceano_atlantico", 25f, -45f, Kind.Ocean),
-                new Label("oceano_atlantico", -30f, -15f, Kind.Ocean),
+                new Label("atlantico_norte", 25f, -45f, Kind.Ocean),
+                new Label("atlantico_sul", -30f, -15f, Kind.Ocean),
                 new Label("oceano_indico", -25f, 75f, Kind.Ocean),
                 new Label("oceano_artico", 85f, 0f, Kind.Ocean),
                 new Label("mar_de_tetis", 12f, 52f, Kind.Sea),
@@ -258,8 +258,8 @@ namespace Planeta
                 new Label("doggerland", 55f, 3f, Kind.Region),
                 new Label("oceano_pacifico", 0f, -150f, Kind.Ocean),
                 new Label("oceano_pacifico", 20f, 165f, Kind.Ocean),
-                new Label("oceano_atlantico", 25f, -40f, Kind.Ocean),
-                new Label("oceano_atlantico", -25f, -15f, Kind.Ocean),
+                new Label("atlantico_norte", 25f, -40f, Kind.Ocean),
+                new Label("atlantico_sul", -25f, -15f, Kind.Ocean),
                 new Label("oceano_indico", -20f, 80f, Kind.Ocean),
                 new Label("oceano_antartico", -60f, -60f, Kind.Ocean),
                 new Label("mar_mediterraneo", 35.5f, 18f, Kind.Sea),

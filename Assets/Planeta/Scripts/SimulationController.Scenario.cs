@@ -196,10 +196,11 @@ namespace Planeta
             if (_scenario.Type == Scenario.Kind.Era && _scenario.Era != null)
             {
                 var e = _scenario.Era;
-                ui.Text(new Rect(a.x, y, a.width, 12f),
-                    $"{e.When}. {e.Note}\nCO2 {F(e.Co2Ppm, "0")} ppm · Sol {F(e.SolarConstant, "0")} W/m² · dia de {F(e.DayHours, "0.0")} h",
-                    2.8f, UiPanel.TextCol, TextAnchor.UpperLeft);
-                y += 12f;
+                // uma ideia por linha: as frases longas passavam da borda do painel
+                ui.Text(new Rect(a.x, y, a.width, 15f),
+                    $"{e.When}.\n{e.Note}\nCO2 {F(e.Co2Ppm, "0")} ppm · Sol {F(e.SolarConstant, "0")} W/m² · dia de {F(e.DayHours, "0.0")} h",
+                    2.7f, UiPanel.TextCol, TextAnchor.UpperLeft);
+                y += 15f;
             }
 
             ui.Text(new Rect(a.x, y, a.width, 5f), "Mover o eixo: o ponto escolhido vira um polo", 3.0f, UiPanel.TextDim);

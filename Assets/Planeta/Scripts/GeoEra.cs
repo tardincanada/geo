@@ -53,14 +53,14 @@ namespace Planeta
         public static readonly GeoEra[] All =
         {
             new GeoEra { Id = "pangeia", Name = "Pangeia", When = "250 milhões de anos (Triássico)", AgeMa = 250, Resource = "paleo_250",
-                Co2Ppm = 1500f, DayHours = 22.8f, Note = "Um supercontinente só, interior seco, sem gelo nos polos." },
+                Co2Ppm = 1500f, DayHours = 22.8f, Note = "Um só supercontinente, interior seco, polos sem gelo." },
             new GeoEra { Id = "cretaceo", Name = "Cretáceo", When = "90 milhões de anos", AgeMa = 90, Resource = "paleo_090",
-                Co2Ppm = 1000f, DayHours = 23.4f, Note = "Mar alto e quente; mar raso no meio da América do Norte." },
+                Co2Ppm = 1000f, DayHours = 23.4f, Note = "Mar alto; um mar raso corta a América do Norte." },
             new GeoEra { Id = "eoceno", Name = "Eoceno", When = "50 milhões de anos", AgeMa = 50, Resource = "paleo_050",
                 Co2Ppm = 1500f, DayHours = 23.6f, Note = "Estufa: Antártida sem gelo, Índia chegando à Ásia." },
             new GeoEra { Id = "glacial", Name = "Era glacial", When = "21 mil anos (Último Máximo Glacial)", AgeMa = 0.021, Resource = "paleo_lgm",
                 Co2Ppm = 190f, DayHours = 24f, ObliquityDeg = 22.949f, Eccentricity = 0.018994f, PerihelionLonDeg = 294.42f,
-                Note = "Mantos de gelo no Canadá e na Europa, mar 120 m mais baixo." },
+                Note = "Gelo sobre o Canadá e a Europa; mar 120 m mais baixo." },
         };
 
         public static GeoEra Find(string id)
