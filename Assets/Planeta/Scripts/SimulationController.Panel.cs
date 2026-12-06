@@ -46,6 +46,13 @@ namespace Planeta
             _labels.Init(font, _cam);
             lg.SetActive(false);
 
+            // linhas de latitude e meridianos (opcionais, aba Camadas)
+            var gg = new GameObject("Linhas de latitude");
+            gg.transform.SetParent(_globeT, false);
+            _grid = gg.AddComponent<GlobeGrid>();
+            _grid.Init(new Material(Shader.Find("Planeta/Unlit")));
+            gg.SetActive(false);
+
             var go = new GameObject("Painel");
             _panel = go.AddComponent<UiPanel>();
             _panel.Width = 110f; _panel.Height = 160f;
@@ -363,6 +370,8 @@ namespace Planeta
 
         GlobeLabels _labels;
         bool _showNames;
+        GlobeGrid _grid;
+        bool _showGrid;
 
         /// <summary>Liga ou desliga os nomes de continentes, oceanos, mares e cordilheiras (os da época, numa era).</summary>
         void SetShowNames(bool on)
@@ -385,7 +394,12 @@ namespace Planeta
                 if (ui.Button(new Rect(a.x + col * (lbw + 1f), y + row * 7.3f, lbw, 6.6f), LayerNames[i], (int)_layer == i, 2.8f)) _layer = (DataLayer)i;
             }
             y += rowsN * 7.3f;
-            if (ui.Button(new Rect(a.x, y, a.width, 6.6f), _showNames ? "Nomes no globo: ligados" : "Nomes no globo: desligados", _showNames, 2.8f)) SetShowNames(!_showNames);
+            if (ui.Button(new Rect(a.x, y, lbw, 6.6f), _showNames ? "Nomes: ligados" : "Nomes: desligados", _showNames, 2.8f)) SetShowNames(!_showNames);
+            if (ui.Button(new Rect(a.x + lbw + 1f, y, lbw, 6.6f), _showGrid ? "Latitudes: ligadas" : "Latitudes: desligadas", _showGrid, 2.8f))
+            {
+                _showGrid = !_showGrid;
+                _grid.gameObject.SetActive(_showGrid);
+            }
             y += 7.3f;
             y += 2f;
             if ((_layer == DataLayer.KoppenObserved && _globe.HasKoppen) || ((_layer == DataLayer.KoppenModel || _layer == DataLayer.KoppenChange) && _globe.HasKoppenModel)) y = DrawKoppenLegend(ui, a, y);
