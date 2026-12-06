@@ -358,11 +358,17 @@ namespace Planeta
 
         // ---------- Parâmetros ----------
 
+        float _adjustHeld; int _adjustFrame = -10;
         void AdjustParam(float axis, float dt) => AdjustParam(_param, axis, dt);
 
         void AdjustParam(Param param, float axis, float dt)
         {
             if (Mathf.Abs(axis) < 0.15f || !Ready) return;
+            // segurando o stick/tecla/botão o ajuste acelera: 1x no começo, até 4x depois de ~1,5 s
+            if (Time.frameCount - _adjustFrame > 1) _adjustHeld = 0f;
+            if (_adjustFrame != Time.frameCount) _adjustHeld += dt;
+            _adjustFrame = Time.frameCount;
+            axis *= 1f + 3f * Mathf.Clamp01(_adjustHeld / 1.5f);
             switch (param)
             {
                 case Param.Obliquity:
