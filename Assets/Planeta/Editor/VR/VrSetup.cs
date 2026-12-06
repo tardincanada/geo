@@ -111,6 +111,15 @@ namespace Planeta
                 }
             }
 
+            // 5) DirectX 11: com o pipeline padrão (built-in), o OpenXR em DirectX 12 desenha só o olho esquerdo, invertido
+            var apis = PlayerSettings.GetGraphicsAPIs(BuildTarget.StandaloneWindows64);
+            if (PlayerSettings.GetUseDefaultGraphicsAPIs(BuildTarget.StandaloneWindows64) || apis.Length == 0 || apis[0] != UnityEngine.Rendering.GraphicsDeviceType.Direct3D11)
+            {
+                PlayerSettings.SetUseDefaultGraphicsAPIs(BuildTarget.StandaloneWindows64, false);
+                PlayerSettings.SetGraphicsAPIs(BuildTarget.StandaloneWindows64, new[] { UnityEngine.Rendering.GraphicsDeviceType.Direct3D11 });
+                Debug.Log("[VrSetup] vídeo: DirectX 11");
+            }
+
             AssetDatabase.SaveAssets();
             Debug.Log("[VrSetup] pronto");
         }
