@@ -84,6 +84,7 @@ float CwRhoLiq, CwRhoIce;   // densidade do líquido e do gelo da nuvem (kg/m³)
 float CwKLw;                // absorção no infravermelho: k (m²/g) = CwKLw / raio (µm)
 float CwAutoC0, CwQcrit;    // autoconversão: taxa (1/s) e água dentro da nuvem a partir da qual chove (kg/kg)
 float CwInhom;              // nuvem real é desigual por dentro: reflete como uma homogênea de espessura x CwInhom (Cahalan 1994: ~0,7)
+float CwIceFall;            // velocidade de queda dos cristais de gelo (m/s): o gelo da nuvem cai e sai da camada (0 desliga)
 float CwAreaPow;            // camada grossa: a nuvem cobre mais área do que volume (cobertura = fração em volume ^ CwAreaPow; 1 = igual)
 float IceAlb;         // <1: nuvem baixa/média de gelo (fria) reflete menos que a de água líquida (cristais maiores)
 float ConvAlb;        // <1: cúmulos de chuva (ConvCloud) refletem menos que nuvem em camada (campo quebrado, não homogêneo)
@@ -882,6 +883,12 @@ void PhysicsCells(uint3 id : SV_DispatchThreadID)
             float qin = qw[kau] / max(cf[kau], 0.02);
             float xr = qin * fbf / CwQcrit;
             float rate = CwAutoC0 * fco * fbf * (1 - exp(-xr * xr));
+            // cristais de gelo caem (~0,5-1 m/s): a parte gelada da nuvem sai da camada em espessura / velocidade
+            if (CwIceFall > 0)
+            {
+                float dzk = Rd * T[kau] / Grav * DSigma[kau] / SigmaMid[kau];
+                rate += (1 - LiqFrac(T[kau])) * CwIceFall / dzk;
+            }
             float dqau = qw[kau] * (1 - exp(-rate * Dt));
             qw[kau] -= dqau;
             rain += dqau * mass[kau];
