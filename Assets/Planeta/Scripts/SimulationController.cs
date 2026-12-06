@@ -311,7 +311,7 @@ namespace Planeta
             _sun.position = _globeT.position + sunWorld * 60f;
             _sun.gameObject.SetActive(ShadeMode == 0);
 
-            if (_showGrid) _grid.SetObliquity(_model.ObliquityDeg);
+            if (_showGrid) { _grid.SetObliquity(_model.ObliquityDeg); _grid.transform.localRotation = Quaternion.Inverse(_frameQ); }
             PlacePanel();
             DrawPanel();
             UpdatePickMarker();

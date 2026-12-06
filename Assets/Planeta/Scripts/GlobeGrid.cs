@@ -7,7 +7,7 @@ namespace Planeta
     /// Linhas de latitude (a cada 15°) e meridianos (a cada 30°) sobre o globo, opcionais (aba Camadas).
     /// Equador, trópicos e círculos polares mais fortes; os trópicos e círculos seguem a inclinação do
     /// eixo do planeta (obliquidade), então mudam quando o jogador muda a inclinação.
-    /// Fica na geografia do globo (filho do globo, coordenadas da malha).
+    /// Segue o eixo físico do planeta (no cenário de novo polo, as latitudes são as do novo eixo).
     /// </summary>
     public class GlobeGrid : MonoBehaviour
     {
@@ -33,6 +33,7 @@ namespace Planeta
 
             for (int lat = -75; lat <= 75; lat += 15) Circle(v, c, idx, lat, lat == 0 ? equator : faint);
             float ob = Mathf.Abs(obliquityDeg);
+            if (ob > 90f) ob = 180f - ob;   // eixo além de 90° (rotação retrógrada): mesma geometria das estações
             if (ob > 0.5f && ob < 89.5f)
             {
                 Circle(v, c, idx, ob, special); Circle(v, c, idx, -ob, special);              // trópicos
