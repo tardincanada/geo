@@ -438,6 +438,8 @@ namespace Planeta
                 else if (R.Stick.x < -0.7f) { _speedIndex = Mathf.Max(_speedIndex - 1, 0); _stickCooldown = 0.35f; }
             }
             if (!_editMode) AdjustParam(L.Stick.x, Time.deltaTime);
+            // stick esquerdo para cima/baixo: sobe ou desce o painel (35 cm/s), em qualquer modo
+            if (Mathf.Abs(L.Stick.y) > 0.3f) _panelYOffset = Mathf.Clamp(_panelYOffset + L.Stick.y * 0.35f * Time.deltaTime, -0.8f, 0.8f);
 
             // editando, o grip direito inverte a ferramenta: só o esquerdo segura o globo
             if (_editMode) R.Grip = false;

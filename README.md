@@ -54,6 +54,7 @@ Ainda faltam no oceano: salinidade e circulação profunda (AMOC) e o El Niño. 
 | Stick esquerdo para os lados | Setas esquerda/direita | Ajustar o parâmetro |
 | Clique no stick direito | F | Iluminação: automática, dia e noite, média do dia, luz total |
 | Y | C | Recentralizar o globo à frente |
+| Stick esquerdo para cima/baixo | | Subir / descer o painel |
 | Clique no stick esquerdo | R | Voltar à Terra atual |
 
 Ao abrir, o modelo roda 6 anos simulados em segundo plano para equilibrar o clima (alguns segundos).

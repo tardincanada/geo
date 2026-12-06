@@ -66,6 +66,9 @@ namespace Planeta
 
         // ---------- Posição do painel ----------
 
+        /// <summary>Altura extra do painel no VR (metros), ajustada pelo stick esquerdo para cima/baixo.</summary>
+        float _panelYOffset;
+
         void PlacePanel()
         {
             _panel.gameObject.SetActive(_panelVisible);
@@ -82,8 +85,9 @@ namespace Planeta
                 var left = -Vector3.Cross(Vector3.up, f);
                 float unit = 0.0042f;   // 110 unidades = 46 cm de largura
                 float r = _globeT.lossyScale.x;
-                var pos = _globeT.position + left * (r * 1.2f + W * unit * 0.5f + 0.04f) - f * 0.08f;
-                var look = pos - head; look.y = 0f;
+                var pos = _globeT.position + left * (r * 1.2f + W * unit * 0.5f + 0.04f) - f * 0.08f + Vector3.up * _panelYOffset;
+                // virado para os olhos, inclusive na vertical: acima ou abaixo da vista ele se inclina para a cabeça
+                var look = pos - head;
                 _panel.transform.SetPositionAndRotation(pos, Quaternion.LookRotation(look.sqrMagnitude > 1e-4f ? look.normalized : f, Vector3.up));
                 _panel.transform.localScale = Vector3.one * unit;
                 _panelScreenFraction = 0f;
