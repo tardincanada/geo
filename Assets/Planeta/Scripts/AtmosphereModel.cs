@@ -179,6 +179,10 @@ namespace Planeta
         /// <summary>Refletividade relativa da nuvem baixa/média de gelo: abaixo de −20 °C a nuvem vira gelo (cristais grandes,
         /// menos espessura óptica com a mesma água) e reflete menos. 1 = sem diferença de fase (antigo).</summary>
         public float IceAlb = 1f;
+        /// <summary>Saturação sobre gelo abaixo do congelamento (1) ou só sobre água (0, antigo). Pressão de vapor do gelo pela
+        /// Clausius-Clapeyron com o calor de fusão Lf (genérico para outros líquidos), fase mista linear em IceSatSpan kelvins.</summary>
+        public float IceSat = 0f;
+        public float IceSatSpan = 23f;
         public float EvapScale = 1f;
         /// <summary>Teste híbrido: o ar relaxa para o perfil do Held-Suarez em vez de receber a radiação (a superfície continua com a radiação). Só diagnóstico.</summary>
         public bool HsRad;
@@ -529,7 +533,7 @@ namespace Planeta
                 PblSigma, PblRatePerDay / day, SpongePerDay / day,
                 HsT0, HsDTy, HsDThz, HsKaPerDay / day, HsKsPerDay / day, HsKfPerDay / day, HsSigmaB,
                 HeldSuarez ? 1f : 0f, CSnow, StableK, StableMin, KIce, BmTau, BmRh, ConvCloud, Visc4 * Mathf.Pow((float)(RadiusM / 6.371e6), 4f), DragScale, ReEvap, WinFrac, WinKappa, WinTauDry, VapPresN,
-                VegetationOn ? 1f : 0f, VegetationDynamic ? VegYears : 0f, VegGrassYears, VegLossYears, VegYearNo(), VegetationAnchored ? 1f : 0f, AlbBare, AlbGrass, AlbForest, AlbSnowOpen, AlbSnowForest, CloudCold, BlockScale, OroScale, OroLift, LtsCloud, FreezeDryQ, SeaZ0, PblHeat, BmEntrain, HeatDiag ? 1f : 0f, BmTopPure, BmOffFree, StrFrac, StrKappa, EvapScale, HsRad ? 1f : 0f, StrPresN, QAdvV, DryPresN, SeaHeatLogN, BmSrcDry, LtsRainMax, CloudMuK, LtsEis, CaoCloud, CloudDepth, ConvAlb, IceAlb
+                VegetationOn ? 1f : 0f, VegetationDynamic ? VegYears : 0f, VegGrassYears, VegLossYears, VegYearNo(), VegetationAnchored ? 1f : 0f, AlbBare, AlbGrass, AlbForest, AlbSnowOpen, AlbSnowForest, CloudCold, BlockScale, OroScale, OroLift, LtsCloud, FreezeDryQ, SeaZ0, PblHeat, BmEntrain, HeatDiag ? 1f : 0f, BmTopPure, BmOffFree, StrFrac, StrKappa, EvapScale, HsRad ? 1f : 0f, StrPresN, QAdvV, DryPresN, SeaHeatLogN, BmSrcDry, LtsRainMax, CloudMuK, LtsEis, CaoCloud, CloudDepth, ConvAlb, IceAlb, IceSat, IceSatSpan
             };
         }
 
@@ -543,7 +547,7 @@ namespace Planeta
             "PblSigma", "PblRate", "SpongeRate",
             "HsT0", "HsDTy", "HsDThz", "HsKa", "HsKs", "HsKf", "HsSigmaB",
             null, "CSnow", "StableK", "StableMin", "KIce", "BmTau", "BmRh", "ConvCloud", "Visc4", "DragScale", "ReEvap", "WinFrac", "WinKappa", "WinTauDry", "VapPresN",
-            "VegOn", "VegYears", "VegGrassYears", "VegLossYears", "VegYearNo", "VegAnchor", "AlbBare", "AlbGrass", "AlbForest", "AlbSnowOpen", "AlbSnowForest", "CloudCold", "BlockScale", "OroScale", "OroLift", "LtsCloud", "FreezeDryQ", "SeaZ0", "PblHeat", "BmEntrain", "HeatDiag", "BmTopPure", "BmOffFree", "StrFrac", "StrKappa", "EvapScale", "HsRad", "StrPresN", "QAdvV", "DryPresN", "SeaHeatLogN", "BmSrcDry", "LtsRainMax", "CloudMuK", "LtsEis", "CaoCloud", "CloudDepth", "ConvAlb", "IceAlb"
+            "VegOn", "VegYears", "VegGrassYears", "VegLossYears", "VegYearNo", "VegAnchor", "AlbBare", "AlbGrass", "AlbForest", "AlbSnowOpen", "AlbSnowForest", "CloudCold", "BlockScale", "OroScale", "OroLift", "LtsCloud", "FreezeDryQ", "SeaZ0", "PblHeat", "BmEntrain", "HeatDiag", "BmTopPure", "BmOffFree", "StrFrac", "StrKappa", "EvapScale", "HsRad", "StrPresN", "QAdvV", "DryPresN", "SeaHeatLogN", "BmSrcDry", "LtsRainMax", "CloudMuK", "LtsEis", "CaoCloud", "CloudDepth", "ConvAlb", "IceAlb", "IceSat", "IceSatSpan"
         };
 
         void RebuildCommands(float[] key)
@@ -674,6 +678,9 @@ namespace Planeta
         /// Temperatura do mar prescrita (°C, 12 meses, grade lat-lon; NOAA OISST), como nos testes
         /// "AMIP" de modelos de atmosfera. Depois o oceano do jogo assume esse papel (SetSeaTemperature).
         /// </summary>
+        /// <summary>Teste de sensibilidade: soma isto (K) ao mar aberto prescrito (o gelo marinho fica como está).</summary>
+        public float SstPlusK;
+
         public void SetObservedSst(NoaaField sst)
         {
             if (sst == null || sst.N != 12) { _sstMonths = null; return; }
@@ -694,7 +701,9 @@ namespace Planeta
                         float v = sst[m, rr * w + cc];
                         if (v != 0f) { sum += v; n++; }
                     }
-                    a[c] = 273.15f + (n > 0 ? (float)(sum / n) : -1.8f);
+                    float tC = n > 0 ? (float)(sum / n) : -1.8f;
+                    if (tC > -1.75f) tC += SstPlusK;   // teste de sensibilidade (Cess): o mar aberto esquenta, o gelo fica
+                    a[c] = 273.15f + tC;
                 }
                 _sstMonths[m] = a;
             }
