@@ -2,13 +2,15 @@
 
 Uso: EARTHDATA_TOKEN=... python Tools/fetch_ceres.py [arquivo_nc_já_baixado]
 Saída: int16 little-endian, valor*10, ordem [campo][mês][célula] na malha do cubo N=48 (a do clima/atmosfera);
-campos: nuvens (%), SW refletido no topo, OLR, sol no topo, SW que chega ao chão (W/m²). Só para o validador interno.
+campos: nuvens (%), SW refletido no topo, OLR, sol no topo, SW que chega ao chão, SW refletido e OLR de céu limpo
+(clr_t: a região inteira sem nuvens, o mesmo que o modelo calcula tirando as nuvens) (W/m²). Só para o validador interno.
 """
 import os, sys, math
 import numpy as np
 
 N = 48
-FIELDS = ["cldarea_total_daynight_clim", "toa_sw_all_clim", "toa_lw_all_clim", "solar_clim", "sfc_sw_down_all_clim"]
+FIELDS = ["cldarea_total_daynight_clim", "toa_sw_all_clim", "toa_lw_all_clim", "solar_clim", "sfc_sw_down_all_clim",
+          "toa_sw_clr_t_clim", "toa_lw_clr_t_clim"]
 URL = "https://opendap.earthdata.nasa.gov/collections/C3880496704-LARC_CLOUD/granules/CERES_EBAF_Edition4.2.1_200003-202607.nc"
 FC = np.array([[1,0,0],[0,1,0],[-1,0,0],[0,-1,0],[0,0,1],[0,0,-1]], float)
 FU = np.array([[0,1,0],[-1,0,0],[0,-1,0],[1,0,0],[0,1,0],[0,1,0]], float)

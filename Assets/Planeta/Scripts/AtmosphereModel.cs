@@ -251,6 +251,7 @@ namespace Planeta
         public readonly Vector4[] SfcDiag2;   // sol absorvido na superfície, infravermelho líquido, fluxo líquido para a superfície, sol refletido ao espaço
         public readonly float[] PQ;           // ps * umidade específica, camada * NC + célula; camadas Layers..2·Layers-1: ps * água de nuvem (CloudWater)
         public readonly Vector4[] SfcDiag3;   // chuva+neve (kg/m²/s), evaporação (kg/m²/s), cobertura de nuvens, água na coluna (kg/m²)
+        public readonly Vector4[] SfcDiag4;   // diagnóstico: OLR de céu limpo, sol refletido de céu limpo (W/m²), nuvens baixas, nuvens altas (fração)
         public readonly Vector4[] Land;       // água no solo, neve, escoamento acumulado (kg/m²), temperatura da superfície (K)
         public readonly Vector3[] Stress;     // tensão do vento na superfície (N/m²) por vértice
         public readonly float[] InsolationTop;  // W/m², média do dia, por célula
@@ -283,7 +284,7 @@ namespace Planeta
         ComputeBuffer _cellVert, _cellNb, _edgeLen, _diffW, _edgeN, _edgeT, _area, _phiS, _cellPos;
         ComputeBuffer _vertCells, _vertNb, _gw, _lapW, _vertPos, _cor, _sigMid, _dSig, _sigInt;
         ComputeBuffer _iceH;
-        ComputeBuffer _insol, _muSun, _kind, _sst, _sfcDiag, _stress;   // _sfcDiag: 3 blocos de NC (SfcDiag, SfcDiag2, SfcDiag3)
+        ComputeBuffer _insol, _muSun, _kind, _sst, _sfcDiag, _stress;   // _sfcDiag: 4 blocos de NC (SfcDiag, SfcDiag2, SfcDiag3, SfcDiag4)
 
         public static bool Supported => SystemInfo.supportsComputeShaders;
 
@@ -304,7 +305,7 @@ namespace Planeta
             for (int c = 0; c < NC; c++) { SurfaceElevM[c] = terrain != null ? terrain.Surface(c) : 0f; SubgridStdM[c] = terrain != null ? terrain.SubgridStd(c) : 0f; }
             _block = new ComputeBuffer(Layers * grid.VertexCount, 4); _oro = new ComputeBuffer(NC, 8);
             Ps = new float[NC]; PT = new float[Layers * NC]; Vel = new Vector3[Layers * NV];
-            PQ = new float[2 * Layers * NC]; SfcDiag3 = new Vector4[NC]; Land = new Vector4[NC];
+            PQ = new float[2 * Layers * NC]; SfcDiag3 = new Vector4[NC]; SfcDiag4 = new Vector4[NC]; Land = new Vector4[NC];
             SfcDiag = new Vector4[NC]; SfcDiag2 = new Vector4[NC]; Stress = new Vector3[NV];
             InsolationTop = new float[NC]; SeaTempK = new float[NC]; SurfaceKind = new float[NC]; SeaIceH = new float[NC]; for (int i = 0; i < NC; i++) SeaIceH[i] = 1.5f;
             for (int c = 0; c < NC; c++)
@@ -336,7 +337,7 @@ namespace Planeta
             _sst = new ComputeBuffer(NC, 4, ComputeBufferType.Structured, ComputeBufferMode.SubUpdates);
             _iceH = new ComputeBuffer(NC, 4, ComputeBufferType.Structured, ComputeBufferMode.SubUpdates);
             _kind = F(NC);
-            _sfcDiag = new ComputeBuffer(3 * NC, 16); _stress = F3(NV);   // um buffer só: o D3D11 aceita no máximo 8 buffers de escrita por kernel
+            _sfcDiag = new ComputeBuffer(4 * NC, 16); _stress = F3(NV);   // um buffer só (SfcDiag, 2, 3, 4): o D3D11 aceita no máximo 8 buffers de escrita por kernel
             _acc = new ComputeBuffer(NC, 16); _stressAcc = F3(NV);
             _heat = new ComputeBuffer(2 * Layers * NC, 16); _heat.SetData(new Vector4[2 * Layers * NC]);
             CoupleHeat = new float[NC]; CouplePrecip = new float[NC]; CoupleEvap = new float[NC]; CoupleRunoff = new float[NC];
@@ -943,7 +944,7 @@ namespace Planeta
         /// <summary>Lê só os diagnósticos da superfície (leve; para testes que olham todo dia).</summary>
         public void ReadSurface()
         {
-            _sfcDiag.GetData(SfcDiag, 0, 0, NC); _sfcDiag.GetData(SfcDiag2, 0, NC, NC); _sfcDiag.GetData(SfcDiag3, 0, 2 * NC, NC);
+            _sfcDiag.GetData(SfcDiag, 0, 0, NC); _sfcDiag.GetData(SfcDiag2, 0, NC, NC); _sfcDiag.GetData(SfcDiag3, 0, 2 * NC, NC); _sfcDiag.GetData(SfcDiag4, 0, 3 * NC, NC);
         }
 
         Vector4[] _zero4; Vector3[] _zero3;

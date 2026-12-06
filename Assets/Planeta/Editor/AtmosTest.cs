@@ -195,8 +195,10 @@ namespace Planeta
             // CERES EBAF (climatologia mensal, na malha do cubo N=48): nuvens %, SW refletido no topo, OLR, sol no topo, SW no chão
             short[] ceres = null;
             var ceresTa = Resources.Load<TextAsset>("obs_ceres");
-            if (ceresTa != null && ceresTa.bytes.Length == 5 * 12 * atm.NC * 2) { ceres = new short[5 * 12 * atm.NC]; Buffer.BlockCopy(ceresTa.bytes, 0, ceres, 0, ceresTa.bytes.Length); }
-            var cerM = ceres != null ? new double[5 * 12 * atm.NC] : null;
+            // (arquivo novo: + SW refletido e OLR de céu limpo, clr_t). Modelo: os mesmos 7 campos + nuvens baixas e altas (%)
+            int cerF = ceresTa != null ? ceresTa.bytes.Length / (12 * atm.NC * 2) : 0;
+            if (ceresTa != null && (cerF == 5 || cerF == 7) && ceresTa.bytes.Length == cerF * 12 * atm.NC * 2) { ceres = new short[cerF * 12 * atm.NC]; Buffer.BlockCopy(ceresTa.bytes, 0, ceres, 0, ceresTa.bytes.Length); }
+            var cerM = ceres != null ? new double[9 * 12 * atm.NC] : null;
             var oroCell = new int[oroPts.Length]; var oroP = new double[oroPts.Length]; int oroN = 0;
             for (int k = 0; k < oroPts.Length; k++) oroCell[k] = g.LocateLatLon(oroPts[k].lat, oroPts[k].lon, out _, out _);
             float T2(int c) => atm.SfcDiag[c].w;
@@ -293,6 +295,10 @@ namespace Planeta
                             cerM[2 * st + bm] += atm.SfcDiag[c].y;
                             cerM[3 * st + bm] += atm.InsolationTop[c];
                             cerM[4 * st + bm] += atm.SfcDiag2[c].x / Math.Max(0.05, 1.0 - atm.SfcDiag[c].z);
+                            cerM[5 * st + bm] += atm.SfcDiag4[c].y;
+                            cerM[6 * st + bm] += atm.SfcDiag4[c].x;
+                            cerM[7 * st + bm] += atm.SfcDiag4[c].z * 100.0;
+                            cerM[8 * st + bm] += atm.SfcDiag4[c].w * 100.0;
                         }
                     oroN++;
                 }
@@ -599,18 +605,24 @@ namespace Planeta
         static void LogCeres(AtmosphereModel atm, CubeGrid g, short[] obs, double[] mdl, int[] nMo)
         {
             int nc = atm.NC, st = 12 * nc;
-            string[] nm = { "nuvens %", "SW refletido", "OLR", "sol no topo", "SW no chão" };
-            double M(int f, int m, int c) => mdl[f * st + m * nc + c] / Math.Max(1, nMo[m]);
-            double O(int f, int m, int c) => obs[f * st + m * nc + c] / 10.0;
+            bool clr = obs.Length >= 7 * st;
+            // 0-6 como no arquivo; 7 = efeito da nuvem no sol (céu limpo − tudo, W/m² refletidos a mais), 8 = efeito no infravermelho
+            // (OLR de céu limpo − OLR); 9, 10 = nuvens baixas e altas do modelo (%, sem dado real)
+            string[] nm = { "nuvens %", "SW refletido", "OLR", "sol no topo", "SW no chão", "SW céu limpo", "OLR céu limpo", "efeito nuvem SW", "efeito nuvem IV", "nuvens baixas %", "nuvens altas %" };
+            double M0(int f, int m, int c) => mdl[f * st + m * nc + c] / Math.Max(1, nMo[m]);
+            double M(int f, int m, int c) => f == 7 ? M0(1, m, c) - M0(5, m, c) : f == 8 ? M0(6, m, c) - M0(2, m, c) : f >= 9 ? M0(f - 2, m, c) : M0(f, m, c);
+            double O0(int f, int m, int c) => obs[f * st + m * nc + c] / 10.0;
+            double O(int f, int m, int c) => f == 7 ? O0(1, m, c) - O0(5, m, c) : f == 8 ? O0(6, m, c) - O0(2, m, c) : f >= 9 ? double.NaN : O0(f, m, c);
+            var fGlob = clr ? new[] { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 } : new[] { 0, 1, 2, 3, 4, 9, 10 };
             var sb = new StringBuilder("CERES, média global anual modelo/real:");
-            for (int f = 0; f < 5; f++)
+            foreach (int f in fGlob)
             {
                 double a = 0, b = 0, w = 0;
                 for (int c = 0; c < nc; c++) for (int m = 0; m < 12; m++) { if (nMo[m] == 0) continue; a += M(f, m, c) * g.Area[c]; b += O(f, m, c) * g.Area[c]; w += g.Area[c]; }
-                sb.Append($" {nm[f]} {a / w:0.0}/{b / w:0.0};");
+                sb.Append(f >= 9 ? $" {nm[f]} {a / w:0.0};" : $" {nm[f]} {a / w:0.0}/{b / w:0.0};");
             }
             Log(sb.ToString());
-            foreach (int f in new[] { 0, 1, 2, 4 })
+            foreach (int f in clr ? new[] { 0, 1, 2, 4, 5, 6, 7, 8, 9, 10 } : new[] { 0, 1, 2, 4, 9, 10 })
             {
                 var zb = new StringBuilder($"CERES {nm[f]} por faixa (ano, modelo/real), 75S..75N:");
                 for (int b = -75; b <= 75; b += 15)
@@ -621,7 +633,7 @@ namespace Planeta
                         if (Math.Abs(g.Lat[c] - b) > 7.5f) continue;
                         for (int m = 0; m < 12; m++) { if (nMo[m] == 0) continue; a += M(f, m, c) * g.Area[c]; o += O(f, m, c) * g.Area[c]; w += g.Area[c]; }
                     }
-                    zb.Append($" {b}:{a / w:0}/{o / w:0}");
+                    zb.Append(f >= 9 ? $" {b}:{a / w:0}" : $" {b}:{a / w:0}/{o / w:0}");
                 }
                 Log(zb.ToString());
             }
@@ -636,7 +648,7 @@ namespace Planeta
                 for (int si = 0; si < 2; si++)
                 {
                     rb.Append(si == 0 ? "" : " |");
-                    foreach (int f in new[] { 0, 1, 4 })
+                    foreach (int f in clr ? new[] { 0, 1, 4, 7, 8, 9, 10 } : new[] { 0, 1, 4, 9, 10 })
                     {
                         double a = 0, o = 0, w = 0;
                         for (int c = 0; c < nc; c++)
@@ -644,7 +656,7 @@ namespace Planeta
                             if (g.Lat[c] < r.lat0 || g.Lat[c] > r.lat1 || g.Lon[c] < r.lon0 || g.Lon[c] > r.lon1) continue;
                             foreach (int m in seasons[si]) { if (nMo[m] == 0) continue; a += M(f, m, c) * g.Area[c]; o += O(f, m, c) * g.Area[c]; w += g.Area[c]; }
                         }
-                        if (w > 0) rb.Append($" {nm[f]} {a / w:0}/{o / w:0};");
+                        if (w > 0) rb.Append(f >= 9 ? $" {nm[f]} {a / w:0};" : $" {nm[f]} {a / w:0}/{o / w:0};");
                     }
                 }
                 Log(rb.ToString());

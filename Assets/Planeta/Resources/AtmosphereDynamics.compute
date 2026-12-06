@@ -769,6 +769,19 @@ void PhysicsCells(uint3 id : SV_DispatchThreadID)
         DS[k4 + 1] = DS[k4] * trS[k4] + (1 - trS[k4]) * fS * b4;
     }
     [unroll] for (int kw = 0; kw <= K; kw++) { U[kw] += UW[kw] + US[kw]; D[kw] += DW[kw] + DS[kw]; }
+    // diagnóstico: infravermelho que sairia no topo sem as nuvens (céu limpo, como o clr_t do CERES); só lido pelos testes
+    float olrClr = (fN + fW + fS) * bS;
+    {
+        float uN = fN * bS, uW = fW * bS, uS = fS * bS;
+        [unroll] for (int kcl = K - 1; kcl >= 0; kcl--)
+        {
+            float b3c = SigmaSB * T[kcl] * T[kcl] * T[kcl] * T[kcl];
+            float ecl = exp(cldLw[kcl]);
+            float tc1 = min(tr[kcl] * ecl, 1.0), tc2 = min(trW[kcl] * ecl, 1.0), tc3 = min(trS[kcl] * ecl, 1.0);
+            uN = uN * tc1 + (1 - tc1) * fN * b3c; uW = uW * tc2 + (1 - tc2) * fW * b3c; uS = uS * tc3 + (1 - tc3) * fS * b3c;
+        }
+        olrClr = uN + uW + uS;
+    }
     float Tb[K];
     [unroll] for (int kb0 = 0; kb0 < K; kb0++) Tb[kb0] = T[kb0];
     [unroll] for (int k5 = 0; k5 < K; k5++)
@@ -1184,6 +1197,7 @@ void PhysicsCells(uint3 id : SV_DispatchThreadID)
     }
     SfcDiagW[NC + c] = float4(swSfc, lwNet, net, S * refl + swSfcIn * alb);
     SfcDiagW[2 * NC + c] = float4(precip, E, cloud, pw);
+    SfcDiagW[3 * NC + c] = float4(olrClr, S * RefClear + S * (1 - RefClear) * (1 - absFrac) * alb, cLow, cHigh);   // céu limpo: OLR e sol refletido; nuvens baixas e altas
     AccW[c] += float4(oceanHeat, precip, E, runoff / Dt);
 }
 
