@@ -285,6 +285,9 @@ namespace Planeta
                             // com a atmosfera: cada hora espera os fluxos dela (a placa dita a velocidade)
                             if (!_atm.TryTakeFluxes(_atmHour, out var d)) break;
                             _atm.Apply(d, Climate, Ocean);
+                            // o pacote da hora anterior não é mais lido por ninguém (o clima e o oceano já apontam para o novo)
+                            if (_atmPrevData != null && _atmPrevData != d) _atm.Recycle(_atmPrevData);
+                            _atmPrevData = d;
                             StepAll(true);
                             KoppenStep(d.Precip, ClimateModel.StepSeconds / 3600.0);
                             _atmHour++;
@@ -304,6 +307,7 @@ namespace Planeta
         // ---------- Atmosfera (opcional, experimental) ----------
 
         AtmosphereCoupler _atm, _atmPending;
+        AtmosphereModel.CouplingData _atmPrevData;   // fluxos da hora anterior (devolvidos ao coupler depois do Apply seguinte)
         bool _atmDetach;
         long _atmHour;
 
@@ -321,10 +325,10 @@ namespace Planeta
             lock (_lock) { p = _atmPending; _atmPending = null; det = _atmDetach; _atmDetach = false; }
             if (det && _atm != null)
             {
-                _atm = null;
+                _atm = null; _atmPrevData = null;
                 Climate.AtmosphereFluxes = false; Ocean.AtmosphereCoupled = false;
             }
-            if (p != null) { _atm = p; StartAtmosphereHours(); }
+            if (p != null) { _atm = p; _atmPrevData = null; StartAtmosphereHours(); }
         }
 
         void StartAtmosphereHours()

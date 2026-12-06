@@ -942,11 +942,13 @@ namespace Planeta
         /// Versão sem espera de TakeCouplingAverages: pede à placa as médias desde a última troca
         /// e chama done (na thread do Unity, alguns quadros depois) quando chegarem. Não trava o VR.
         /// </summary>
-        public bool RequestCouplingAverages(Action<CouplingData> done)
+        public bool RequestCouplingAverages(Action<CouplingData> done, CouplingData reuse = null)
         {
             if (_accSteps == 0) return false;
             float inv = 1f / _accSteps;
-            var d = new CouplingData(NC, NV) { Day = Day };
+            // reuse: um pacote já devolvido pela simulação (todos os campos são reescritos abaixo); sem ele, um novo
+            var d = reuse != null && reuse.Heat.Length == NC && reuse.Stress.Length == NV ? reuse : new CouplingData(NC, NV);
+            d.Day = Day;
             int pending = 3;
             bool failed = false;
             void Finish() { if (--pending == 0 && !failed) done(d); }

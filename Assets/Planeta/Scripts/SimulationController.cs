@@ -246,6 +246,7 @@ namespace Planeta
                 Debug.Log("[VR] modo VR ligado");
             }
             ApplyHeadPose();
+            LimitFrameRate();
             if (_vr) _input.UpdateXR();
             if (_vr) HandleVR(); else HandleDesktop();
 
@@ -262,6 +263,18 @@ namespace Planeta
             _effectiveSpeed = _paused ? 0f : _runner.MeasuredDaysPerSecond;
 
             UpdateVisuals();
+        }
+
+        /// <summary>
+        /// Quadros por segundo no modo tela. Sem limite o Unity desenha centenas de quadros por segundo à toa (um núcleo
+        /// inteiro e a placa no máximo), esquentando o PC. Com a atmosfera ligada fica sem limite, porque ela avança um
+        /// pouco a cada quadro; sem ela a simulação anda pelo relógio e não depende dos quadros. No VR quem manda é o
+        /// óculos (o limite não vale lá), então fica como antes.
+        /// </summary>
+        void LimitFrameRate()
+        {
+            int fps = _vr || _coupler != null ? -1 : (!_runner.Ready || _paused ? 30 : 120);
+            if (Application.targetFrameRate != fps) Application.targetFrameRate = fps;
         }
 
         int ShadeMode
