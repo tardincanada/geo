@@ -30,14 +30,16 @@ namespace Planeta
             var faint = new Color(0.75f, 0.8f, 0.9f, 1f) * 0.45f;
             var equator = new Color(1f, 0.9f, 0.55f);
             var special = new Color(0.95f, 0.7f, 0.45f) * 0.85f;
+            var tropic = new Color(1f, 0.55f, 0.25f);
+            var polar = new Color(0.45f, 0.85f, 1f);
 
             for (int lat = -75; lat <= 75; lat += 15) Circle(v, c, idx, lat, lat == 0 ? equator : faint);
             float ob = Mathf.Abs(obliquityDeg);
             if (ob > 90f) ob = 180f - ob;   // eixo além de 90° (rotação retrógrada): mesma geometria das estações
             if (ob > 0.5f && ob < 89.5f)
             {
-                Circle(v, c, idx, ob, special); Circle(v, c, idx, -ob, special);              // trópicos
-                Circle(v, c, idx, 90f - ob, special); Circle(v, c, idx, ob - 90f, special);   // círculos polares
+                Circle(v, c, idx, ob, tropic); Circle(v, c, idx, -ob, tropic);              // trópicos (laranja)
+                Circle(v, c, idx, 90f - ob, polar); Circle(v, c, idx, ob - 90f, polar);     // círculos polares (azul-gelo)
             }
             for (int lon = -180; lon < 180; lon += 30)
             {
