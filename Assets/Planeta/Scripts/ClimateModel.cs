@@ -66,13 +66,13 @@ namespace Planeta
         /// Sob o gelo marinho a água de cima é doce e fria (haloclina) e quase não se mistura com a de lado:
         /// fração da difusão bloqueada numa aresta em que uma das células tem gelo.
         /// </summary>
-        public float IceDiffBlock = 0.7f;
+        public float IceDiffBlock = 0.95f;   // 2026-12-06: 0,7 deixava +25 W/m² chegarem sob o gelo a 85N (real 2-5) e o Ártico ficava sem gelo em setembro
         /// <summary>
         /// Idem para as correntes: sob o gelo a água quente que as correntes trazem passa por baixo da haloclina e quase
         /// não chega à camada de cima (no Ártico real o calor do mar para o gelo é só ~2-5 W/m²). Fração bloqueada
         /// do calor das correntes numa célula com gelo (0 = antigo).
         /// </summary>
-        public float IceAdvBlock = 0f;
+        public float IceAdvBlock = 0.9f;   // 2026-12-06: com 0,95 na difusão, gelo de setembro no Norte 0 → 4,4 milhões de km² (real 3,6) no acoplado de 4 anos
         /// <summary>Largura extra do canal (graus de cada lado): a corrente circumpolar é mais larga que a faixa sem terra.</summary>
         public float ChannelWidenDeg = 6f;
         /// <summary>Depois da faixa bloqueada, a difusão volta aos poucos ao longo destes graus (sem degrau onde o calor se acumulava).</summary>
