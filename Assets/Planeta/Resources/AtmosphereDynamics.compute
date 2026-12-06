@@ -83,6 +83,8 @@ float CwReLiq, CwReIce;     // raio efetivo das gotas e dos cristais (µm)
 float CwRhoLiq, CwRhoIce;   // densidade do líquido e do gelo da nuvem (kg/m³)
 float CwKLw;                // absorção no infravermelho: k (m²/g) = CwKLw / raio (µm)
 float CwAutoC0, CwQcrit;    // autoconversão: taxa (1/s) e água dentro da nuvem a partir da qual chove (kg/kg)
+float CwInhom;              // nuvem real é desigual por dentro: reflete como uma homogênea de espessura x CwInhom (Cahalan 1994: ~0,7)
+float CwAreaPow;            // camada grossa: a nuvem cobre mais área do que volume (cobertura = fração em volume ^ CwAreaPow; 1 = igual)
 float IceAlb;         // <1: nuvem baixa/média de gelo (fria) reflete menos que a de água líquida (cristais maiores)
 float ConvAlb;        // <1: cúmulos de chuva (ConvCloud) refletem menos que nuvem em camada (campo quebrado, não homogêneo)
 float CloudDepth;     // >0: espessura óptica das nuvens baixas cresce com a espessura da camada nublada (sigma de referência)
@@ -591,19 +593,21 @@ void PhysicsCells(uint3 id : SV_DispatchThreadID)
     {
         bool high = SigmaMid[k0] < 0.5;
         float rc = high ? RhCloudHigh : RhCloud;
+        float cov = 0;   // cobertura (área) da camada para a radiação
         if (CloudWater > 0)
         {
             if (SigmaMid[k0] > 0.15) cf[k0] = SmithCloud(T[k0], q[k0], qw[k0], p[k0], rc);
             else { q[k0] += qw[k0]; T[k0] -= Lv * qw[k0] / Cpd; qw[k0] = 0; cf[k0] = 0; }   // camada de cima: sem nuvem
             // propriedades ópticas pela água dentro da nuvem (kg/m²): sol com espessura 3W/(2 ρ r), infravermelho 1 − e^(−k W)
             float fl = LiqFrac(T[k0]);
-            float wp = qw[k0] * mass[k0] / max(cf[k0], 0.02);
-            float tauS = 1.5 * wp * (fl / (CwRhoLiq * CwReLiq * 1e-6) + (1 - fl) / (CwRhoIce * CwReIce * 1e-6));
+            cov = CwAreaPow < 1 ? pow(max(cf[k0], 0.0), CwAreaPow) : cf[k0];
+            float wp = qw[k0] * mass[k0] / max(cov, 0.02);
+            float tauS = CwInhom * 1.5 * wp * (fl / (CwRhoLiq * CwReLiq * 1e-6) + (1 - fl) / (CwRhoIce * CwReIce * 1e-6));
             float eps = 1 - exp(-CwKLw * 1000.0 * wp * (fl / CwReLiq + (1 - fl) / CwReIce));
-            cfLw[k0] = cf[k0];
-            cldLw[k0] = -log(max(1 - cf[k0] * eps, 0.01));
+            cfLw[k0] = cov;
+            cldLw[k0] = -log(max(1 - cov * eps, 0.01));
             float gA = lerp(0.78, 0.85, fl);   // assimetria do espalhamento: gotas 0,85, cristais ~0,78
-            if (high) { hTau += cf[k0] * tauS; hTauG += cf[k0] * tauS * gA; } else { lTau += cf[k0] * tauS; lTauG += cf[k0] * tauS * gA; }
+            if (high) { hTau += cov * tauS; hTauG += cov * tauS * gA; } else { lTau += cov * tauS; lTauG += cov * tauS * gA; }
         }
         else
         {
@@ -618,8 +622,9 @@ void PhysicsCells(uint3 id : SV_DispatchThreadID)
             else if (CloudColdTau > 0) cfLw[k0] = cf[k0] * (1 - exp(-CloudColdTau * rqs)) / (1 - exp(-CloudColdTau));
             else cfLw[k0] = CloudCold > 0 ? cf[k0] * pow(rqs, CloudCold) : cf[k0];
             cldLw[k0] = CloudTau * cfLw[k0];
+            cov = cf[k0];
         }
-        if (high) cHigh = max(cHigh, cf[k0]); else { cLow = max(cLow, cf[k0]); dLowSum += cf[k0] * DSigma[k0]; tLowCf += cf[k0] * DSigma[k0] * T[k0]; }
+        if (high) cHigh = max(cHigh, cov); else { cLow = max(cLow, cov); dLowSum += cov * DSigma[k0]; tLowCf += cov * DSigma[k0] * T[k0]; }
         pw += q[k0] * mass[k0];
     }
     float cLowRh = cLow;   // parte da nuvem baixa que vem da umidade (camadas), antes de cúmulos e estratos

@@ -102,6 +102,8 @@ namespace Planeta
         public float CwRhoLiq = 1000f, CwRhoIce = 917f;  // densidade do líquido e do gelo da nuvem (kg/m³): outros líquidos, outros valores
         public float CwKLw = 1.3f;                       // absorção no infravermelho: k (m²/g) = CwKLw / raio (µm); 0,13 m²/g para gotas de 10 µm
         public float CwAutoC0 = 1e-4f, CwQcrit = 3e-4f;  // autoconversão (Sundqvist): taxa (1/s) e água na nuvem onde a chuva começa (kg/kg)
+        public float CwInhom = 0.7f;     // nuvem desigual por dentro reflete como homogênea de espessura x 0,7 (Cahalan 1994)
+        public float CwAreaPow = 1f;     // camadas grossas: cobertura = fração em volume ^ CwAreaPow (1 = igual; <1 = nuvem mais larga e fina)
         /// <summary>
         /// Montanhas menores que a célula: as camadas de baixo perdem vento na proporção da área da célula com
         /// relevo acima delas (pela curva de altitudes do CubeTerrain), taxa = BlockScale · fração · |u| / lado da célula.
@@ -554,7 +556,7 @@ namespace Planeta
                 HsT0, HsDTy, HsDThz, HsKaPerDay / day, HsKsPerDay / day, HsKfPerDay / day, HsSigmaB,
                 HeldSuarez ? 1f : 0f, CSnow, StableK, StableMin, KIce, BmTau, BmRh, ConvCloud, Visc4 * Mathf.Pow((float)(RadiusM / 6.371e6), 4f), DragScale, ReEvap, WinFrac, WinKappa, WinTauDry, VapPresN,
                 VegetationOn ? 1f : 0f, VegetationDynamic ? VegYears : 0f, VegGrassYears, VegLossYears, VegYearNo(), VegetationAnchored ? 1f : 0f, AlbBare, AlbGrass, AlbForest, AlbSnowOpen, AlbSnowForest, CloudCold, BlockScale, OroScale, OroLift, LtsCloud, FreezeDryQ, SeaZ0, PblHeat, BmEntrain, HeatDiag ? 1f : 0f, BmTopPure, BmOffFree, StrFrac, StrKappa, EvapScale, HsRad ? 1f : 0f, StrPresN, QAdvV, DryPresN, SeaHeatLogN, BmSrcDry, LtsRainMax, CloudMuK, LtsEis, CaoCloud, CloudDepth, ConvAlb, IceAlb, IceSat, IceSatSpan, CloudColdTau,
-                CloudWater, CwReLiq, CwReIce, CwRhoLiq, CwRhoIce, CwKLw, CwAutoC0, CwQcrit
+                CloudWater, CwReLiq, CwReIce, CwRhoLiq, CwRhoIce, CwKLw, CwAutoC0, CwQcrit, CwInhom, CwAreaPow
             };
         }
 
@@ -569,7 +571,7 @@ namespace Planeta
             "HsT0", "HsDTy", "HsDThz", "HsKa", "HsKs", "HsKf", "HsSigmaB",
             null, "CSnow", "StableK", "StableMin", "KIce", "BmTau", "BmRh", "ConvCloud", "Visc4", "DragScale", "ReEvap", "WinFrac", "WinKappa", "WinTauDry", "VapPresN",
             "VegOn", "VegYears", "VegGrassYears", "VegLossYears", "VegYearNo", "VegAnchor", "AlbBare", "AlbGrass", "AlbForest", "AlbSnowOpen", "AlbSnowForest", "CloudCold", "BlockScale", "OroScale", "OroLift", "LtsCloud", "FreezeDryQ", "SeaZ0", "PblHeat", "BmEntrain", "HeatDiag", "BmTopPure", "BmOffFree", "StrFrac", "StrKappa", "EvapScale", "HsRad", "StrPresN", "QAdvV", "DryPresN", "SeaHeatLogN", "BmSrcDry", "LtsRainMax", "CloudMuK", "LtsEis", "CaoCloud", "CloudDepth", "ConvAlb", "IceAlb", "IceSat", "IceSatSpan", "CloudColdTau",
-            "CloudWater", "CwReLiq", "CwReIce", "CwRhoLiq", "CwRhoIce", "CwKLw", "CwAutoC0", "CwQcrit"
+            "CloudWater", "CwReLiq", "CwReIce", "CwRhoLiq", "CwRhoIce", "CwKLw", "CwAutoC0", "CwQcrit", "CwInhom", "CwAreaPow"
         };
 
         void RebuildCommands(float[] key)
