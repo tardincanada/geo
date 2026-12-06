@@ -30,11 +30,14 @@ namespace Planeta
             for (int c = 0; c < w; c++) { double lo = LonOfCol(c) * Math.PI / 180.0; _sinLon[c] = Math.Sin(lo); _cosLon[c] = Math.Cos(lo); }
         }
 
-        /// <summary>Relevo da Terra a partir do ETOPO de 1/4° (NOAA); null se o arquivo não estiver nos Resources.</summary>
-        public static ReliefMap LoadEarth()
+        /// <summary>
+        /// Relevo a partir de um arquivo de superfície e rocha em Resources: o ETOPO de 1/4° (NOAA) da Terra atual
+        /// ou o relevo de uma era. null se o arquivo não estiver lá.
+        /// </summary>
+        public static ReliefMap LoadEarth(string resource = "noaa_etopo")
         {
-            var s = NoaaField.LoadInt16Layer("noaa_etopo", 0, out int w, out int h);
-            var r = NoaaField.LoadInt16Layer("noaa_etopo", 1, out int rw, out int rh);
+            var s = NoaaField.LoadInt16Layer(resource, 0, out int w, out int h);
+            var r = NoaaField.LoadInt16Layer(resource, 1, out int rw, out int rh);
             if (s == null || r == null || rw != w || rh != h) return null;
             var rock = new float[w * h]; var surf = new float[w * h];
             for (int i = 0; i < rock.Length; i++) { rock[i] = r[i]; surf[i] = s[i]; }

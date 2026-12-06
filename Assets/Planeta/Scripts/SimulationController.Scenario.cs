@@ -21,7 +21,17 @@ namespace Planeta
         byte[] _koppenCells;
         bool _koppenBaselineTried;
 
-        static string BaselineFile => System.IO.Path.Combine("clima", "koppen_terra_modelo.bytes");
+        /// <summary>
+        /// Referência das mudanças de zona: a Terra atual no modelo para a Terra e os cenários sobre ela;
+        /// numa era, a própria era com os valores da época (o que muda quando o jogador mexe nela).
+        /// </summary>
+        string BaselineFile => System.IO.Path.Combine("clima", _scenario.Type == Scenario.Kind.Era ? $"koppen_{_scenario.FileTag}_modelo.bytes" : "koppen_terra_modelo.bytes");
+
+        // valores padrão do cenário (os da época numa era; os da Terra de hoje nos outros)
+        float DefObliquity => _scenario.Era != null ? _scenario.Era.ObliquityDeg : 23.44f;
+        float DefEccentricity => _scenario.Era != null ? _scenario.Era.Eccentricity : 0.0167f;
+        float DefSolar => _scenario.Era != null ? _scenario.Era.SolarConstant : 1361f;
+        float DefCo2 => _scenario.Era != null ? _scenario.Era.Co2Ppm : 420f;
 
         static Quaternion FrameQuat(Scenario sc)
         {
@@ -54,13 +64,16 @@ namespace Planeta
             _runner.Dispose();
 
             _scenario = sc;
+            _koppenBaseT = null; _koppenBaseP = null; _koppenBaselineTried = false;   // cada era tem a própria referência
             _runner = SimulationRunner.ForEarth(_earth, SpinupYears, sc);
             _runner.BakedDir = System.IO.Path.Combine(Application.streamingAssetsPath, "partida");
             _runner.CacheDir = System.IO.Path.Combine(Application.persistentDataPath, "equilibrio");
             _model = _runner.Climate;
             _frameQ = FrameQuat(sc);
-            _globeT.rotation = GlobeBaseRotation();
+            if (_vr) ResetVrOrientation(); else _globeT.rotation = GlobeBaseRotation();
             _globe.SetGrids(_runner.Climate.Grid, _runner.Ocean.Grid, sc);
+            SwitchReliefForScenario();
+            SetShowNames(_showNames);   // nomes da época
             if (_particles != null) Destroy(_particles.gameObject);
             BuildParticles();
             _snap = null;
@@ -73,9 +86,10 @@ namespace Planeta
             Debug.Log($"Planeta: cenário {sc.Name}");
         }
 
+        /// <summary>A Terra atual (ou a era) com os valores de sempre: o mapa de zonas vira a referência das mudanças.</summary>
         bool EarthDefaults =>
-            _scenario.Type == Scenario.Kind.Earth && Mathf.Abs(_model.ObliquityDeg - 23.44f) < 0.05f && Mathf.Abs(_model.Co2Ppm - 420f) < 1f &&
-            Mathf.Abs(_model.SolarConstant - 1361f) < 1f && Mathf.Abs(_model.Eccentricity - 0.0167f) < 0.0005f && (_relief == null || !_relief.HasEdits);
+            (_scenario.Type == Scenario.Kind.Earth || _scenario.Type == Scenario.Kind.Era) && Mathf.Abs(_model.ObliquityDeg - DefObliquity) < 0.05f && Mathf.Abs(_model.Co2Ppm - DefCo2) < 1f &&
+            Mathf.Abs(_model.SolarConstant - DefSolar) < 1f && Mathf.Abs(_model.Eccentricity - DefEccentricity) < 0.0005f && (_relief == null || !_relief.HasEdits);
 
         void LoadKoppenBaseline()
         {
@@ -194,7 +208,10 @@ namespace Planeta
             if (_koppenCells != null)
             {
                 float f = _globe.KoppenChangedFraction;
-                string refName = _koppenBaseT != null ? "à Terra atual no modelo" : "ao mapa real (inclui erros do modelo)";
+                bool hasBase = _koppenBaseT != null;
+                string refName = _scenario.Type == Scenario.Kind.Era
+                    ? (hasBase ? $"ao {_scenario.Era.Name} com os valores da época" : "ao mapa real de hoje (outra geografia!)")
+                    : (hasBase ? "à Terra atual no modelo" : "ao mapa real (inclui erros do modelo)");
                 int yrs = Mathf.Max(1, _runner.KoppenYearsInMap);
                 string per = yrs == 1 ? "do último ano" : $"dos últimos {yrs} anos";
                 return f >= 0f ? $"Zonas {per}. Mudou {F(100f * f, "0")}% da terra\nem relação {refName}." : $"Zonas {per}.";
@@ -228,6 +245,26 @@ namespace Planeta
                 ApplyScenario(new Scenario { Type = Scenario.Kind.ReversedRotation });
             y += 11f;
 
+            ui.Text(new Rect(a.x, y, a.width, 5f), "A Terra em outras eras", 3.0f, UiPanel.TextDim);
+            y += 5.5f;
+            for (int k = 0; k < GeoEra.All.Length; k++)
+            {
+                var era = GeoEra.All[k];
+                bool on = _scenario.Type == Scenario.Kind.Era && _scenario.Era == era;
+                var rc = new Rect(a.x + (k % 2) * (hw + 1f), y + (k / 2) * 10f, hw, 9f);
+                if (ui.Button(rc, era.Name, on, 3.2f) && !on) ApplyScenario(new Scenario { Type = Scenario.Kind.Era, Era = era });
+            }
+            y += ((GeoEra.All.Length + 1) / 2) * 10f + 1f;
+            if (_scenario.Type == Scenario.Kind.Era && _scenario.Era != null)
+            {
+                var e = _scenario.Era;
+                // uma ideia por linha: as frases longas passavam da borda do painel
+                ui.Text(new Rect(a.x, y, a.width, 15f),
+                    $"{e.When}.\n{e.Note}\nCO2 {F(e.Co2Ppm, "0")} ppm · Sol {F(e.SolarConstant, "0")} W/m² · dia de {F(e.DayHours, "0.0")} h",
+                    2.7f, UiPanel.TextCol, TextAnchor.UpperLeft);
+                y += 15f;
+            }
+
             ui.Text(new Rect(a.x, y, a.width, 5f), "Mover o eixo: o ponto escolhido vira um polo", 3.0f, UiPanel.TextDim);
             y += 5.5f;
             if (_hasPick)
@@ -255,7 +292,7 @@ namespace Planeta
             if (ui.Button(new Rect(a.x + hw + 1f, y, hw, 8f), "Ver o que mudou", _layer == DataLayer.KoppenChange, 3.0f)) _layer = DataLayer.KoppenChange;
             y += 10f;
             ui.Text(new Rect(a.x, y, a.width, 14f),
-                "Rotação invertida: Coriolis, ventos e correntes trocam de\nsentido. Novo polo: relevo, mares e gelo continuam onde\nestão; o eixo, as estações e os ventos se reorganizam.",
+                "Rotação invertida: Coriolis, ventos e correntes trocam de\nsentido. Novo polo: relevo, mares e gelo continuam onde\nestão; o eixo, as estações e os ventos se reorganizam.\nEras: relevo PALEOMAP (Scotese e Wright 2018); era glacial:\nICE-6G_C (Peltier et al. 2015).",
                 2.7f, UiPanel.TextDim, TextAnchor.UpperLeft);
         }
     }

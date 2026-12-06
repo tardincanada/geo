@@ -39,6 +39,20 @@ namespace Planeta
             try { font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf"); } catch { }
             if (font == null) try { font = Resources.GetBuiltinResource<Font>("Arial.ttf"); } catch { }
 
+            // nomes das formações no globo (camada didática, liga e desliga na aba Camadas)
+            var lg = new GameObject("Nomes no globo");
+            lg.transform.SetParent(_globeT, false);
+            _labels = lg.AddComponent<GlobeLabels>();
+            _labels.Init(font, _cam);
+            lg.SetActive(false);
+
+            // linhas de latitude e meridianos (opcionais, aba Camadas)
+            var gg = new GameObject("Linhas de latitude");
+            gg.transform.SetParent(_globeT, false);
+            _grid = gg.AddComponent<GlobeGrid>();
+            _grid.Init(new Material(Shader.Find("Planeta/Unlit")));
+            gg.SetActive(false);
+
             var go = new GameObject("Painel");
             _panel = go.AddComponent<UiPanel>();
             _panel.Width = 110f; _panel.Height = 160f;
@@ -66,6 +80,9 @@ namespace Planeta
 
         // ---------- Posição do painel ----------
 
+        /// <summary>Altura extra do painel no VR (metros), ajustada pelo stick esquerdo para cima/baixo.</summary>
+        float _panelYOffset;
+
         void PlacePanel()
         {
             _panel.gameObject.SetActive(_panelVisible);
@@ -82,8 +99,9 @@ namespace Planeta
                 var left = -Vector3.Cross(Vector3.up, f);
                 float unit = 0.0042f;   // 110 unidades = 46 cm de largura
                 float r = _globeT.lossyScale.x;
-                var pos = _globeT.position + left * (r * 1.2f + W * unit * 0.5f + 0.04f) - f * 0.08f;
-                var look = pos - head; look.y = 0f;
+                var pos = _globeT.position + left * (r * 1.2f + W * unit * 0.5f + 0.04f) - f * 0.08f + Vector3.up * _panelYOffset;
+                // virado para os olhos, inclusive na vertical: acima ou abaixo da vista ele se inclina para a cabeça
+                var look = pos - head;
                 _panel.transform.SetPositionAndRotation(pos, Quaternion.LookRotation(look.sqrMagnitude > 1e-4f ? look.normalized : f, Vector3.up));
                 _panel.transform.localScale = Vector3.one * unit;
                 _panelScreenFraction = 0f;
@@ -350,6 +368,20 @@ namespace Planeta
             }
         }
 
+        GlobeLabels _labels;
+        bool _showNames;
+        GlobeGrid _grid;
+        bool _showGrid;
+
+        /// <summary>Liga ou desliga os nomes de continentes, oceanos, mares e cordilheiras (os da época, numa era).</summary>
+        void SetShowNames(bool on)
+        {
+            _showNames = on;
+            if (_labels == null) return;
+            if (on) _labels.SetSet(_scenario.Type == Scenario.Kind.Era && _scenario.Era != null ? _scenario.Era.Id : "terra");
+            _labels.gameObject.SetActive(on);
+        }
+
         void DrawLayers(UiPanel ui, Rect a)
         {
             float y = a.y;
@@ -362,6 +394,13 @@ namespace Planeta
                 if (ui.Button(new Rect(a.x + col * (lbw + 1f), y + row * 7.3f, lbw, 6.6f), LayerNames[i], (int)_layer == i, 2.8f)) _layer = (DataLayer)i;
             }
             y += rowsN * 7.3f;
+            if (ui.Button(new Rect(a.x, y, lbw, 6.6f), _showNames ? "Nomes: ligados" : "Nomes: desligados", _showNames, 2.8f)) SetShowNames(!_showNames);
+            if (ui.Button(new Rect(a.x + lbw + 1f, y, lbw, 6.6f), _showGrid ? "Latitudes: ligadas" : "Latitudes: desligadas", _showGrid, 2.8f))
+            {
+                _showGrid = !_showGrid;
+                _grid.gameObject.SetActive(_showGrid);
+            }
+            y += 7.3f;
             y += 2f;
             if ((_layer == DataLayer.KoppenObserved && _globe.HasKoppen) || ((_layer == DataLayer.KoppenModel || _layer == DataLayer.KoppenChange) && _globe.HasKoppenModel)) y = DrawKoppenLegend(ui, a, y);
             if (_layer == DataLayer.RealEarth) y = DrawMonthPicker(ui, a, y);
@@ -472,12 +511,13 @@ namespace Planeta
             {
                 var p = (Param)i;
                 string val, def;
+                string who = _scenario.Era != null ? "Na época" : "Terra";
                 switch (p)
                 {
-                    case Param.Obliquity: val = F(_model.ObliquityDeg, "0.0") + "°"; def = "Terra: 23,4°"; break;
-                    case Param.Co2: val = F(_model.Co2Ppm, "0") + " ppm"; def = "Terra hoje: 420 ppm"; break;
-                    case Param.Solar: val = F(_model.SolarConstant, "0") + " W/m²"; def = "Terra: 1361 W/m²"; break;
-                    default: val = F(_model.Eccentricity, "0.0000"); def = "Terra: 0,0167"; break;
+                    case Param.Obliquity: val = F(_model.ObliquityDeg, "0.0") + "°"; def = $"{who}: {F(DefObliquity, "0.0")}°"; break;
+                    case Param.Co2: val = F(_model.Co2Ppm, "0") + " ppm"; def = $"{(_scenario.Era != null ? who : "Terra hoje")}: {F(DefCo2, "0")} ppm"; break;
+                    case Param.Solar: val = F(_model.SolarConstant, "0") + " W/m²"; def = $"{who}: {F(DefSolar, "0")} W/m²"; break;
+                    default: val = F(_model.Eccentricity, "0.0000"); def = $"{who}: {F(DefEccentricity, "0.0000")}"; break;
                 }
                 ui.Box(new Rect(a.x, y, a.width, 21f), UiPanel.BgLight, -0.05f);
                 ui.Text(new Rect(a.x + 2f, y + 1f, a.width - 4f, 5f), ParamNames[i], 3.3f, UiPanel.TextDim);

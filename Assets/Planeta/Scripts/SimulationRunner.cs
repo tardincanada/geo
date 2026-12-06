@@ -127,16 +127,31 @@ namespace Planeta
                 r.Ocean.OmegaRadS = -Math.Abs(r.Ocean.OmegaRadS);
                 CoupleOceanToClimate(r.Ocean, r.Climate, grids);
             }
+            if (scenario.Type == Scenario.Kind.Era && scenario.Era != null) ApplyEra(r, scenario.Era);
             // a Terra com a geografia de sempre parte do mapa real de vegetação (a atmosfera usa)
-            r.IsEarth = !scenario.Rotated;
-            // partida observada (janeiro real) só com a geografia de sempre; o novo polo parte do clima inventado
-            if (!scenario.Rotated) UseObservedStart(r.Climate);
+            r.IsEarth = scenario.PresentGeography;
+            // partida observada (janeiro real) só com a geografia de sempre; novo polo e eras partem do clima inventado
+            if (scenario.PresentGeography) UseObservedStart(r.Climate);
             // vento real só na Terra de verdade: com outra rotação ou outro eixo ele não vale (fica o vento aproximado, que segue a rotação)
             if (scenario.Type == Scenario.Kind.Earth) r.Ocean.SetObservedWind(NoaaField.Load("noaa_taux"), NoaaField.Load("noaa_tauy"));
             r.Ocean.SetHighResElevation(grids.HiResSurface, grids.HiW, grids.HiH);
-            r.SaltEvap = scenario.Remap(NoaaField.Load("noaa_evap")); r.SaltPrecip = scenario.Remap(NoaaField.Load("noaa_precip")); r.SaltObs = scenario.Remap(NoaaField.Load("noaa_woa_salt"));
+            // sal e água doce medidos hoje: não valem para a geografia de outra era
+            if (scenario.Type != Scenario.Kind.Era)
+            {
+                r.SaltEvap = scenario.Remap(NoaaField.Load("noaa_evap")); r.SaltPrecip = scenario.Remap(NoaaField.Load("noaa_precip")); r.SaltObs = scenario.Remap(NoaaField.Load("noaa_woa_salt"));
+            }
             r.Ocean.SetSaltData(r.SaltEvap, r.SaltPrecip, r.SaltObs);
             return r;
+        }
+
+        /// <summary>Parâmetros da era: CO2, Sol, órbita e duração do dia (antes de Start: entram na chave da partida).</summary>
+        public static void ApplyEra(SimulationRunner r, GeoEra era)
+        {
+            var c = r.Climate;
+            c.Co2Ppm = era.Co2Ppm; c.SolarConstant = era.SolarConstant;
+            c.ObliquityDeg = era.ObliquityDeg; c.Eccentricity = era.Eccentricity; c.PerihelionLonDeg = era.PerihelionLonDeg;
+            if (Math.Abs(era.DayHours - 24f) > 0.01f)
+                r.Ocean.OmegaRadS = Math.Sign(r.Ocean.OmegaRadS) * GeoEra.OmegaFromSolarDay(era.DayHours * 3600.0, ClimateModel.DaysPerYear * 86400.0);
         }
 
         /// <summary>

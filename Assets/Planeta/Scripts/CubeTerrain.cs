@@ -141,12 +141,16 @@ namespace Planeta
 
         /// <summary>
         /// Relevo da Terra: ETOPO de 1/4° (NOAA; superfície e rocha) se estiver nos Resources,
-        /// senão a grade de 1° do LITHO1.0.
+        /// senão a grade de 1° do LITHO1.0. Num cenário de era, o relevo da época (mesmo formato).
         /// </summary>
         public static CubeTerrain LoadEarth(CubeGrid g, PlanetData fallback, out short[] surfaceHiRes, out int hiW, out int hiH, Scenario scenario = null)
         {
-            surfaceHiRes = NoaaField.LoadInt16Layer("noaa_etopo", 0, out hiW, out hiH);
-            var rock = NoaaField.LoadInt16Layer("noaa_etopo", 1, out int rw, out int rh);
+            // relevo da época no cenário de era; ETOPO na Terra atual
+            string res = scenario != null ? scenario.ReliefResource : "noaa_etopo";
+            surfaceHiRes = NoaaField.LoadInt16Layer(res, 0, out hiW, out hiH);
+            var rock = NoaaField.LoadInt16Layer(res, 1, out int rw, out int rh);
+            if ((surfaceHiRes == null || rock == null) && res != "noaa_etopo")
+                throw new Exception($"Relevo da era não encontrado: Resources/{res}.bytes");
             if (scenario != null && scenario.Rotated && surfaceHiRes != null && rock != null && rw == hiW && rh == hiH)
             {
                 // novo polo: a geografia vai para o referencial físico (eixo de rotação = z da malha)
