@@ -13,7 +13,7 @@ namespace Planeta
     public partial class SimulationController
     {
         enum Tab { Layers, Time, Params, Data, Point, Relief, Scenarios }
-        static readonly string[] TabNames = { "Camadas", "Tempo", "Parâmetros", "Dados", "Ponto", "Relevo", "Cenários" };
+        const int TabCount = 7;   // nomes: aba.<n> no arquivo de idioma
 
         Tab _tab = Tab.Layers;
         UiPanel _panel;
@@ -244,7 +244,7 @@ namespace Planeta
 
         // ---------- Desenho ----------
 
-        static string F(float v, string fmt) => v.ToString(fmt, CultureInfo.InvariantCulture).Replace('.', ',');
+        static string F(float v, string fmt) => Loc.Num(v, fmt);
 
         void DrawPanel()
         {
@@ -255,15 +255,15 @@ namespace Planeta
             ui.Box(new Rect(0, 0, W, H), UiPanel.Bg, 0f);
             ui.Text(new Rect(4, 1, W - 8, 9), Title(), 4.4f, UiPanel.Accent);
 
-            int nt = TabNames.Length;
+            int nt = TabCount;
             float tw = (W - 8 - (nt - 1)) / nt;
             for (int i = 0; i < nt; i++)
-                if (ui.Button(new Rect(4 + i * (tw + 1f), 11, tw, 8), TabNames[i], (int)_tab == i, 2.8f)) _tab = (Tab)i;
+                if (ui.Button(new Rect(4 + i * (tw + 1f), 11, tw, 8), Loc.T("aba." + i), (int)_tab == i, 2.8f)) _tab = (Tab)i;
 
             var area = new Rect(4, 22, W - 8, H - 22 - 13);
             if (!Ready && _tab != Tab.Layers && _tab != Tab.Time && _tab != Tab.Relief && _tab != Tab.Scenarios)
             {
-                ui.Text(new Rect(area.x, area.y, area.width, 8), string.IsNullOrEmpty(_runner.Status) ? "iniciando..." : _runner.Status, 3.6f, UiPanel.TextCol);
+                ui.Text(new Rect(area.x, area.y, area.width, 8), string.IsNullOrEmpty(_runner.Status) ? Loc.T("painel.iniciando") : _runner.Status, 3.6f, UiPanel.TextCol);
             }
             else
             {
@@ -280,11 +280,8 @@ namespace Planeta
             }
 
             string hint = _editMode
-                ? (_vr ? "Editando o relevo · gatilho direito: esculpe · grip direito: inverte\nGrip esquerdo: gira o globo · A/B: desfazer/refazer · X: aplica"
-                       : "Editando o relevo · esquerdo: esculpe · direito: gira · roda: tamanho\nShift+roda: intensidade · Ctrl+roda: zoom · Ctrl+Z/Y · T: ferramenta · E: sair")
-                : _vr
-                ? "Gatilho direito: aponta e clica (no painel ou no globo)\nGrip: gira o globo · os dois grips: tamanho · Y: centraliza"
-                : "Clique no globo para ver um ponto · arraste para girar · roda: zoom\nH: painel · O: telescópio · espaço: pausa · L: camada · +/-: velocidade";
+                ? Loc.T(_vr ? "dica.editando_vr" : "dica.editando_pc")
+                : Loc.T(_vr ? "dica.vr" : "dica.pc");
             ui.Box(new Rect(0, H - 12, W, 12), UiPanel.BgLight, -0.05f);
             ui.Text(new Rect(4, H - 11, W - 8, 10), hint, 2.7f, UiPanel.TextDim, TextAnchor.UpperLeft);
             ui.End();
@@ -313,58 +310,54 @@ namespace Planeta
             {
                 case DataLayer.Temperature:
                     stops = RampTemperature; lo = "-40 °C"; hi = "+40 °C";
-                    text = "Temperatura da superfície neste momento.\nBranco = 0 °C."; break;
+                    text = Loc.T("legenda.temperatura"); break;
                 case DataLayer.AnnualTemperature:
                     stops = RampTemperature; lo = "-40 °C"; hi = "+40 °C";
-                    text = Ready && _snap.HasAnnualMean ? "Média do último ano completo." : "Aguardando o primeiro ano completo."; break;
+                    text = Loc.T(Ready && _snap.HasAnnualMean ? "legenda.media_ano" : "legenda.media_ano_aguardando"); break;
                 case DataLayer.Insolation:
                     stops = RampSun; lo = "0"; hi = "550 W/m²";
-                    text = "Energia do Sol que chega no topo da\natmosfera, média do dia."; break;
+                    text = Loc.T("legenda.insolacao"); break;
                 case DataLayer.Albedo:
-                    stops = RampGray; lo = "0 (absorve tudo)"; hi = "1 (reflete tudo)";
-                    text = "Quanto da luz do Sol a superfície reflete.\nGelo e neve refletem muito."; break;
+                    stops = RampGray; lo = Loc.T("legenda.albedo_min"); hi = Loc.T("legenda.albedo_max");
+                    text = Loc.T("legenda.albedo"); break;
                 case DataLayer.Currents:
-                    stops = RampCurrent; lo = "parado"; hi = "0,5 m/s ou mais";
-                    text = _runner.Ocean.UsingObservedWind ? "Correntes de superfície, movidas pelo vento\nreal (NOAA/NCEP). As partículas seguem a água." : "Correntes de superfície (vento aproximado)."; break;
+                    stops = RampCurrent; lo = Loc.T("legenda.correntes_min"); hi = Loc.T("legenda.correntes_max");
+                    text = Loc.T(_runner.Ocean.UsingObservedWind ? "legenda.correntes_real" : "legenda.correntes_aprox"); break;
                 case DataLayer.Thermocline:
-                    stops = RampThermo; lo = "150 m mais rasa"; hi = "150 m mais funda";
-                    text = "Profundidade da água quente. Rasa: água fria\nsobe. Funda: água quente se acumula."; break;
+                    stops = RampThermo; lo = Loc.T("legenda.termoclina_min"); hi = Loc.T("legenda.termoclina_max");
+                    text = Loc.T("legenda.termoclina"); break;
                 case DataLayer.Salinity:
-                    stops = RampSalt; lo = "32 g/kg (mais doce)"; hi = "38 g/kg (mais salgado)";
-                    text = "Sal na água de cima. A evaporação concentra,\na chuva dilui, as correntes misturam."; break;
+                    stops = RampSalt; lo = Loc.T("legenda.salinidade_min"); hi = Loc.T("legenda.salinidade_max");
+                    text = Loc.T("legenda.salinidade"); break;
                 case DataLayer.Density:
-                    stops = RampDensity; lo = "leve"; hi = "densa · rosa = afundando";
-                    text = "Água fria e salgada é densa e afunda (rosa):\né o motor da circulação profunda (AMOC)."; break;
+                    stops = RampDensity; lo = Loc.T("legenda.densidade_min"); hi = Loc.T("legenda.densidade_max");
+                    text = Loc.T("legenda.densidade"); break;
                 case DataLayer.SeaTemperature:
                     stops = RampTemperature; lo = "-2 °C"; hi = "+32 °C";
-                    text = "Temperatura da água na superfície do mar.\nBranco = 15 °C. -1,8 °C = a água congela."; break;
+                    text = Loc.T("legenda.temperatura_mar"); break;
                 case DataLayer.AirTemperature:
                     stops = RampTemperature; lo = "-40 °C"; hi = "+40 °C";
-                    text = Ready && _snap.AirT != null ? "Temperatura do ar a 2 m do chão.\nBranco = 0 °C."
-                         : "Ar a 2 m do chão. No modelo atual é igual\nà da superfície; a atmosfera nova separa."; break;
+                    text = Loc.T(Ready && _snap.AirT != null ? "legenda.temperatura_ar" : "legenda.temperatura_ar_sem_atmosfera"); break;
                 case DataLayer.RelativeHumidity:
-                    stops = RampHumidity; lo = "0 % (seco)"; hi = "100 % (saturado)";
-                    text = Ready && _snap.RelHumidity != null ? "Umidade relativa do ar perto do chão."
-                         : "Vem com a atmosfera nova (ainda em teste)."; break;
+                    stops = RampHumidity; lo = Loc.T("legenda.umidade_min"); hi = Loc.T("legenda.umidade_max");
+                    text = Loc.T(Ready && _snap.RelHumidity != null ? "legenda.umidade" : "legenda.atmosfera_nova"); break;
                 case DataLayer.ColumnWater:
                     stops = RampWater; lo = "0"; hi = "70 kg/m²";
-                    text = Ready && _snap.ColumnWater != null ? "Vapor de água em toda a coluna de ar\n(1 kg/m² = 1 mm se chovesse tudo)."
-                         : "Vem com a atmosfera nova (ainda em teste)."; break;
+                    text = Loc.T(Ready && _snap.ColumnWater != null ? "legenda.agua_no_ar" : "legenda.atmosfera_nova"); break;
                 case DataLayer.KoppenObserved:
-                    text = _globe.HasKoppen ? "Zonas climáticas reais, 1991-2020 (Beck et al. 2023).\nToque num lugar para ver o nome da zona."
-                         : "Mapa de Köppen não encontrado no projeto\n(rode Tools/fetch_camadas_reais.py)."; break;
+                    text = Loc.T(_globe.HasKoppen ? "legenda.koppen_real" : "legenda.koppen_falta"); break;
                 case DataLayer.KoppenModel:
                 case DataLayer.KoppenChange:
-                    text = (_layer == DataLayer.KoppenChange ? "Coloridas: zonas que mudaram (cor = zona nova).\nCinza: igual. " : "Calculadas do clima simulado. ") + KoppenStatus();
+                    text = Loc.T(_layer == DataLayer.KoppenChange ? "legenda.koppen_mudanca" : "legenda.koppen_modelo") + " " + KoppenStatus();
                     break;
                 case DataLayer.RealEarth:
-                    if (!_imagery.Available) text = "Imagens não encontradas no projeto\n(rode Tools/fetch_camadas_reais.py).";
+                    if (!_imagery.Available) text = Loc.T("legenda.imagens_falta");
                     else if (_imagery.Loaded < SurfaceImagery.Months)
-                        text = $"Carregando as imagens: {_imagery.Loaded} de {SurfaceImagery.Months}" + (_imagery.Failed ? " (houve erro, ver log)" : "...");
-                    else text = "Fotos de satélite sem nuvens (NASA Blue Marble,\n2004), uma por mês: neve e verde mudam no ano.";
+                        text = Loc.T("legenda.imagens_carregando", _imagery.Loaded, SurfaceImagery.Months) + (_imagery.Failed ? " " + Loc.T("legenda.imagens_erro") : "...");
+                    else text = Loc.T("legenda.imagens");
                     break;
                 default:
-                    text = "Relevo, mares, neve e gelo."; break;
+                    text = Loc.T("legenda.natural"); break;
             }
         }
 
@@ -391,11 +384,11 @@ namespace Planeta
             for (int i = 0; i < LayerCount; i++)
             {
                 int col = i / rowsN, row = i % rowsN;
-                if (ui.Button(new Rect(a.x + col * (lbw + 1f), y + row * 7.3f, lbw, 6.6f), LayerNames[i], (int)_layer == i, 2.8f)) _layer = (DataLayer)i;
+                if (ui.Button(new Rect(a.x + col * (lbw + 1f), y + row * 7.3f, lbw, 6.6f), LayerName(i), (int)_layer == i, 2.8f)) _layer = (DataLayer)i;
             }
             y += rowsN * 7.3f;
-            if (ui.Button(new Rect(a.x, y, lbw, 6.6f), _showNames ? "Nomes: ligados" : "Nomes: desligados", _showNames, 2.8f)) SetShowNames(!_showNames);
-            if (ui.Button(new Rect(a.x + lbw + 1f, y, lbw, 6.6f), _showGrid ? "Latitudes: ligadas" : "Latitudes: desligadas", _showGrid, 2.8f))
+            if (ui.Button(new Rect(a.x, y, lbw, 6.6f), Loc.T(_showNames ? "camadas.nomes_ligados" : "camadas.nomes_desligados"), _showNames, 2.8f)) SetShowNames(!_showNames);
+            if (ui.Button(new Rect(a.x + lbw + 1f, y, lbw, 6.6f), Loc.T(_showGrid ? "camadas.latitudes_ligadas" : "camadas.latitudes_desligadas"), _showGrid, 2.8f))
             {
                 _showGrid = !_showGrid;
                 _grid.gameObject.SetActive(_showGrid);
@@ -415,12 +408,11 @@ namespace Planeta
             }
             ui.Text(new Rect(a.x, y, a.width, 10f), text, 3f, UiPanel.TextDim, TextAnchor.UpperLeft);
             y += 12f;
-            ui.Text(new Rect(a.x, y, a.width, 5f), "Luz do Sol no globo", 3.1f, UiPanel.TextDim);
+            ui.Text(new Rect(a.x, y, a.width, 5f), Loc.T("camadas.luz"), 3.1f, UiPanel.TextDim);
             y += 6f;
-            string[] names = { "Automática", "Dia e noite", "Média do dia", "Luz total" };
             float bw = (a.width - 3f) / 4f;
             for (int i = 0; i < 4; i++)
-                if (ui.Button(new Rect(a.x + i * (bw + 1f), y, bw, 8f), names[i], _lightOverride == i - 1, 2.9f)) _lightOverride = i - 1;
+                if (ui.Button(new Rect(a.x + i * (bw + 1f), y, bw, 8f), Loc.T("camadas.luz." + i), _lightOverride == i - 1, 2.9f)) _lightOverride = i - 1;
         }
 
         float DrawKoppenLegend(UiPanel ui, Rect a, float y)
@@ -441,8 +433,8 @@ namespace Planeta
         float DrawMonthPicker(UiPanel ui, Rect a, float y)
         {
             float hw = (a.width - 1f) * 0.5f;
-            if (ui.Button(new Rect(a.x, y, hw, 6.6f), "Segue a simulação", _monthMode == -2, 2.8f)) _monthMode = -2;
-            if (ui.Button(new Rect(a.x + hw + 1f, y, hw, 6.6f), "Animar (um ano em 12 s)", _monthMode == -1, 2.8f))
+            if (ui.Button(new Rect(a.x, y, hw, 6.6f), Loc.T("camadas.mes_segue"), _monthMode == -2, 2.8f)) _monthMode = -2;
+            if (ui.Button(new Rect(a.x + hw + 1f, y, hw, 6.6f), Loc.T("camadas.mes_animar"), _monthMode == -1, 2.8f))
             {
                 if (_monthMode != -1) _animMonth = SurfaceMonthPos();
                 _monthMode = -1;
@@ -450,7 +442,7 @@ namespace Planeta
             y += 7.4f;
             float bw = (a.width - 11f * 0.6f) / 12f;
             for (int m = 0; m < 12; m++)
-                if (ui.Button(new Rect(a.x + m * (bw + 0.6f), y, bw, 6.6f), MonthNames[m], _monthMode == m, 2.5f)) _monthMode = m;
+                if (ui.Button(new Rect(a.x + m * (bw + 0.6f), y, bw, 6.6f), MonthName(m), _monthMode == m, 2.5f)) _monthMode = m;
             return y + 8.4f;
         }
 
@@ -459,47 +451,67 @@ namespace Planeta
         void DrawTime(UiPanel ui, Rect a)
         {
             float y = a.y;
-            if (ui.Button(new Rect(a.x, y, a.width, 12f), _paused ? "Continuar" : "Pausar", _paused, 5f)) _paused = !_paused;
+            if (ui.Button(new Rect(a.x, y, a.width, 12f), Loc.T(_paused ? "tempo.continuar" : "tempo.pausar"), _paused, 5f)) _paused = !_paused;
             y += 15f;
-            ui.Text(new Rect(a.x, y, a.width, 5f), "Velocidade (tempo simulado por segundo)", 3.1f, UiPanel.TextDim);
+            ui.Text(new Rect(a.x, y, a.width, 5f), Loc.T("tempo.velocidade"), 3.1f, UiPanel.TextDim);
             y += 6f;
             float bw = (a.width - 3f) / 4f;
             for (int i = 0; i < Speeds.Length; i++)
             {
                 int row = i / 4, col = i % 4;
-                if (ui.Button(new Rect(a.x + col * (bw + 1f), y + row * 10f, bw, 9f), SpeedNames[i], _speedIndex == i, 3.1f)) _speedIndex = i;
+                if (ui.Button(new Rect(a.x + col * (bw + 1f), y + row * 10f, bw, 9f), SpeedName(i), _speedIndex == i, 3.1f)) _speedIndex = i;
             }
             y += 22f;
-            string eff = !Ready ? "Calculando o equilíbrio do planeta (o tempo do jogo\nfica parado até terminar; leva alguns minutos)." : _paused ? "Pausado." : $"Rodando a {F(_effectiveSpeed, _effectiveSpeed < 1f ? "0.00" : "0.0")} dias por segundo.";
-            if (AtmosphereWarming) eff += "\nAquecendo a atmosfera...";
-            else if (!_paused && Speeds[_speedIndex] >= 1f && _effectiveSpeed < Speeds[_speedIndex] * 0.7f && Ready) eff += AtmosphereOn ? "\nLimitado pela atmosfera (placa de vídeo)." : "\nLimitado pelo processador.";
+            string eff = !Ready ? Loc.T("tempo.equilibrio") : _paused ? Loc.T("tempo.pausado") : Loc.T("tempo.rodando", F(_effectiveSpeed, _effectiveSpeed < 1f ? "0.00" : "0.0"));
+            if (AtmosphereWarming) eff += "\n" + Loc.T("tempo.aquecendo");
+            else if (!_paused && Speeds[_speedIndex] >= 1f && _effectiveSpeed < Speeds[_speedIndex] * 0.7f && Ready) eff += "\n" + Loc.T(AtmosphereOn ? "tempo.limite_gpu" : "tempo.limite_cpu");
             ui.Text(new Rect(a.x, y, a.width, 10f), eff, 3.2f, UiPanel.TextCol, TextAnchor.UpperLeft);
             y += 14f;
             if (Ready)
             {
                 double doy = _snap.Day - Math.Floor(_snap.Day / ClimateModel.DaysPerYear) * ClimateModel.DaysPerYear;
-                string[] seasonN = { "inverno", "primavera", "verão", "outono" };
                 // 20 mar, 21 jun, 22 set, 21 dez
                 int q = doy < 79 ? 0 : doy < 172 ? 1 : doy < 265 ? 2 : doy < 355 ? 3 : 0;
                 ui.Text(new Rect(a.x, y, a.width, 10f),
-                    $"Hemisfério norte: {seasonN[q]}\nHemisfério sul: {seasonN[(q + 2) % 4]}", 3.4f, UiPanel.TextCol, TextAnchor.UpperLeft);
+                    Loc.T("tempo.estacoes", Loc.T("estacao." + q), Loc.T("estacao." + (q + 2) % 4)), 3.4f, UiPanel.TextCol, TextAnchor.UpperLeft);
             }
             y += 14f;
             if (_vr)
             {
-                if (ui.Button(new Rect(a.x, y, a.width, 9f), "Trazer o globo para a frente", false, 3.4f)) Recenter();
+                if (ui.Button(new Rect(a.x, y, a.width, 9f), Loc.T("tempo.recentrar"), false, 3.4f)) Recenter();
             }
             else
             {
                 float hw = (a.width - 1f) * 0.5f;
-                if (ui.Button(new Rect(a.x, y, hw, 9f), "Câmera de volta ao início", false, 3.0f)) { _camYaw = 0f; _camPitch = 10f; _camDist = 1.3f; }
-                if (ui.Button(new Rect(a.x + hw + 1f, y, hw, 9f), "Vista telescópica (O)", _parallelView, 3.0f)) _parallelView = !_parallelView;
+                if (ui.Button(new Rect(a.x, y, hw, 9f), Loc.T("tempo.camera_inicio"), false, 3.0f)) { _camYaw = 0f; _camPitch = 10f; _camDist = 1.3f; }
+                if (ui.Button(new Rect(a.x + hw + 1f, y, hw, 9f), Loc.T("tempo.telescopio"), _parallelView, 3.0f)) _parallelView = !_parallelView;
             }
             y += 11f;
             float hw2 = (a.width - 1f) * 0.5f;
-            if (ui.Button(new Rect(a.x, y, hw2, 9f), "Recomeçar a Terra do zero", false, 3.0f)) { ResetEarth(); _history.Clear(); }
-            if (ui.Button(new Rect(a.x + hw2 + 1f, y, hw2, 9f), UseAtmosphere ? "Atmosfera (experimental): ligada" : "Atmosfera (experimental): desligada", UseAtmosphere, 2.6f))
+            if (ui.Button(new Rect(a.x, y, hw2, 9f), Loc.T("tempo.recomecar"), false, 3.0f)) { ResetEarth(); _history.Clear(); }
+            if (ui.Button(new Rect(a.x + hw2 + 1f, y, hw2, 9f), Loc.T(UseAtmosphere ? "tempo.atmosfera_ligada" : "tempo.atmosfera_desligada"), UseAtmosphere, 2.6f))
                 UseAtmosphere = !UseAtmosphere;
+            y += 11f;
+            DrawLanguages(ui, a, y);
+        }
+
+        /// <summary>Seletor de idioma (aba Tempo): um botão por arquivo Resources/idiomas/ui_*.txt; a escolha fica salva.</summary>
+        void DrawLanguages(UiPanel ui, Rect a, float y)
+        {
+            ui.Text(new Rect(a.x, y, a.width, 5f), Loc.T("tempo.idioma"), 3.1f, UiPanel.TextDim);
+            y += 6f;
+            var langs = Loc.Languages;
+            int n = Mathf.Max(1, langs.Count);
+            float bw = (a.width - (n - 1)) / n;
+            for (int i = 0; i < langs.Count; i++)
+            {
+                bool on = langs[i].code == Loc.Language;
+                if (ui.Button(new Rect(a.x + i * (bw + 1f), y, bw, 8f), langs[i].name, on, 3.0f) && !on)
+                {
+                    Loc.SetLanguage(langs[i].code);
+                    if (_showNames) SetShowNames(true);   // refaz os nomes no globo no idioma novo
+                }
+            }
         }
 
         // ----- Parâmetros -----
@@ -511,16 +523,16 @@ namespace Planeta
             {
                 var p = (Param)i;
                 string val, def;
-                string who = _scenario.Era != null ? "Na época" : "Terra";
+                string who = Loc.T(_scenario.Era != null ? "parametros.na_epoca" : "parametros.terra");
                 switch (p)
                 {
                     case Param.Obliquity: val = F(_model.ObliquityDeg, "0.0") + "°"; def = $"{who}: {F(DefObliquity, "0.0")}°"; break;
-                    case Param.Co2: val = F(_model.Co2Ppm, "0") + " ppm"; def = $"{(_scenario.Era != null ? who : "Terra hoje")}: {F(DefCo2, "0")} ppm"; break;
+                    case Param.Co2: val = F(_model.Co2Ppm, "0") + " ppm"; def = $"{(_scenario.Era != null ? who : Loc.T("parametros.terra_hoje"))}: {F(DefCo2, "0")} ppm"; break;
                     case Param.Solar: val = F(_model.SolarConstant, "0") + " W/m²"; def = $"{who}: {F(DefSolar, "0")} W/m²"; break;
                     default: val = F(_model.Eccentricity, "0.0000"); def = $"{who}: {F(DefEccentricity, "0.0000")}"; break;
                 }
                 ui.Box(new Rect(a.x, y, a.width, 21f), UiPanel.BgLight, -0.05f);
-                ui.Text(new Rect(a.x + 2f, y + 1f, a.width - 4f, 5f), ParamNames[i], 3.3f, UiPanel.TextDim);
+                ui.Text(new Rect(a.x + 2f, y + 1f, a.width - 4f, 5f), ParamName(i), 3.3f, UiPanel.TextDim);
                 ui.Text(new Rect(a.x + 2f, y + 7f, 60f, 8f), val, 5.5f, UiPanel.Accent);
                 ui.Text(new Rect(a.x + 2f, y + 15f, 60f, 5f), def, 2.8f, UiPanel.TextDim);
                 float bx = a.xMax - 2f - 2f * 14f - 2f;
@@ -528,18 +540,18 @@ namespace Planeta
                 if (ui.HoldButton(new Rect(bx + 16f, y + 5f, 14f, 12f), "+")) AdjustParam(p, 1f, Time.deltaTime);
                 y += 23f;
             }
-            if (ui.Button(new Rect(a.x, y, a.width, 9f), "Voltar aos valores da Terra", false, 3.4f)) RestoreEarthParams();
+            if (ui.Button(new Rect(a.x, y, a.width, 9f), Loc.T("parametros.voltar"), false, 3.4f)) RestoreEarthParams();
             y += 11f;
             // mantos de gelo: o tempo deles pode correr mais rápido (os reais levam séculos a milênios)
-            ui.Text(new Rect(a.x, y, a.width, 4.5f), "Tempo dos mantos de gelo (derreter ou crescer)", 3.0f, UiPanel.TextDim);
+            ui.Text(new Rect(a.x, y, a.width, 4.5f), Loc.T("parametros.tempo_gelo"), 3.0f, UiPanel.TextDim);
             y += 5f;
             float[] speeds = { 1f, 10f, 100f, 1000f };
-            string[] sNames = { "real", "×10", "×100", "×1000" };
+            string[] sNames = { Loc.T("parametros.gelo_real"), "×10", "×100", "×1000" };
             float bw = (a.width - 3f) / 4f;
             for (int k = 0; k < 4; k++)
                 if (ui.Button(new Rect(a.x + k * (bw + 1f), y, bw, 7.5f), sNames[k], Mathf.Approximately(_model.IceSpeedup, speeds[k]), 3.0f)) _model.IceSpeedup = speeds[k];
             y += 9f;
-            ui.Text(new Rect(a.x, y, a.width, 10f), "Segure - ou + para mudar. O clima leva alguns\nanos simulados para se ajustar.", 2.9f, UiPanel.TextDim, TextAnchor.UpperLeft);
+            ui.Text(new Rect(a.x, y, a.width, 10f), Loc.T("parametros.ajuda"), 2.9f, UiPanel.TextDim, TextAnchor.UpperLeft);
         }
 
         // ----- Dados -----
@@ -550,20 +562,20 @@ namespace Planeta
             float y = a.y;
             float ch = 27f;
             string last(List<float> l, string fmt, string unit) => l.Count > 0 ? F(l[l.Count - 1], fmt) + unit : "";
-            Chart(ui, new Rect(a.x, y, a.width, ch), "Temperatura média global", last(h.T, "0.0", " °C"), " °C", "0.0",
+            Chart(ui, new Rect(a.x, y, a.width, ch), Loc.T("dados.temperatura"), last(h.T, "0.0", " °C"), " °C", "0.0",
                 (h.T, new Color(1f, 0.6f, 0.3f)));
             y += ch + 3f;
-            Chart(ui, new Rect(a.x, y, a.width, ch), "Neve e gelo (N azul, S branco)",
-                h.IceN.Count > 0 ? $"N {F(h.IceN[h.IceN.Count - 1], "0")}%  S {F(h.IceS[h.IceS.Count - 1], "0")}%" : "", "%", "0",
+            Chart(ui, new Rect(a.x, y, a.width, ch), Loc.T("dados.gelo"),
+                h.IceN.Count > 0 ? Loc.T("dados.gelo_valor", F(h.IceN[h.IceN.Count - 1], "0"), F(h.IceS[h.IceS.Count - 1], "0")) : "", "%", "0",
                 (h.IceN, new Color(0.45f, 0.75f, 1f)), (h.IceS, new Color(0.95f, 0.95f, 0.95f)));
             y += ch + 3f;
-            Chart(ui, new Rect(a.x, y, a.width, ch), "AMOC a 26° N (Terra real: ~17 Sv)", last(h.Amoc, "0.0", " Sv"), " Sv", "0.0",
+            Chart(ui, new Rect(a.x, y, a.width, ch), Loc.T("dados.amoc"), last(h.Amoc, "0.0", " Sv"), " Sv", "0.0",
                 (h.Amoc, new Color(0.35f, 0.9f, 0.95f)));
             y += ch + 3f;
             float years = h.Day.Count > 1 ? (h.Day[h.Day.Count - 1] - h.Day[0]) / (float)ClimateModel.DaysPerYear : 0f;
             ui.Text(new Rect(a.x, y, a.width, 10f),
-                $"Gráficos desde que você abriu: {F(years, "0.0")} {(years < 2f ? "ano simulado" : "anos simulados")}.\n" +
-                (Ready ? $"Água afundando: norte {F(_snap.SinkNorthSv, "0.0")} Sv, sul {F(_snap.SinkSouthSv, "0.0")} Sv.\nGelo nos continentes: {F(100f * _snap.IceVolumeFrac, "0.0")}% do início." : ""), 2.9f, UiPanel.TextDim, TextAnchor.UpperLeft);
+                Loc.T(years < 2f ? "dados.desde_1" : "dados.desde", F(years, "0.0")) + "\n" +
+                (Ready ? Loc.T("dados.afundando", F(_snap.SinkNorthSv, "0.0"), F(_snap.SinkSouthSv, "0.0")) + "\n" + Loc.T("dados.gelo_continentes", F(100f * _snap.IceVolumeFrac, "0.0")) : ""), 2.9f, UiPanel.TextDim, TextAnchor.UpperLeft);
         }
 
         void Chart(UiPanel ui, Rect r, string title, string value, string unit, string fmt, params (List<float> data, Color color)[] series)
@@ -573,7 +585,7 @@ namespace Planeta
             var plot = new Rect(r.x + 13f, r.y + 6f, r.width - 13f, r.height - 6f);
             ui.Box(plot, UiPanel.BgLight, -0.05f);
             int n = series[0].data.Count;
-            if (n < 2) { ui.Text(plot, "juntando dados...", 2.8f, UiPanel.TextDim, TextAnchor.MiddleCenter); return; }
+            if (n < 2) { ui.Text(plot, Loc.T("dados.juntando"), 2.8f, UiPanel.TextDim, TextAnchor.MiddleCenter); return; }
             float lo = float.MaxValue, hi = float.MinValue;
             foreach (var s in series) foreach (var v in s.data) { lo = Mathf.Min(lo, v); hi = Mathf.Max(hi, v); }
             float span = Mathf.Max(hi - lo, 1e-3f);
@@ -604,14 +616,12 @@ namespace Planeta
             float y = a.y;
             if (!_hasPick)
             {
-                ui.Text(new Rect(a.x, y, a.width, 20f), _vr
-                    ? "Aponte o controle direito para um lugar\ndo globo e aperte o gatilho."
-                    : "Clique num lugar do globo para ver\nos dados dele.", 3.5f, UiPanel.TextCol, TextAnchor.UpperLeft);
+                ui.Text(new Rect(a.x, y, a.width, 20f), Loc.T(_vr ? "ponto.aponte_vr" : "ponto.clique_pc"), 3.5f, UiPanel.TextCol, TextAnchor.UpperLeft);
                 return;
             }
             float lat = _pickLat, lon = _pickLon;
-            string latS = F(Mathf.Abs(lat), "0.0") + "° " + (lat >= 0 ? "N" : "S");
-            string lonS = F(Mathf.Abs(lon), "0.0") + "° " + (lon >= 0 ? "L" : "O");
+            string latS = F(Mathf.Abs(lat), "0.0") + "° " + Loc.T(lat >= 0 ? "dir.n" : "dir.s");
+            string lonS = F(Mathf.Abs(lon), "0.0") + "° " + Loc.T(lon >= 0 ? "dir.l" : "dir.o");
             ui.Text(new Rect(a.x, y, a.width, 7f), $"{latS}   {lonS}", 5f, UiPanel.Accent);
             y += 9f;
 
@@ -624,49 +634,49 @@ namespace Planeta
             int i2 = _runner.Climate.Grid.LocateLatLon(plat, plon, out _, out _);
             var s = _snap;
             float ice = ocean ? 0f : s.IceH[i2];   // gelo de agora (o manto muda com o clima)
-            string kind = ice > 100f ? $"Gelo continental, {F(ice, "0")} m de espessura"
-                        : ocean ? $"Oceano, {F(-bed, "0")} m de profundidade"
-                        : $"Terra, {F(bed, "0")} m de altitude";
+            string kind = ice > 100f ? Loc.T("ponto.tipo_gelo", F(ice, "0"))
+                        : ocean ? Loc.T("ponto.tipo_oceano", F(-bed, "0"))
+                        : Loc.T("ponto.tipo_terra", F(bed, "0"));
 
 
             var rows = new List<(string, string)>
             {
-                ("Tipo", kind),
-                ("Temperatura da superfície", F(s.SurfaceT[i2], "0.0") + " °C agora · " + (s.HasAnnualMean ? F(s.AnnualMean[i2], "0.0") + " °C média do ano" : "média: aguardando 1 ano")),
+                (Loc.T("ponto.tipo"), kind),
+                (Loc.T("ponto.temperatura"), Loc.T("ponto.agora", F(s.SurfaceT[i2], "0.0")) + " · " + (s.HasAnnualMean ? Loc.T("ponto.media_ano", F(s.AnnualMean[i2], "0.0")) : Loc.T("ponto.media_aguardando"))),
             };
-            if (ocean) rows.Add(("Temperatura do mar", F(s.SurfaceT[i2], "0.0") + " °C"));
-            rows.Add(("Ar junto ao chão (2 m)", F((s.AirT ?? s.SurfaceT)[i2], "0.0") + " °C"));
-            rows.Add(("Umidade do ar", s.RelHumidity != null && s.ColumnWater != null
-                ? $"{F(100f * s.RelHumidity[i2], "0")} % relativa · {F(s.ColumnWater[i2], "0")} kg/m² na coluna"
-                : "vem com a atmosfera nova"));
+            if (ocean) rows.Add((Loc.T("ponto.temperatura_mar"), F(s.SurfaceT[i2], "0.0") + " °C"));
+            rows.Add((Loc.T("ponto.ar"), F((s.AirT ?? s.SurfaceT)[i2], "0.0") + " °C"));
+            rows.Add((Loc.T("ponto.umidade"), s.RelHumidity != null && s.ColumnWater != null
+                ? Loc.T("ponto.umidade_valor", F(100f * s.RelHumidity[i2], "0"), F(s.ColumnWater[i2], "0"))
+                : Loc.T("ponto.atmosfera_nova")));
             var kg = KoppenGeiger.Observed;
             int kc = kg != null ? kg.Sample(lat, lon) : 0;
-            if (kc > 0 && kc <= KoppenGeiger.ClassCount) rows.Add(("Zona climática real (Köppen)", $"{KoppenGeiger.Codes[kc]} · {KoppenGeiger.Names[kc]}"));
+            if (kc > 0 && kc <= KoppenGeiger.ClassCount) rows.Add((Loc.T("ponto.koppen_real"), $"{KoppenGeiger.Codes[kc]} · {KoppenGeiger.Name(kc)}"));
             if (!ocean && _koppenCells != null)
             {
                 _globe.KoppenAt(lat, lon, out int km, out int kb);
-                string label = km > 0 && km <= KoppenGeiger.ClassCount ? $"{KoppenGeiger.Codes[km]} · {KoppenGeiger.Names[km]}" : "sem zona";
-                if (kb > 0 && kb != km && kb <= KoppenGeiger.ClassCount) label += $" (era {KoppenGeiger.Codes[kb]})";
-                rows.Add(("Zona climática calculada (modelo)", label));
+                string label = km > 0 && km <= KoppenGeiger.ClassCount ? $"{KoppenGeiger.Codes[km]} · {KoppenGeiger.Name(km)}" : Loc.T("ponto.sem_zona");
+                if (kb > 0 && kb != km && kb <= KoppenGeiger.ClassCount) label += " " + Loc.T("ponto.zona_antes", KoppenGeiger.Codes[kb]);
+                rows.Add((Loc.T("ponto.koppen_modelo"), label));
             }
-            if (_scenario.Rotated) rows.Add(("Latitude em relação ao eixo novo", F(Mathf.Abs(plat), "0.0") + "° " + (plat >= 0 ? "N" : "S")));
-            rows.Add(("Sol (média do dia) · albedo", F(s.Insolation[i2], "0") + " W/m² · " + F(s.Albedo[i2], "0.00")));
-            string cover = s.SnowLand[i2] > 0.5f && !ocean ? "neve" : s.IceSea[i2] > 0.5f && ocean ? "gelo marinho" : "nenhuma";
-            rows.Add(("Neve / gelo", ice > 100f ? "gelo continental" : cover));
+            if (_scenario.Rotated) rows.Add((Loc.T("ponto.latitude_eixo"), F(Mathf.Abs(plat), "0.0") + "° " + Loc.T(plat >= 0 ? "dir.n" : "dir.s")));
+            rows.Add((Loc.T("ponto.sol"), F(s.Insolation[i2], "0") + " W/m² · " + F(s.Albedo[i2], "0.00")));
+            string cover = Loc.T(s.SnowLand[i2] > 0.5f && !ocean ? "ponto.neve" : s.IceSea[i2] > 0.5f && ocean ? "ponto.gelo_marinho" : "ponto.nenhuma");
+            rows.Add((Loc.T("ponto.neve_gelo"), ice > 100f ? Loc.T("ponto.gelo_continental") : cover));
             if (!ocean && (s.IceH[i2] > 1f || s.Ice0[i2] > 1f || s.IceSmb[i2] > 0f || s.IceCover[i2] > 0f))
             {
-                string glac = s.IceCover[i2] > 0f && s.IceCover[i2] < 0.995f ? $" · geleiras em {F(100f * s.IceCover[i2], "0")}% da área" : "";
-                rows.Add(("Manto de gelo", $"{F(s.IceH[i2], "0")} m em média (início {F(s.Ice0[i2], "0")} m){glac} · " +
-                    (s.IceH[i2] < 1f && s.IceCover[i2] <= 0f && s.IceSmb[i2] <= 0f ? "o verão derrete toda a neve" : $"balanço {F(s.IceSmb[i2], "+0.00;-0.00")} m/ano")));
+                string glac = s.IceCover[i2] > 0f && s.IceCover[i2] < 0.995f ? " · " + Loc.T("ponto.geleiras", F(100f * s.IceCover[i2], "0")) : "";
+                rows.Add((Loc.T("ponto.manto"), Loc.T("ponto.manto_valor", F(s.IceH[i2], "0"), F(s.Ice0[i2], "0")) + glac + " · " +
+                    (s.IceH[i2] < 1f && s.IceCover[i2] <= 0f && s.IceSmb[i2] <= 0f ? Loc.T("ponto.verao_derrete") : Loc.T("ponto.balanco", F(s.IceSmb[i2], "+0.00;-0.00")))));
             }
             if (ocean && SampleCurrent(plat, plon, out float u, out float v))
             {
                 float sp = Mathf.Sqrt(u * u + v * v);
-                rows.Add(("Corrente", sp < 0.005f ? "quase parada" : $"{F(sp, "0.00")} m/s para {Compass(u, v)}"));
+                rows.Add((Loc.T("ponto.corrente"), sp < 0.005f ? Loc.T("ponto.quase_parada") : Loc.T("ponto.corrente_valor", F(sp, "0.00"), Compass(u, v))));
                 int io = _runner.Ocean.Grid.LocateLatLon(plat, plon, out _, out _);
                 float hh = s.OceanH[io];
-                rows.Add(("Salinidade e densidade", $"{F(s.OceanS[io], "0.00")} g/kg · {F(1000f + s.OceanSigma[io], "0.00")} kg/m³" + (s.OceanSink[io] > 0f ? " · afundando" : "")));
-                rows.Add(("Termoclina", Mathf.Abs(hh) < 5f ? "no normal" : $"{F(Mathf.Abs(hh), "0")} m mais {(hh > 0 ? "funda" : "rasa")} que o normal"));
+                rows.Add((Loc.T("ponto.salinidade"), $"{F(s.OceanS[io], "0.00")} g/kg · {F(1000f + s.OceanSigma[io], "0.00")} kg/m³" + (s.OceanSink[io] > 0f ? " · " + Loc.T("ponto.afundando") : "")));
+                rows.Add((Loc.T("ponto.termoclina"), Mathf.Abs(hh) < 5f ? Loc.T("ponto.termoclina_normal") : Loc.T(hh > 0 ? "ponto.termoclina_funda" : "ponto.termoclina_rasa", F(Mathf.Abs(hh), "0"))));
             }
             foreach (var (label, value) in rows)
             {
@@ -674,7 +684,7 @@ namespace Planeta
                 ui.Text(new Rect(a.x, y + 3.7f, a.width, 4.8f), value, 3.4f, UiPanel.TextCol);
                 y += 9.3f;
             }
-            if (ui.Button(new Rect(a.x, a.yMax - 9f, a.width, 9f), "Limpar ponto", false, 3.4f)) _hasPick = false;
+            if (ui.Button(new Rect(a.x, a.yMax - 9f, a.width, 9f), Loc.T("ponto.limpar"), false, 3.4f)) _hasPick = false;
         }
 
         bool SampleCurrent(float lat, float lon, out float u, out float v) =>
@@ -682,10 +692,9 @@ namespace Planeta
 
         static string Compass(float u, float v)
         {
-            string[] names = { "leste", "nordeste", "norte", "noroeste", "oeste", "sudoeste", "sul", "sudeste" };
             float ang = Mathf.Atan2(v, u) * Mathf.Rad2Deg;
             int k = Mathf.RoundToInt(((ang % 360f) + 360f) % 360f / 45f) % 8;
-            return "o " + names[k];
+            return Loc.T("rumo." + k);   // leste, nordeste, norte... (sentido anti-horário a partir do leste)
         }
 
         void UpdatePickMarker()

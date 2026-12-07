@@ -29,15 +29,7 @@ namespace Planeta
         int _atmRestartAt = -1;  // religa a atmosfera quando o relevo novo entrar na física
         bool ReliefDirty => _relief != null && _relief.Version != _appliedVersion;
 
-        static readonly string[] ToolNames = { "Elevar", "Rebaixar", "Aplainar", "Suavizar", "Cordilheira" };
-        static readonly string[] ToolHelp =
-        {
-            "Levanta o terreno: montanhas, planaltos,\nilhas novas saindo do mar.",
-            "Afunda o terreno: vales, mares interiores,\nestreitos, fossas.",
-            "Puxa o terreno para a altura do ponto onde\na pincelada começa (ou a altura alvo fixa).",
-            "Tira picos e degraus, como erosão.",
-            "Arraste ao longo de uma linha: cristas e vales\nnaturais, até a altura dos picos escolhida.",
-        };
+        const int ToolCount = 5;   // textos: ferramenta.<n> e ferramenta.<n>.ajuda no arquivo de idioma
 
         void BuildRelief()
         {
@@ -138,7 +130,7 @@ namespace Planeta
             _runner.RequestReset();
         }
 
-        void NextTool() => _brush.Tool = (ReliefMap.Tool)(((int)_brush.Tool + 1) % ToolNames.Length);
+        void NextTool() => _brush.Tool = (ReliefMap.Tool)(((int)_brush.Tool + 1) % ToolCount);
         void ResizeBrush(float steps) => _brush.RadiusKm = Mathf.Clamp(_brush.RadiusKm * Mathf.Pow(1.15f, steps), 30f, 3000f);
         void ChangeStrength(float steps) => _brush.Strength = Mathf.Clamp(_brush.Strength + 0.05f * steps, 0.05f, 1f);
 
@@ -239,41 +231,41 @@ namespace Planeta
             float y = a.y;
             if (_relief == null)
             {
-                ui.Text(new Rect(a.x, y, a.width, 12f), "Mapa de relevo (noaa_etopo) não encontrado.", 3.3f, UiPanel.TextCol, TextAnchor.UpperLeft);
+                ui.Text(new Rect(a.x, y, a.width, 12f), Loc.T("relevo.sem_mapa"), 3.3f, UiPanel.TextCol, TextAnchor.UpperLeft);
                 return;
             }
-            if (ui.Button(new Rect(a.x, y, a.width, 9f), _editMode ? "Editando o relevo (tempo parado) · sair (E)" : "Editar o relevo (E)", _editMode, 3.8f))
+            if (ui.Button(new Rect(a.x, y, a.width, 9f), Loc.T(_editMode ? "relevo.editando" : "relevo.editar"), _editMode, 3.8f))
                 SetEditMode(!_editMode);
             y += 11f;
 
-            ui.Text(new Rect(a.x, y, a.width, 5f), "Ferramenta (T troca)", 3.1f, UiPanel.TextDim);
+            ui.Text(new Rect(a.x, y, a.width, 5f), Loc.T("relevo.ferramenta"), 3.1f, UiPanel.TextDim);
             y += 6f;
-            float bw = (a.width - (ToolNames.Length - 1)) / ToolNames.Length;
-            for (int i = 0; i < ToolNames.Length; i++)
-                if (ui.Button(new Rect(a.x + i * (bw + 1f), y, bw, 9f), ToolNames[i], (int)_brush.Tool == i, 2.8f)) { _brush.Tool = (ReliefMap.Tool)i; _strokeHasTarget = false; }
+            float bw = (a.width - (ToolCount - 1)) / ToolCount;
+            for (int i = 0; i < ToolCount; i++)
+                if (ui.Button(new Rect(a.x + i * (bw + 1f), y, bw, 9f), Loc.T("ferramenta." + i), (int)_brush.Tool == i, 2.8f)) { _brush.Tool = (ReliefMap.Tool)i; _strokeHasTarget = false; }
             y += 10.5f;
-            ui.Text(new Rect(a.x, y, a.width, 8f), ToolHelp[(int)_brush.Tool], 2.7f, UiPanel.TextDim, TextAnchor.UpperLeft);
+            ui.Text(new Rect(a.x, y, a.width, 8f), Loc.T("ferramenta." + (int)_brush.Tool + ".ajuda"), 2.7f, UiPanel.TextDim, TextAnchor.UpperLeft);
             y += 8f;
 
-            y = Slider(ui, a, y, "Tamanho do pincel", F(_brush.RadiusKm, "0") + " km de raio", d => ResizeBrush(d * 2f));
-            y = Slider(ui, a, y, "Intensidade", F(_brush.Strength * 100f, "0") + " %", d => ChangeStrength(d * 0.6f));
+            y = Slider(ui, a, y, Loc.T("relevo.tamanho"), Loc.T("relevo.raio", F(_brush.RadiusKm, "0")), d => ResizeBrush(d * 2f));
+            y = Slider(ui, a, y, Loc.T("relevo.intensidade"), F(_brush.Strength * 100f, "0") + " %", d => ChangeStrength(d * 0.6f));
             if (_brush.Tool == ReliefMap.Tool.Raise || _brush.Tool == ReliefMap.Tool.Lower)
-                y = Slider(ui, a, y, "Irregularidade natural", F(_brush.Noise * 100f, "0") + " %", d => _brush.Noise = Mathf.Clamp01(_brush.Noise + d * 0.02f));
+                y = Slider(ui, a, y, Loc.T("relevo.irregularidade"), F(_brush.Noise * 100f, "0") + " %", d => _brush.Noise = Mathf.Clamp01(_brush.Noise + d * 0.02f));
             else if (_brush.Tool == ReliefMap.Tool.Range)
-                y = Slider(ui, a, y, "Altura dos picos", F(_brush.PeakHeight, "0") + " m", d => _brush.PeakHeight = Mathf.Clamp(_brush.PeakHeight + d * 50f, 500f, 12000f));
+                y = Slider(ui, a, y, Loc.T("relevo.picos"), F(_brush.PeakHeight, "0") + " m", d => _brush.PeakHeight = Mathf.Clamp(_brush.PeakHeight + d * 50f, 500f, 12000f));
             else if (_brush.Tool == ReliefMap.Tool.Flatten)
-                y = Slider(ui, a, y, "Altura alvo (o clique define)", F(_brush.TargetHeight, "0") + " m", d => { _brush.TargetHeight = Mathf.Clamp(_brush.TargetHeight + d * 50f, -11000f, 9000f); _strokeHasTarget = true; });
+                y = Slider(ui, a, y, Loc.T("relevo.alvo"), F(_brush.TargetHeight, "0") + " m", d => { _brush.TargetHeight = Mathf.Clamp(_brush.TargetHeight + d * 50f, -11000f, 9000f); _strokeHasTarget = true; });
 
             float hw = (a.width - 2f) / 3f;
-            if (ui.Button(new Rect(a.x, y, hw, 9f), "Desfazer", false, 3.2f)) _relief.Undo();
-            if (ui.Button(new Rect(a.x + hw + 1f, y, hw, 9f), "Refazer", false, 3.2f)) _relief.Redo();
-            if (ui.Button(new Rect(a.x + 2f * (hw + 1f), y, hw, 9f), "Relevo original", false, 3.0f)) _relief.ClearAll();
+            if (ui.Button(new Rect(a.x, y, hw, 9f), Loc.T("relevo.desfazer"), false, 3.2f)) _relief.Undo();
+            if (ui.Button(new Rect(a.x + hw + 1f, y, hw, 9f), Loc.T("relevo.refazer"), false, 3.2f)) _relief.Redo();
+            if (ui.Button(new Rect(a.x + 2f * (hw + 1f), y, hw, 9f), Loc.T("relevo.original"), false, 3.0f)) _relief.ClearAll();
             y += 10f;
             float hw2 = (a.width - 1f) * 0.5f;
             bool pending = _runner.TerrainPending;
-            if (ui.Button(new Rect(a.x, y, hw2, 9f), pending ? "Aplicando..." : ReliefDirty ? "Aplicar ao clima" + (_vr ? " (X)" : "") : "Clima já usa este relevo", ReliefDirty, 2.9f) && ReliefDirty)
+            if (ui.Button(new Rect(a.x, y, hw2, 9f), pending ? Loc.T("relevo.aplicando") : ReliefDirty ? Loc.T("relevo.aplicar") + (_vr ? " (X)" : "") : Loc.T("relevo.ja_usa"), ReliefDirty, 2.9f) && ReliefDirty)
                 ApplyRelief();
-            if (ui.Button(new Rect(a.x + hw2 + 1f, y, hw2, 9f), "Acelerar até o equilíbrio", false, 2.9f)) EquilibrateEdited();
+            if (ui.Button(new Rect(a.x + hw2 + 1f, y, hw2, 9f), Loc.T("relevo.acelerar"), false, 2.9f)) EquilibrateEdited();
             y += 11f;
 
             string under = "";
@@ -281,19 +273,19 @@ namespace Planeta
             {
                 int i = _relief.IndexAt(_brushLat, _brushLon);
                 float s = _relief.Surface(i), d = _relief.Delta[i];
-                under = _relief.IsSea(i) ? $"Sob o pincel: mar, {F(_relief.SeaLevel - _relief.Rock(i), "0")} m de profundidade"
-                                         : $"Sob o pincel: terra, {F(s - _relief.SeaLevel, "0")} m de altitude";
-                if (d != 0f) under += $" ({(d > 0 ? "+" : "")}{F(d, "0")} m editado)";
+                under = _relief.IsSea(i) ? Loc.T("relevo.sob_mar", F(_relief.SeaLevel - _relief.Rock(i), "0"))
+                                         : Loc.T("relevo.sob_terra", F(s - _relief.SeaLevel, "0"));
+                if (d != 0f) under += " " + Loc.T("relevo.editado", (d > 0 ? "+" : "") + F(d, "0"));
             }
             ui.Text(new Rect(a.x, y, a.width, 5f), under, 3.0f, UiPanel.Accent);
             y += 6f;
             string rep = _runner.TerrainReport;
-            string head = !string.IsNullOrEmpty(rep) ? "Último relevo aplicado: " + rep + ".\n"
-                        : _editsLoaded ? "Abriu com o planeta editado da última vez.\n"
-                        : "Ao aplicar (ou sair da edição), o clima segue do\nestado atual. O planeta editado fica salvo.\n";
+            string head = (!string.IsNullOrEmpty(rep) ? Loc.T("relevo.ultimo", rep)
+                        : _editsLoaded ? Loc.T("relevo.abriu")
+                        : Loc.T("relevo.ao_aplicar")) + "\n";
             ui.Text(new Rect(a.x, y, a.width, 14f),
                 head +
-                (_vr ? "Gatilho: esculpe · grip direito: inverte · A/B: desfazer/refazer" : "Esquerdo: esculpe · direito: gira · roda: tamanho\nShift+roda: intensidade · Ctrl+roda: zoom · Ctrl+Z/Y"),
+                Loc.T(_vr ? "relevo.ajuda_vr" : "relevo.ajuda_pc"),
                 2.7f, UiPanel.TextDim, TextAnchor.UpperLeft);
         }
 
