@@ -233,6 +233,7 @@ namespace Planeta
                 var gulfSnow = new int[gulf.Length]; var gulfMin = new float[gulf.Length]; for (int k = 0; k < gulf.Length; k++) gulfMin[k] = 99f;
                 double heat = 0, heatIce = 0, prec = 0, evap = 0, area = 0, oceanArea = 0, iceArea = 0, n = 0;
                 double toaIn = 0, toaRefl = 0, toaOlr = 0, landTs = 0, landA = 0;
+                double sfcOpen = 0, sfcIce = 0, sfcLand = 0;   // fluxo líquido para a superfície visto pela atmosfera (W/m² × área)
                 var bandTs = new double[nb]; var bandIce = new double[nb]; var bandA = new double[nb]; var bandOA = new double[nb]; var bandHeat = new double[nb];
                 // balanço de calor do mar por estação: a cada dia, o que o Budget somou entra em DJF ou JJA
                 double[] budPrev = climate.Budget != null ? (double[])climate.Budget.Clone() : null;
@@ -333,16 +334,17 @@ namespace Planeta
                             float a = (float)g.Area[c];
                             prec += d.Precip[c] * a; evap += d.Evap[c] * a; area += a;
                             toaIn += atm.InsolationTop[c] * a; toaRefl += atm.SfcDiag2[c].w * a; toaOlr += atm.SfcDiag[c].y * a;
+                            float sNet = atm.SfcDiag2[c].z;
                             int b = Band(g.Lat[c]);
                             bandTs[b] += climate.SurfaceT[c] * a; bandA[b] += a;
                             if (atm.SurfaceKind[c] < 0.5f)
                             {
                                 bool ice = climate.T[c] <= -1.8f;
-                                if (ice) { heatIce += d.Heat[c] * a; iceArea += a; bandIce[b] += a; }
-                                else { heat += d.Heat[c] * a; oceanArea += a; bandHeat[b] += d.Heat[c] * a; }
+                                if (ice) { heatIce += d.Heat[c] * a; iceArea += a; bandIce[b] += a; sfcIce += sNet * a; }
+                                else { heat += d.Heat[c] * a; oceanArea += a; bandHeat[b] += d.Heat[c] * a; sfcOpen += sNet * a; }
                                 bandOA[b] += a;
                             }
-                            else { landTs += climate.SurfaceT[c] * a; landA += a; }
+                            else { landTs += climate.SurfaceT[c] * a; landA += a; sfcLand += sNet * a; }
                         }
                         for (int v = 0; v < atm.NV; v++)
                         {
@@ -383,6 +385,9 @@ namespace Planeta
                 Log(zb.ToString());
                 Log($"  balanço: topo {(toaIn - toaRefl - toaOlr) / area:+0.0;-0.0} W/m² (sol {toaIn / area:0}, albedo {toaRefl / Math.Max(toaIn, 1e-9):0.000}, OLR {toaOlr / area:0}); " +
                     $"mar aberto {heat / Math.Max(oceanArea, 1e-12):+0.0;-0.0} W/m² em {oceanArea / Math.Max(oceanArea + iceArea, 1e-12):0.00} do mar, sob gelo {heatIce / Math.Max(iceArea, 1e-12):+0.0;-0.0}; terra T média {landTs / Math.Max(landA, 1e-12):0.0} °C");
+                Log($"  fecho de energia (W/m² do globo): topo {(toaIn - toaRefl - toaOlr) / area:+0.00;-0.00}; para a superfície segundo a atmosfera {(sfcOpen + sfcIce + sfcLand) / area:+0.00;-0.00} " +
+                    $"(mar aberto {sfcOpen / area:+0.00;-0.00}, gelo {sfcIce / area:+0.00;-0.00}, terra {sfcLand / area:+0.00;-0.00}); atmosfera retém {(toaIn - toaRefl - toaOlr - sfcOpen - sfcIce - sfcLand) / area:+0.00;-0.00}; " +
+                    $"mar recebe segundo o oceano {(heat + heatIce) / area:+0.00;-0.00} (aberto {heat / area:+0.00;-0.00}, sob gelo {heatIce / area:+0.00;-0.00}); fração de mar {(oceanArea + iceArea) / area:0.000}");
                 Compare(cg, atm, modM, modIce, modN, obsLand, obsSst, obsIce);
                 // monções: chuva de jun-ago e dez-fev (mm/dia) em regiões, contra a NOAA (GPCP)
                 {
