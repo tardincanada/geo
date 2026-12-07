@@ -166,9 +166,21 @@ namespace Planeta
         void OnApplicationQuit()
         {
             // salvamento automático ao sair (não nos testes em lote nem no preparo dos cenários)
-            if (Application.isBatchMode || _runner == null || !Ready) return;
-            try { SaveTo(AutoSavePath, Loc.T("partidas.automatico") + " · " + DefaultSaveName(), false, false); }
-            catch (Exception e) { Debug.LogWarning("Planeta: salvamento automático falhou: " + e.Message); }
+            if (Application.isBatchMode) return;
+            AutoSave();
+        }
+
+        SaveData AutoSave()
+        {
+            if (_runner == null || !Ready) return null;
+            try { return SaveTo(AutoSavePath, Loc.T("partidas.automatico") + " · " + DefaultSaveName(), false, false); }
+            catch (Exception e) { Debug.LogWarning("Planeta: salvamento automático falhou: " + e.Message); return null; }
+        }
+
+        bool DeleteSave(string path)
+        {
+            try { File.Delete(path); _savesDirty = true; return true; }
+            catch (Exception e) { _saveMsg = Loc.T("partidas.erro_apagar", e.Message); _saveMsgUntil = Time.time + 4f; return false; }
         }
 
         // ---------- abrir ----------
@@ -278,7 +290,7 @@ namespace Planeta
                     if (!confirm) _confirmDelete = s.Path;
                     else
                     {
-                        try { File.Delete(s.Path); } catch (Exception e) { _saveMsg = Loc.T("partidas.erro_apagar", e.Message); _saveMsgUntil = Time.time + 4f; }
+                        DeleteSave(s.Path);
                         _confirmDelete = null; _savesDirty = true;
                     }
                 }
@@ -311,6 +323,21 @@ namespace Planeta
 
         /// <summary>Grava o planeta agora (espera terminar). preset: arquivo de cenário pronto (sem relevo editado).</summary>
         public SaveData ToolSave(string path, string name, bool preset) => SaveTo(path, name, preset, false);
+
+        /// <summary>Testes: o que o botão "Salvar partida" faz (nome automático, pasta das partidas), esperando terminar.</summary>
+        public SaveData ToolSaveNew()
+        {
+            string file = $"partida_{DateTime.Now:yyyyMMdd_HHmmss}{SaveData.Extension}";
+            return SaveTo(Path.Combine(SavesDir, file), DefaultSaveName(), false, false);
+        }
+        /// <summary>Testes: o salvamento automático de quando o jogo fecha.</summary>
+        public SaveData ToolAutoSave() => AutoSave();
+        public static string ToolAutoSavePath => AutoSavePath;
+        public static string ToolSavesDir => SavesDir;
+        /// <summary>Testes: a lista da aba Partidas (como ela é lida do disco).</summary>
+        public List<SaveData> ToolListSaves() { _savesDirty = true; _savesListedAt = -10f; RefreshSaves(); return _saves; }
+        public bool ToolDelete(string path) => DeleteSave(path);
+        public string ToolSaveMessage => _saveMsg;
 
         public SimulationRunner ToolRunner => _runner;
         public bool ToolReady => Ready;
