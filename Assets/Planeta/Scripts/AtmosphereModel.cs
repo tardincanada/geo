@@ -107,10 +107,10 @@ namespace Planeta
         /// <summary>1: reflexões múltiplas do sol entre o chão e a atmosfera (nuvens). A luz refletida pelo chão volta em parte para
         /// baixo (refletividade da atmosfera) e só o resto sai para o espaço: sobre neve e gelo as nuvens clareiam pouco o planeta e o
         /// chão recebe mais sol (série geométrica, energia conservada). 0 = a luz refletida pelo chão sai toda (antes).</summary>
-        public float SwMultiRef = 1f;
+        public float SwMultiRef = 0.3f;   // 2026-12-07: 1 tirava todo o gelo de verão no acoplado; 0 deixava a terra 2 °C fria; 0,3 + DissHeat + PolarSink = melhor acoplado (S3)
         /// <summary>1: a energia cinética que o atrito com o chão, o bloqueio das montanhas, a esponja do topo e a mistura da camada
         /// limite tiram do vento volta ao ar como calor, na mesma camada (o ar real devolve ~2 W/m²). 0 = some (antes).</summary>
-        public float DissHeat = 0f;
+        public float DissHeat = 1f;   // 2026-12-07: sem ela a atmosfera perdia 2,2 W/m² (fecho de energia do acoplado); com ela, 0,2
         public float CwDetrain = 0.2f;     // fração da água condensada na convecção profunda que fica no topo como nuvem (bigorna); 0 = tudo vira chuva
         public float CwAreaPow = 0.5f;     // camadas grossas: cobertura = fração em volume ^ CwAreaPow (1 = igual; <1 = nuvem mais larga e fina)
         /// <summary>

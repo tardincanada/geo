@@ -94,7 +94,7 @@ namespace Planeta
         /// formação de água funda e de fundo (Antártica, Nórdicos), que leva calor da superfície para o fundo.
         /// Não restaura para dados: o cenário continua livre para mudar. 0 = desligado.
         /// </summary>
-        public float PolarSinkS = 0f, PolarSinkN = 0f;
+        public float PolarSinkS = 7f, PolarSinkN = 5f;   // 2026-12-07 acoplado S3: 15 no sul dava gelo demais (set 27); 7/5: gelo S mar 2,3 set 17,7, N set 1,9, 55S 6,5 °C
         public float PolarSinkSLat0 = 45f, PolarSinkSLat1 = 75f, PolarSinkNLat0 = 70f, PolarSinkNLat1 = 90f;
         float SinkAt(int i)
         {
