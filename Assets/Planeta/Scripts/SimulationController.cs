@@ -631,6 +631,8 @@ namespace Planeta
         /// </summary>
         bool _parallelView;
         const float ParallelCamDist = 40f;
+        /// <summary>Fração da altura da câmera que sobra a cada clique da roda (0,87 = aproxima 13%).</summary>
+        const float ZoomStep = 0.87f;
 
         /// <summary>Meia altura da área visível na distância do globo (igual nos dois modos, para o tamanho não pular).</summary>
         float ViewHalfHeight => _camDist * Mathf.Tan(_cam.fieldOfView * 0.5f * Mathf.Deg2Rad);
@@ -652,10 +654,30 @@ namespace Planeta
             AdjustParam(AppInput.AdjustAxis(), Time.deltaTime);
 
             var drag = _editMode ? AppInput.MouseDragRight() : rotating ? AppInput.MouseDrag() : Vector2.zero;
-            // a câmera anda ao contrário do arraste, para a superfície acompanhar o mouse
-            _camYaw -= drag.x * 0.25f;
-            _camPitch = Mathf.Clamp(_camPitch + drag.y * 0.25f, -85f, 85f);
-            if (!scrollUsed) _camDist = Mathf.Clamp(_camDist * Mathf.Pow(0.9f, AppInput.MouseScroll()), 0.5f, 5f);
+            // "pega" a superfície: o ponto sob o cursor segue o mouse, como num globo de verdade.
+            // A câmera orbita no sentido oposto ao que a superfície deve andar na tela:
+            // yaw maior leva a câmera para a esquerda (superfície anda para a direita);
+            // pitch maior leva a câmera para cima (superfície anda para baixo).
+            if (drag != Vector2.zero)
+            {
+                float r = _globeT.lossyScale.x;   // malha de raio 1
+                float halfH = _parallelView ? ViewHalfHeight : Mathf.Max(_camDist - r, 0.01f) * Mathf.Tan(_cam.fieldOfView * 0.5f * Mathf.Deg2Rad);
+                float degPerPx = 2f * halfH / Mathf.Max(Screen.height, 1) / r * Mathf.Rad2Deg;
+                float cosLat = Mathf.Max(Mathf.Cos(_camPitch * Mathf.Deg2Rad), 0.25f);
+                _camYaw += drag.x * degPerPx / cosLat;
+                _camPitch = Mathf.Clamp(_camPitch - drag.y * degPerPx, -85f, 85f);
+            }
+            // zoom proporcional à altura sobre a superfície: cada clique da roda aproxima ~13%
+            if (!scrollUsed)
+            {
+                float sc = AppInput.MouseScroll();
+                if (sc != 0f)
+                {
+                    float r = _globeT.lossyScale.x;
+                    float alt = Mathf.Max(_camDist - r, 0.01f) * Mathf.Pow(ZoomStep, sc);
+                    _camDist = Mathf.Clamp(r + alt, 0.5f, 5f);
+                }
+            }
 
             // a câmera gira em volta do eixo do próprio planeta (inclinado pela obliquidade), com o norte
             // para cima na tela: arrastar para os lados gira em volta dos polos de verdade
