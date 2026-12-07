@@ -198,6 +198,26 @@ namespace Planeta
             return o;
         }
 
+        /// <summary>Texto que Parse lê de volta (partidas salvas): "terra", "invertida", "era:id" ou "polo:lat,lon[,s]".</summary>
+        public string Code
+        {
+            get
+            {
+                var ci = System.Globalization.CultureInfo.InvariantCulture;
+                switch (Type)
+                {
+                    case Kind.ReversedRotation: return "invertida";
+                    case Kind.Era: return "era:" + (Era != null ? Era.Id : "");
+                    case Kind.NewPole: return "polo:" + PoleLat.ToString("R", ci) + "," + PoleLon.ToString("R", ci) + (PoleIsSouth ? ",s" : "");
+                    default: return "terra";
+                }
+            }
+        }
+
+        /// <summary>Lê Code (ou o texto dos testes); "terra" e vazio dão a Terra atual.</summary>
+        public static Scenario FromCode(string s) =>
+            string.IsNullOrWhiteSpace(s) || s.Trim().ToLowerInvariant() == "terra" ? new Scenario() : Parse(s);
+
         /// <summary>Chave curta para nomes de arquivos (partidas, mapas de clima).</summary>
         public string FileTag
         {

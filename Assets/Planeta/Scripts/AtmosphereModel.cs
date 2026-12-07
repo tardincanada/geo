@@ -1059,6 +1059,99 @@ namespace Planeta
             return m / Gravity;
         }
 
+        // ---------- Partida salva ----------
+
+        /// <summary>
+        /// Memória da placa que passa de um passo para o outro (o resto é refeito a cada passo). Um buffer novo que
+        /// guarde estado entra aqui; o tamanho é gravado junto, então mudar o tamanho (ex.: mais camadas no PQ) só faz
+        /// as partidas antigas aquecerem a atmosfera de novo, sem erro.
+        /// </summary>
+        (string, ComputeBuffer)[] StateBuffers() => new[]
+        {
+            ("ps", _ps0), ("pt", _pt0), ("v", _v0), ("pq", _pq0), ("land", _land), ("veg", _veg), ("vegBase", _vegBase), ("sfcDiag", _sfcDiag),
+        };
+
+        /// <summary>Conteúdo de um buffer como floats (lido com o tipo do passo do buffer: float, Vector2, Vector3 ou Vector4).</summary>
+        static float[] Grab(ComputeBuffer b)
+        {
+            int n = b.count, k = b.stride / 4;
+            var o = new float[n * k];
+            switch (k)
+            {
+                case 1: b.GetData(o); break;
+                case 2: { var a = new Vector2[n]; b.GetData(a); for (int i = 0; i < n; i++) { o[2 * i] = a[i].x; o[2 * i + 1] = a[i].y; } break; }
+                case 3: { var a = new Vector3[n]; b.GetData(a); for (int i = 0; i < n; i++) { o[3 * i] = a[i].x; o[3 * i + 1] = a[i].y; o[3 * i + 2] = a[i].z; } break; }
+                case 4: { var a = new Vector4[n]; b.GetData(a); for (int i = 0; i < n; i++) { o[4 * i] = a[i].x; o[4 * i + 1] = a[i].y; o[4 * i + 2] = a[i].z; o[4 * i + 3] = a[i].w; } break; }
+                default: throw new Exception("buffer com passo " + b.stride);
+            }
+            return o;
+        }
+
+        static void Put(ComputeBuffer b, float[] o)
+        {
+            int n = b.count, k = b.stride / 4;
+            switch (k)
+            {
+                case 1: b.SetData(o); break;
+                case 2: { var a = new Vector2[n]; for (int i = 0; i < n; i++) a[i] = new Vector2(o[2 * i], o[2 * i + 1]); b.SetData(a); break; }
+                case 3: { var a = new Vector3[n]; for (int i = 0; i < n; i++) a[i] = new Vector3(o[3 * i], o[3 * i + 1], o[3 * i + 2]); b.SetData(a); break; }
+                case 4: { var a = new Vector4[n]; for (int i = 0; i < n; i++) a[i] = new Vector4(o[4 * i], o[4 * i + 1], o[4 * i + 2], o[4 * i + 3]); b.SetData(a); break; }
+                default: throw new Exception("buffer com passo " + b.stride);
+            }
+        }
+
+        /// <summary>Grava o estado (lê a placa agora: chame na thread do Unity).</summary>
+        public void WriteFullState(System.IO.BinaryWriter w)
+        {
+            w.Write(1); w.Write(NC); w.Write(NV);
+            w.Write(Day); w.Write(VegetationOn); w.Write(VegetationDynamic); w.Write(VegetationAnchored); w.Write(_vegStartDay);
+            var bufs = StateBuffers();
+            w.Write(bufs.Length);
+            foreach (var (name, b) in bufs) { w.Write(name); w.Write(b.stride); StateIO.Floats(w, Grab(b)); }
+            var vs = _vegStart != null ? new float[4 * NC] : null;
+            if (vs != null) for (int c = 0; c < NC; c++) { vs[4 * c] = _vegStart[c].x; vs[4 * c + 1] = _vegStart[c].y; vs[4 * c + 2] = _vegStart[c].z; vs[4 * c + 3] = _vegStart[c].w; }
+            StateIO.Floats(w, vs);
+        }
+
+        /// <summary>
+        /// Lê o estado gravado por WriteFullState (depois de Setup e da vegetação inicial). false se não serve
+        /// (outra malha, outro número de camadas): aí a atmosfera fica como estava e o jogo a aquece do repouso.
+        /// </summary>
+        public bool ReadFullState(System.IO.BinaryReader r)
+        {
+            try
+            {
+                if (r.ReadInt32() != 1 || r.ReadInt32() != NC || r.ReadInt32() != NV) return false;
+                double day = r.ReadDouble(); bool vegOn = r.ReadBoolean(), vegDyn = r.ReadBoolean(), vegAnch = r.ReadBoolean(); double vegStartDay = r.ReadDouble();
+                var bufs = StateBuffers();
+                int n = r.ReadInt32();
+                if (n != bufs.Length) return false;
+                var data = new float[n][];
+                for (int i = 0; i < n; i++)
+                {
+                    string name = r.ReadString(); int stride = r.ReadInt32(); var a = StateIO.FloatsNew(r);
+                    var (bn, b) = bufs[i];
+                    if (name != bn || stride != b.stride || a == null || a.Length != b.count * b.stride / 4) return false;
+                    data[i] = a;
+                }
+                var vs = StateIO.FloatsNew(r);
+                // tudo conferido: só agora escreve na placa
+                for (int i = 0; i < n; i++) Put(bufs[i].Item2, data[i]);
+                Day = day; VegetationOn = vegOn; VegetationDynamic = vegDyn; VegetationAnchored = vegAnch; _vegStartDay = vegStartDay;
+                if (vs != null && vs.Length == 4 * NC)
+                {
+                    _vegStart = new Vector4[NC];
+                    for (int c = 0; c < NC; c++) _vegStart[c] = new Vector4(vs[4 * c], vs[4 * c + 1], vs[4 * c + 2], vs[4 * c + 3]);
+                }
+                if (VegetationOn) ReadVegetation();
+                _land.GetData(Land);
+                _insolDay = -1;
+                ClearAccumulators();
+                return true;
+            }
+            catch (Exception) { return false; }
+        }
+
         public void Dispose()
         {
             _cb0?.Release(); _cb1?.Release(); _cbBig0?.Release(); _cbBig1?.Release(); _cb0 = _cb1 = _cbBig0 = _cbBig1 = null;

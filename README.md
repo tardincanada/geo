@@ -108,6 +108,22 @@ Dados reais usados para forçar e calibrar o oceano (marco M3). Todos são refei
 - Os arquivos mensais do WOA23 só vão até 1500 m; 2000 e 3000 m vêm do arquivo da estação que contém o mês (jan-mar, abr-jun, jul-set, out-dez).
 - No OISST, a célula de 1° vira NaN quando menos da metade das 16 células de 0,25° é mar.
 
+## Cenários prontos e partidas salvas
+
+**Partidas salvas** (aba **Partidas**): "Salvar a partida agora" grava o planeta inteiro como está (oceano, clima, gelo dos continentes, atmosfera, vegetação, zonas climáticas, relevo editado e parâmetros) em `%USERPROFILE%\AppData\LocalLow\<empresa>\<jogo>\partidas\*.plsav`; a lista abre ou apaga as partidas. Ao sair do jogo a partida é salva sozinha ("Salvamento automático").
+
+**Cenários prontos**: o mesmo arquivo, calculado antes e posto em `Assets/StreamingAssets/cenarios/<cenário>.plsav`, que vai dentro do executável. Com ele, a Terra atual, a rotação invertida e as eras começam na hora, com oceano e atmosfera já equilibrados (sem os ~15 minutos de equilíbrio). Os arquivos não vão para o git (são gerados no PC).
+
+Para (re)fazer **todos** de uma vez (depois de qualquer mudança na física; o jogo ignora os que foram calculados com outra física e calcula na hora, e o `BuildGame` avisa quais estão velhos):
+
+```
+"C:\Program Files\Unity\Hub\Editor\6000.3.29f1\Editor\Unity.exe" -batchmode -projectPath C:\experimentos\geo-teste -executeMethod Planeta.BakeScenarios.Run -logFile cenarios_log.txt
+```
+
+(ou menu **Planeta > Preparar cenários prontos (todos)**; sem `-nographics` e sem `-quit`, sai sozinho). Cada cenário roda o equilíbrio de sempre, liga a atmosfera, roda mais 3 anos acoplados (`PLANETA_PRESET_ANOS`), grava, e em seguida abre o arquivo como o jogador abriria para conferir que começa na hora. Relatório em `Assets/StreamingAssets/cenarios/relatorio.txt`. `PLANETA_CENARIOS="terra;era:pangeia"` faz só alguns; `PLANETA_SO_CONFERIR=1` só confere os que existem.
+
+A validade é automática: o arquivo guarda a impressão digital do código da física e dos dados de partida (`PhysicsCode`: comentários e espaços não contam) e a configuração do planeta (`StartKey`). Partidas do jogador de outra versão da física abrem assim mesmo, com aviso (o clima se reajusta).
+
 ## Validação contra o clima real
 
 `Planeta.Validacao` (menu **Planeta > Validar contra dados reais**, ou em lote) roda a Terra a partir da mesma partida equilibrada do jogo, mede 1 ano e compara com observações da NOAA:

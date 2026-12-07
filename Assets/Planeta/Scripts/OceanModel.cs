@@ -309,6 +309,26 @@ namespace Planeta
             return b;
         }
 
+        /// <summary>Estado para as partidas salvas (SaveData), sem a chave: termoclina, correntes e sal.</summary>
+        public void WriteFullState(System.IO.BinaryWriter w)
+        {
+            w.Write(1); w.Write(Grid.N);
+            StateIO.Floats(w, Hd); StateIO.Floats(w, VelX); StateIO.Floats(w, VelY); StateIO.Floats(w, VelZ); StateIO.Floats(w, S);
+        }
+
+        public bool ReadFullState(System.IO.BinaryReader r)
+        {
+            try
+            {
+                if (r.ReadInt32() != 1 || r.ReadInt32() != Grid.N) return false;
+                bool ok = StateIO.Floats(r, Hd) & StateIO.Floats(r, VelX) & StateIO.Floats(r, VelY) & StateIO.Floats(r, VelZ) & StateIO.Floats(r, S);
+                for (int c = 0; c < Cells; c++) if (!Ocean[c]) Hd[c] = 0f;
+                for (int v = 0; v < Verts; v++) if (!Wet[v]) VelX[v] = VelY[v] = VelZ[v] = 0f;
+                return ok;
+            }
+            catch (Exception) { return false; }
+        }
+
         // ---------- Vento ----------
 
         /// <summary>
