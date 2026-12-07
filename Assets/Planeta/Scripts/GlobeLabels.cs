@@ -67,8 +67,8 @@ namespace Planeta
 
         // ---------- Idioma ----------
 
-        /// <summary>Idioma dos nomes (arquivo Resources/idiomas/nomes_&lt;Language&gt;.txt); cai no pt-BR se faltar.</summary>
-        public static string Language = "pt-BR";
+        /// <summary>Idioma dos nomes (arquivo Resources/idiomas/nomes_&lt;Language&gt;.txt): o do jogo (Loc); cai no pt-BR se faltar.</summary>
+        public static string Language => Loc.Language;
         static Dictionary<string, string> _texts;
         static string _textsLang;
 
@@ -79,24 +79,10 @@ namespace Planeta
             {
                 _textsLang = Language;
                 _texts = new Dictionary<string, string>();
-                Read("pt-BR", _texts);
-                if (Language != "pt-BR") Read(Language, _texts);   // a tradução substitui o que tiver
+                Loc.ReadFile("idiomas/nomes_" + Loc.Base, _texts);
+                if (Language != Loc.Base) Loc.ReadFile("idiomas/nomes_" + Language, _texts);   // a tradução substitui o que tiver
             }
             return _texts.TryGetValue(id, out var t) ? t : id;
-        }
-
-        static void Read(string lang, Dictionary<string, string> into)
-        {
-            var a = Resources.Load<TextAsset>("idiomas/nomes_" + lang);
-            if (a == null) { Debug.LogWarning($"Planeta: arquivo de nomes idiomas/nomes_{lang} não encontrado."); return; }
-            foreach (var raw in a.text.Split('\n'))
-            {
-                var line = raw.Trim();
-                if (line.Length == 0 || line[0] == '#') continue;
-                int eq = line.IndexOf('=');
-                if (eq <= 0) continue;
-                into[line.Substring(0, eq).Trim()] = line.Substring(eq + 1).Trim();
-            }
         }
 
         static Color ColorOf(Kind k)

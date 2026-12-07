@@ -77,7 +77,8 @@ namespace Planeta
             lock (_lock) { req = _terrainPending; _terrainPending = null; }
             if (req == null) return false;
             string prevStatus = Status;
-            Status = "aplicando o relevo novo";
+            string applying = Loc.T("status.relevo");
+            Status = applying;
 
             // ---------- guarda o estado atual ----------
             var O = Ocean;
@@ -128,10 +129,10 @@ namespace Planeta
             for (int i = 0; i < Climate.Count; i++) if (isSeaC[i] && Climate.T[i] < -1.8f) Climate.T[i] = -1.8f;
 
             SampleOcean();
-            TerrainReport = toSea + toLand == 0 ? "o relevo mudou, sem mudar costas na malha do oceano"
-                : $"{toSea} células viraram mar e {toLand} viraram terra (malha do oceano)";
+            TerrainReport = toSea + toLand == 0 ? Loc.T("relevo.relatorio_sem_costas")
+                : Loc.T("relevo.relatorio", toSea, toLand);
             TerrainApplied++;
-            Status = prevStatus == "aplicando o relevo novo" ? "" : prevStatus;
+            Status = prevStatus == applying ? "" : prevStatus;
             return true;
         }
 

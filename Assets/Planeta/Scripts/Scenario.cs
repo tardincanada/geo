@@ -37,16 +37,16 @@ namespace Planeta
             {
                 switch (Type)
                 {
-                    case Kind.ReversedRotation: return "Rotação invertida";
-                    case Kind.NewPole: return $"Polo {(PoleIsSouth ? "sul" : "norte")} em {LatLonText(PoleLat, PoleLon)}";
-                    case Kind.Era: return Era != null ? Era.Name : "Era";
-                    default: return "Terra atual";
+                    case Kind.ReversedRotation: return Loc.T("cenario.invertida");
+                    case Kind.NewPole: return Loc.T(PoleIsSouth ? "cenario.polo_sul_em" : "cenario.polo_norte_em", LatLonText(PoleLat, PoleLon));
+                    case Kind.Era: return Era != null ? Era.Name : Loc.T("cenario.era");
+                    default: return Loc.T("cenario.terra");
                 }
             }
         }
 
         public static string LatLonText(float lat, float lon) =>
-            $"{Math.Abs(lat):0.0}° {(lat >= 0 ? "N" : "S")}, {Math.Abs(lon):0.0}° {(lon >= 0 ? "L" : "O")}".Replace('.', ',');
+            $"{Loc.Num(Math.Abs(lat), "0.0")}° {Loc.T(lat >= 0 ? "dir.n" : "dir.s")}, {Loc.Num(Math.Abs(lon), "0.0")}° {Loc.T(lon >= 0 ? "dir.l" : "dir.o")}";
 
         /// <summary>Texto de teste: "invertida", "polo:lat,lon" (",S" = polo sul) ou "era:id" (GeoEra). null se vazio ou inválido.</summary>
         public static Scenario Parse(string s)

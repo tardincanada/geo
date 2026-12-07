@@ -68,7 +68,7 @@ namespace Planeta
         /// <summary>No recomeço: lê o estado pedido. false (e LoadProblem) se não serviu.</summary>
         bool TryLoadSave(SaveData save)
         {
-            Status = "abrindo a partida";
+            Status = Loc.T("status.abrindo_partida");
             if (save.ClimateN != Planet.ClimateGrid.N || save.OceanN != Planet.OceanGrid.N) { LoadProblem = "outra malha"; return false; }
             if (LoadTerrainFirst)
             {

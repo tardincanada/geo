@@ -24,18 +24,15 @@ namespace Planeta
         public int SpinupYears = DefaultSpinupYears;
 
         static readonly float[] Speeds = { 1f / 24f, 0.25f, 1f, 5f, 15f, 30f, 60f, 120f }; // dias simulados por segundo
-        static readonly string[] SpeedNames = { "1 hora/s", "6 horas/s", "1 dia/s", "5 dias/s", "15 dias/s", "1 mês/s", "2 meses/s", "4 meses/s" };
-        static readonly string[] LayerNames = { "Natural", "Temperatura agora", "Temperatura média do ano", "Insolação (média do dia)", "Albedo", "Correntes do oceano", "Profundidade da termoclina", "Salinidade do mar", "Densidade e afundamento",
-                                                       "Temperatura do mar", "Temperatura do ar", "Umidade relativa", "Água no ar",
-                                                       "Zonas climáticas (Köppen real)", "Terra vista do espaço (real)",
-                                                       "Zonas climáticas (modelo)", "Mudança das zonas climáticas" };
+        // textos: Resources/idiomas/ui_<idioma>.txt (Loc)
+        static string SpeedName(int i) => Loc.T("velocidade." + i);
+        static string LayerName(int i) => Loc.T("camada." + i);
         const int LayerCount = 17;
-        static readonly string[] MonthNames = { "jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez" };
+        static string MonthName(int m) => Loc.T("mes." + (m + 1));
         static readonly int[] MonthStart = { 0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334 };
-        static readonly string[] ShadeNames = { "dia e noite", "média do dia", "luz total" };
 
         enum Param { Obliquity, Co2, Solar, Eccentricity }
-        static readonly string[] ParamNames = { "Inclinação do eixo", "CO2", "Constante solar", "Excentricidade" };
+        static string ParamName(int i) => Loc.T("parametro." + i);
 
         // ---------- Estado ----------
         PlanetData _earth;
@@ -70,6 +67,7 @@ namespace Planeta
         void Awake()
         {
             Application.targetFrameRate = -1;
+            Loc.Init();   // idioma salvo (antes da simulação: a thread dela também escreve textos)
             _earth = PlanetData.LoadEarth();
             _runner = SimulationRunner.ForEarth(_earth, SpinupYears);
             // partidas prontas: primeiro as que vêm com o jogo, depois as já calculadas neste PC
@@ -380,17 +378,17 @@ namespace Planeta
             {
                 // mostra o progresso (equilíbrio do oceano e do clima: alguns minutos num planeta novo ou editado)
                 string st = _runner.Status;
-                return string.IsNullOrEmpty(st) ? "Preparando o planeta..." : char.ToUpper(st[0]) + st.Substring(1) + "...";
+                return string.IsNullOrEmpty(st) ? Loc.T("titulo.preparando") : char.ToUpper(st[0]) + st.Substring(1) + "...";
             }
             double doy = _snap.Day - Math.Floor(_snap.Day / ClimateModel.DaysPerYear) * ClimateModel.DaysPerYear;
             int d = (int)doy, mo = 11;
             for (int i = 11; i >= 0; i--) if (d >= MonthStart[i]) { mo = i; break; }
             int dayOfMonth = d - MonthStart[mo] + 1;
             int year = (int)(_snap.Day / ClimateModel.DaysPerYear) + 1;
-            string speed = _paused ? "pausado" : SpeedNames[_speedIndex];
-            string sc = _scenario.Type == Scenario.Kind.Earth ? "" : _scenario.Type == Scenario.Kind.ReversedRotation ? "Rotação invertida · " :
-                _scenario.Type == Scenario.Kind.Era ? _scenario.Name + " · " : "Novo polo · ";
-            return $"{sc}{dayOfMonth} {MonthNames[mo]}, ano {year}   ·   {speed}";
+            string speed = _paused ? Loc.T("titulo.pausado") : SpeedName(_speedIndex);
+            string sc = _scenario.Type == Scenario.Kind.Earth ? "" : _scenario.Type == Scenario.Kind.ReversedRotation ? Loc.T("cenario.invertida") + " · " :
+                _scenario.Type == Scenario.Kind.Era ? _scenario.Name + " · " : Loc.T("titulo.novo_polo") + " · ";
+            return $"{sc}{Loc.T("titulo.data", dayOfMonth, MonthName(mo), year)}   ·   {speed}";
         }
 
         // ---------- Parâmetros ----------

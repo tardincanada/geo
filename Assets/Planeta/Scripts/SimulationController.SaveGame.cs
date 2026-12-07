@@ -125,10 +125,10 @@ namespace Planeta
         /// </summary>
         SaveData SaveTo(string path, string name, bool preset, bool background)
         {
-            if (!Ready || AtmosphereWarming) { _saveMsg = "Espere o planeta ficar pronto para salvar."; _saveMsgUntil = Time.time + 4f; return null; }
-            if (_saveTask != null && !_saveTask.IsCompleted) { _saveMsg = "Ainda gravando a partida anterior..."; _saveMsgUntil = Time.time + 4f; return null; }
+            if (!Ready || AtmosphereWarming) { _saveMsg = Loc.T("partidas.espere"); _saveMsgUntil = Time.time + 4f; return null; }
+            if (_saveTask != null && !_saveTask.IsCompleted) { _saveMsg = Loc.T("partidas.gravando_anterior"); _saveMsgUntil = Time.time + 4f; return null; }
             var s = new SaveData { Name = name, IsPreset = preset, CodeHash = PhysicsCode.Current ?? "", SavedUtc = DateTime.UtcNow };
-            if (!_runner.Hold()) { _saveMsg = "A simulação não parou para salvar; tente de novo."; _saveMsgUntil = Time.time + 4f; return null; }
+            if (!_runner.Hold()) { _saveMsg = Loc.T("partidas.nao_parou"); _saveMsgUntil = Time.time + 4f; return null; }
             try
             {
                 _runner.WriteState(s);
@@ -140,11 +140,11 @@ namespace Planeta
 
             void Write()
             {
-                try { s.Write(path); _saveMsg = $"Salvo: {s.Name} ({s.FileBytes / 1048576f:0.0} MB)"; }
-                catch (Exception e) { _saveMsg = "Não deu para salvar: " + e.Message; }
+                try { s.Write(path); _saveMsg = Loc.T("partidas.salvo", s.Name, F(s.FileBytes / 1048576f, "0.0")); }
+                catch (Exception e) { _saveMsg = Loc.T("partidas.erro_salvar", e.Message); }
                 _savesDirty = true;
             }
-            _saveMsg = "Salvando..."; _saveMsgUntil = Time.time + 6f;
+            _saveMsg = Loc.T("partidas.salvando"); _saveMsgUntil = Time.time + 6f;
             if (background) _saveTask = System.Threading.Tasks.Task.Run(Write);
             else Write();
             return s;
@@ -154,7 +154,7 @@ namespace Planeta
         {
             double day = _snap != null ? _snap.Day : 0.0;
             int year = (int)(day / ClimateModel.DaysPerYear) + 1;
-            return $"{_scenario.Name} · ano {year} · {DateTime.Now:dd/MM HH:mm}";
+            return Loc.T("partidas.nome_auto", _scenario.Name, year, DateTime.Now.ToString(Loc.T("partidas.formato_data_curta")));
         }
 
         void SaveNew()
@@ -167,7 +167,7 @@ namespace Planeta
         {
             // salvamento automático ao sair (não nos testes em lote nem no preparo dos cenários)
             if (Application.isBatchMode || _runner == null || !Ready) return;
-            try { SaveTo(AutoSavePath, "Salvamento automático · " + DefaultSaveName(), false, false); }
+            try { SaveTo(AutoSavePath, Loc.T("partidas.automatico") + " · " + DefaultSaveName(), false, false); }
             catch (Exception e) { Debug.LogWarning("Planeta: salvamento automático falhou: " + e.Message); }
         }
 
@@ -179,16 +179,16 @@ namespace Planeta
             var s = SaveData.Read(path);
             if (s == null)
             {
-                _saveMsg = SaveData.PeekFormat(path) > 0 ? "Partida de uma versão antiga do jogo; não dá para abrir." : "Arquivo ilegível.";
+                _saveMsg = SaveData.PeekFormat(path) > 0 ? Loc.T("partidas.versao_antiga") : Loc.T("partidas.ilegivel");
                 _saveMsgUntil = Time.time + 6f;
                 return;
             }
             var sc = Scenario.FromCode(s.ScenarioCode);
-            if (sc == null) { _saveMsg = "Cenário desconhecido: " + s.ScenarioCode; _saveMsgUntil = Time.time + 6f; return; }
+            if (sc == null) { _saveMsg = Loc.T("partidas.cenario_desconhecido", s.ScenarioCode); _saveMsgUntil = Time.time + 6f; return; }
             string code = PhysicsCode.Current;
             _saveMsg = code != null && s.CodeHash != code
-                ? "Aberta. Foi salva em outra versão da física:\no clima vai se reajustar um pouco."
-                : "Aberta: " + s.Name;
+                ? Loc.T("partidas.aberta_outra_fisica")
+                : Loc.T("partidas.aberta", s.Name);
             _saveMsgUntil = Time.time + 8f;
             ApplyScenario(sc, s);
         }
@@ -225,7 +225,7 @@ namespace Planeta
                     {
                         var h = SaveData.Read(f, headerOnly: true);
                         if (h != null) list.Add(h);
-                        else list.Add(new SaveData { Name = Path.GetFileNameWithoutExtension(f) + " (versão antiga)", Path = f, SavedUtc = File.GetLastWriteTimeUtc(f), ScenarioCode = "" });
+                        else list.Add(new SaveData { Name = Loc.T("partidas.item_antigo", Path.GetFileNameWithoutExtension(f)), Path = f, SavedUtc = File.GetLastWriteTimeUtc(f), ScenarioCode = "" });
                     }
             }
             catch (Exception) { }
@@ -238,7 +238,7 @@ namespace Planeta
             RefreshSaves();
             float y = a.y;
             bool busy = _saveTask != null && !_saveTask.IsCompleted;
-            if (ui.Button(new Rect(a.x, y, a.width, 11f), Ready ? "Salvar a partida agora" : "Salvar (espere o planeta ficar pronto)", false, 4f) && Ready && !busy) SaveNew();
+            if (ui.Button(new Rect(a.x, y, a.width, 11f), Ready ? Loc.T("partidas.salvar") : Loc.T("partidas.salvar_espere"), false, 4f) && Ready && !busy) SaveNew();
             y += 13f;
             string msg = _saveMsg;
             if (!string.IsNullOrEmpty(msg) && (Time.time < _saveMsgUntil || busy))
@@ -246,12 +246,12 @@ namespace Planeta
             else
             {
                 string from = StartedFrom;
-                ui.Text(new Rect(a.x, y, a.width, 8f), from == null ? "Esta partida foi calculada agora." :
-                    (from.StartsWith(PresetsDir) ? "Esta partida começou de um cenário pronto." : "Esta partida veio de: " + Path.GetFileNameWithoutExtension(from)),
+                ui.Text(new Rect(a.x, y, a.width, 8f), from == null ? Loc.T("partidas.origem_calculada") :
+                    (from.StartsWith(PresetsDir) ? Loc.T("partidas.origem_pronto") : Loc.T("partidas.origem_arquivo", Path.GetFileNameWithoutExtension(from))),
                     2.9f, UiPanel.TextDim, TextAnchor.UpperLeft);
             }
             y += 9f;
-            ui.Text(new Rect(a.x, y, a.width, 5f), _saves.Count == 0 ? "Nenhuma partida salva ainda." : "Partidas salvas (a mais nova primeiro)", 3.1f, UiPanel.TextDim);
+            ui.Text(new Rect(a.x, y, a.width, 5f), _saves.Count == 0 ? Loc.T("partidas.nenhuma") : Loc.T("partidas.lista"), 3.1f, UiPanel.TextDim);
             y += 6f;
 
             const int rows = 8;
@@ -267,18 +267,18 @@ namespace Planeta
                 var sc = Scenario.FromCode(s.ScenarioCode);
                 int year = (int)(s.Day / ClimateModel.DaysPerYear) + 1;
                 string line2 = sc != null && s.ScenarioCode != ""
-                    ? $"{sc.Name} · ano {year} · {F(s.GlobalT, "0.0")} °C · {s.SavedUtc.ToLocalTime():dd/MM/yyyy HH:mm}"
-                    : $"{s.SavedUtc.ToLocalTime():dd/MM/yyyy HH:mm}";
+                    ? Loc.T("partidas.item", sc.Name, year, F(s.GlobalT, "0.0"), s.SavedUtc.ToLocalTime().ToString(Loc.T("partidas.formato_data")))
+                    : s.SavedUtc.ToLocalTime().ToString(Loc.T("partidas.formato_data"));
                 ui.Text(new Rect(r.x + 1.5f, r.y + 0.4f, r.width - 2 * bw - 4f, 4f), s.Name, 2.8f, UiPanel.TextCol, TextAnchor.UpperLeft);
                 ui.Text(new Rect(r.x + 1.5f, r.y + 4.4f, r.width - 2 * bw - 4f, 4f), line2, 2.3f, UiPanel.TextDim, TextAnchor.UpperLeft);
                 bool confirm = _confirmDelete == s.Path;
-                if (ui.Button(new Rect(r.xMax - 2 * bw - 1f, r.y + 1f, bw, rh - 2.8f), "Abrir", false, 2.9f) && !busy) { _confirmDelete = null; LoadGame(s.Path); return; }
-                if (ui.Button(new Rect(r.xMax - bw, r.y + 1f, bw, rh - 2.8f), confirm ? "Certeza?" : "Apagar", confirm, 2.6f))
+                if (ui.Button(new Rect(r.xMax - 2 * bw - 1f, r.y + 1f, bw, rh - 2.8f), Loc.T("partidas.abrir"), false, 2.9f) && !busy) { _confirmDelete = null; LoadGame(s.Path); return; }
+                if (ui.Button(new Rect(r.xMax - bw, r.y + 1f, bw, rh - 2.8f), confirm ? Loc.T("partidas.certeza") : Loc.T("partidas.apagar"), confirm, 2.6f))
                 {
                     if (!confirm) _confirmDelete = s.Path;
                     else
                     {
-                        try { File.Delete(s.Path); } catch (Exception e) { _saveMsg = "Não deu para apagar: " + e.Message; _saveMsgUntil = Time.time + 4f; }
+                        try { File.Delete(s.Path); } catch (Exception e) { _saveMsg = Loc.T("partidas.erro_apagar", e.Message); _saveMsgUntil = Time.time + 4f; }
                         _confirmDelete = null; _savesDirty = true;
                     }
                 }
@@ -287,11 +287,11 @@ namespace Planeta
             if (maxScroll > 0)
             {
                 float hw = (a.width - 1f) * 0.5f;
-                if (ui.Button(new Rect(a.x, y, hw, 7f), "Mais novas", false, 2.8f)) _savesScroll = Mathf.Max(0, _savesScroll - rows);
-                if (ui.Button(new Rect(a.x + hw + 1f, y, hw, 7f), "Mais antigas", false, 2.8f)) _savesScroll = Mathf.Min(maxScroll, _savesScroll + rows);
+                if (ui.Button(new Rect(a.x, y, hw, 7f), Loc.T("partidas.mais_novas"), false, 2.8f)) _savesScroll = Mathf.Max(0, _savesScroll - rows);
+                if (ui.Button(new Rect(a.x + hw + 1f, y, hw, 7f), Loc.T("partidas.mais_antigas"), false, 2.8f)) _savesScroll = Mathf.Min(maxScroll, _savesScroll + rows);
                 y += 8f;
             }
-            ui.Text(new Rect(a.x, a.yMax - 7f, a.width, 7f), "Ao sair do jogo a partida é salva sozinha\n(\"Salvamento automático\").", 2.6f, UiPanel.TextDim, TextAnchor.UpperLeft);
+            ui.Text(new Rect(a.x, a.yMax - 7f, a.width, 7f), Loc.T("partidas.rodape"), 2.6f, UiPanel.TextDim, TextAnchor.UpperLeft);
         }
 
         // ---------- ferramentas do editor (preparo dos cenários prontos, testes) ----------

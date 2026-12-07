@@ -427,7 +427,7 @@ namespace Planeta
 
         void Reset()
         {
-            Status = "preparando o planeta";
+            Status = Loc.T("status.preparando");
             LoadedStartFrom = null;
             Ocean.Setup(Planet.OceanTerrain);
             Climate.LoadSurface(Planet.ClimateTerrain);
@@ -444,7 +444,7 @@ namespace Planeta
             int steps = (int)(_spinupYears * ClimateModel.DaysPerYear * 86400.0 / ClimateModel.StepSeconds);
             for (int s = 0; s < steps && !_resetRequested && _running; s++)
             {
-                if (s % 2000 == 0) Status = $"equilibrando o clima: {100 * s / steps}%";
+                if (s % 2000 == 0) Status = Loc.T("status.equilibrando_clima", 100 * s / steps);
                 StepAll(!loaded);
             }
             // guarda a partida pronta para os próximos inícios (se não foi interrompida)
@@ -453,7 +453,7 @@ namespace Planeta
         }
 
         bool SpinupOceanOrLoadCache() =>
-            EquilibrateOcean(Ocean, Climate, _climateToOceanVertex, CacheDir, OceanSpinupYears, p => Status = $"equilibrando o oceano: {p}%", () => _resetRequested || !_running, OceanSpinupStepHours);
+            EquilibrateOcean(Ocean, Climate, _climateToOceanVertex, CacheDir, OceanSpinupYears, p => Status = Loc.T("status.equilibrando_oceano", p), () => _resetRequested || !_running, OceanSpinupStepHours);
 
         /// <summary>
         /// Sem estado pronto para esta configuração (planeta novo ou editado), oceano e clima giram
