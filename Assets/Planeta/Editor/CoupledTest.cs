@@ -211,6 +211,25 @@ namespace Planeta
             Log($"observações: ar sobre a terra {(obsLand != null ? "sim" : "NÃO")}, mar {(obsSst != null ? "sim" : "NÃO")}, gelo {(obsIce != null ? "sim" : "NÃO")}");
             var modM = new double[12][]; var modIce = new double[12][]; var modN = new int[12];
             for (int m = 0; m < 12; m++) { modM[m] = new double[atm.NC]; modIce[m] = new double[atm.NC]; }
+            // energia da atmosfera (J/m², média do globo): soma de (cp·T + Lv·q)·ps·Δσ/g, sem a cinética
+            double AtmEnergy()
+            {
+                atm.ReadBack();
+                var gaE = grids.ClimateGrid; double eSumE = 0, aSumE = 0; float kapE = atm.Rd / atm.Cp;
+                for (int cE = 0; cE < atm.NC; cE++)
+                {
+                    double psE = atm.Ps[cE], colE = 0;
+                    for (int kE = 0; kE < AtmosphereModel.Layers; kE++)
+                    {
+                        double thE = atm.PT[kE * atm.NC + cE] / psE, qE = atm.PQ[kE * atm.NC + cE] / psE;
+                        double tE = thE * Math.Pow(AtmosphereModel.SigmaMid(kE) * psE / atm.P0, kapE);
+                        colE += (atm.Cp * tE + atm.Lv * qE) * psE * AtmosphereModel.DSigmaOf(kE) / atm.Gravity;
+                    }
+                    eSumE += colE * gaE.Area[cE]; aSumE += gaE.Area[cE];
+                }
+                return eSumE / aSumE;
+            }
+            double eAtm0 = AtmEnergy();
             for (int yr = 0; yr < years; yr++)
             {
                 for (int m = 0; m < 12; m++) { Array.Clear(modM[m], 0, atm.NC); Array.Clear(modIce[m], 0, atm.NC); modN[m] = 0; }
@@ -404,6 +423,11 @@ namespace Planeta
                     $"mar recebe segundo o oceano {(heat + heatIce) / area:+0.00;-0.00} (aberto {heat / area:+0.00;-0.00}, sob gelo {heatIce / area:+0.00;-0.00}); fração de mar {(oceanArea + iceArea) / area:0.000}");
                 Log($"  fecho de energia a cada 3 h (W/m² do globo): topo {eToa / Math.Max(eArea, 1e-12):+0.00;-0.00}; superfície {(eOpen + eIce + eLand) / Math.Max(eArea, 1e-12):+0.00;-0.00} " +
                     $"(mar aberto {eOpen / Math.Max(eArea, 1e-12):+0.00;-0.00}, gelo {eIce / Math.Max(eArea, 1e-12):+0.00;-0.00}, terra {eLand / Math.Max(eArea, 1e-12):+0.00;-0.00}); atmosfera retém {(eToa - eOpen - eIce - eLand) / Math.Max(eArea, 1e-12):+0.00;-0.00}; oceano recebe {eHeat / Math.Max(eArea, 1e-12):+0.00;-0.00}");
+                {
+                    double eAtm1 = AtmEnergy();
+                    Log($"  energia da atmosfera (cp·T + Lv·q): variação no ano {(eAtm1 - eAtm0) / (hoursPerYear * 3600.0):+0.00;-0.00} W/m² do globo (o resto do \"retém\" é perda da própria atmosfera)");
+                    eAtm0 = eAtm1;
+                }
                 Compare(cg, atm, modM, modIce, modN, obsLand, obsSst, obsIce);
                 // monções: chuva de jun-ago e dez-fev (mm/dia) em regiões, contra a NOAA (GPCP)
                 {
