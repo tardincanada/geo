@@ -99,6 +99,9 @@ namespace Planeta
             climate.ChannelWidenDeg = Env("PLANETA_CHANNEL_WIDEN", climate.ChannelWidenDeg);
             climate.ChannelTaperDeg = Env("PLANETA_CHANNEL_TAPER", climate.ChannelTaperDeg);
             climate.BasinSillM = Env("PLANETA_BASIN_SILL", climate.BasinSillM);
+            climate.PolarSinkS = Env("PLANETA_SINK_S", climate.PolarSinkS); climate.PolarSinkN = Env("PLANETA_SINK_N", climate.PolarSinkN);
+            climate.PolarSinkSLat0 = Env("PLANETA_SINK_S_LAT0", climate.PolarSinkSLat0); climate.PolarSinkSLat1 = Env("PLANETA_SINK_S_LAT1", climate.PolarSinkSLat1);
+            climate.PolarSinkNLat0 = Env("PLANETA_SINK_N_LAT0", climate.PolarSinkNLat0); climate.PolarSinkNLat1 = Env("PLANETA_SINK_N_LAT1", climate.PolarSinkNLat1);
             if (Environment.GetEnvironmentVariable("PLANETA_MLD") == "1") climate.SeasonalMixedLayer = true;
             if (Environment.GetEnvironmentVariable("PLANETA_ADV_CONS") == "1") climate.ConservativeAdvection = true;
             climate.MldMinFrac = Env("PLANETA_MLD_MIN", climate.MldMinFrac);
@@ -164,6 +167,7 @@ namespace Planeta
             atm.TauDry = Env("PLANETA_ATMOS_TAUDRY", atm.TauDry);
             Log($"atmosfera: viscosidade {atm.Visc} m²/s, hiperviscosidade {atm.Visc4} m⁴/s, esponja {atm.SpongePerDay}/dia, arrasto do vento x{atm.DragScale}");
             Log($"atmosfera: convecção Betts-Miller {atm.BmTau} s, nuvens de convecção x{atm.ConvCloud}");
+            Log($"correção assumida do oceano (água funda): sul {climate.PolarSinkS} W/m² em {climate.PolarSinkSLat0}-{climate.PolarSinkSLat1}S, norte {climate.PolarSinkN} W/m² em {climate.PolarSinkNLat0}-{climate.PolarSinkNLat1}N");
             Log($"nuvens: albedo {atm.CloudAlb}, UR baixas {atm.RhCloud} altas {atm.RhCloudHigh}, freeze-dry {atm.FreezeDryQ}, nuvem fria {atm.CloudCold} (Beer τ0 {atm.CloudColdTau}), água de nuvem {atm.CloudWater} (raio {atm.CwReLiq}/{atm.CwReIce} µm, kIV {atm.CwKLw}, chuva c0 {atm.CwAutoC0} qcrit {atm.CwQcrit}, desigual {atm.CwInhom}, área^{atm.CwAreaPow}, gelo cai x{atm.CwIceFall} (Heymsfield-Donner), bigorna {atm.CwDetrain}), reflexões múltiplas chão-nuvem {atm.SwMultiRef}, calor da dissipação {atm.DissHeat}, sol absorvido no ar {atm.AbsSwDry}/{atm.AbsSwVap}, estratos EIS {atm.LtsEis}, ar frio sobre mar {atm.CaoCloud}, estratos {atm.LtsCloud}, absorção do sol {atm.AbsSwDry}/{atm.AbsSwVap}, montanhas {atm.BlockScale}");
             atm.Setup();
             if (Environment.GetEnvironmentVariable("PLANETA_ATMOS_VEG") == "1")
