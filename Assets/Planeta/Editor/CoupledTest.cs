@@ -233,7 +233,8 @@ namespace Planeta
                 var gulfSnow = new int[gulf.Length]; var gulfMin = new float[gulf.Length]; for (int k = 0; k < gulf.Length; k++) gulfMin[k] = 99f;
                 double heat = 0, heatIce = 0, prec = 0, evap = 0, area = 0, oceanArea = 0, iceArea = 0, n = 0;
                 double toaIn = 0, toaRefl = 0, toaOlr = 0, landTs = 0, landA = 0;
-                double sfcOpen = 0, sfcIce = 0, sfcLand = 0;   // fluxo líquido para a superfície visto pela atmosfera (W/m² × área)
+                double sfcOpen = 0, sfcIce = 0, sfcLand = 0;
+                double eToa = 0, eOpen = 0, eIce = 0, eLand = 0, eHeat = 0, eArea = 0;   // as mesmas somas a cada 3 h (o resto é amostrado só às 12 UTC, o que enviesa o ciclo diário)   // fluxo líquido para a superfície visto pela atmosfera (W/m² × área)
                 var bandTs = new double[nb]; var bandIce = new double[nb]; var bandA = new double[nb]; var bandOA = new double[nb]; var bandHeat = new double[nb];
                 // balanço de calor do mar por estação: a cada dia, o que o Budget somou entra em DJF ou JJA
                 double[] budPrev = climate.Budget != null ? (double[])climate.Budget.Clone() : null;
@@ -249,6 +250,19 @@ namespace Planeta
                     swA.Stop();
                     if (d == null) throw new Exception("a atmosfera não devolveu fluxos");
                     coupler.Apply(d, climate, ocean);
+                    if (h % 3 == 0)
+                    {
+                        atm.ReadSurface();
+                        var ge = grids.ClimateGrid;
+                        for (int c = 0; c < atm.NC; c++)
+                        {
+                            double a = ge.Area[c];
+                            eToa += (atm.InsolationTop[c] - atm.SfcDiag2[c].w - atm.SfcDiag[c].y) * a; eArea += a;
+                            float sN = atm.SfcDiag2[c].z;
+                            if (atm.SurfaceKind[c] < 0.5f) { if (climate.T[c] <= -1.8f) eIce += sN * a; else eOpen += sN * a; eHeat += d.Heat[c] * a; }
+                            else eLand += sN * a;
+                        }
+                    }
                     {
                         int mo0 = Month(climate.DayOfYear);
                         if (mo0 >= 5 && mo0 <= 7) { for (int c = 0; c < atm.NC; c++) prJJA[c] += d.Precip[c]; nJJA++; }
@@ -388,6 +402,8 @@ namespace Planeta
                 Log($"  fecho de energia (W/m² do globo): topo {(toaIn - toaRefl - toaOlr) / area:+0.00;-0.00}; para a superfície segundo a atmosfera {(sfcOpen + sfcIce + sfcLand) / area:+0.00;-0.00} " +
                     $"(mar aberto {sfcOpen / area:+0.00;-0.00}, gelo {sfcIce / area:+0.00;-0.00}, terra {sfcLand / area:+0.00;-0.00}); atmosfera retém {(toaIn - toaRefl - toaOlr - sfcOpen - sfcIce - sfcLand) / area:+0.00;-0.00}; " +
                     $"mar recebe segundo o oceano {(heat + heatIce) / area:+0.00;-0.00} (aberto {heat / area:+0.00;-0.00}, sob gelo {heatIce / area:+0.00;-0.00}); fração de mar {(oceanArea + iceArea) / area:0.000}");
+                Log($"  fecho de energia a cada 3 h (W/m² do globo): topo {eToa / Math.Max(eArea, 1e-12):+0.00;-0.00}; superfície {(eOpen + eIce + eLand) / Math.Max(eArea, 1e-12):+0.00;-0.00} " +
+                    $"(mar aberto {eOpen / Math.Max(eArea, 1e-12):+0.00;-0.00}, gelo {eIce / Math.Max(eArea, 1e-12):+0.00;-0.00}, terra {eLand / Math.Max(eArea, 1e-12):+0.00;-0.00}); atmosfera retém {(eToa - eOpen - eIce - eLand) / Math.Max(eArea, 1e-12):+0.00;-0.00}; oceano recebe {eHeat / Math.Max(eArea, 1e-12):+0.00;-0.00}");
                 Compare(cg, atm, modM, modIce, modN, obsLand, obsSst, obsIce);
                 // monções: chuva de jun-ago e dez-fev (mm/dia) em regiões, contra a NOAA (GPCP)
                 {
