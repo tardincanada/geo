@@ -242,15 +242,15 @@ namespace Planeta
                 float f = _globe.KoppenChangedFraction;
                 bool hasBase = _koppenBaseT != null;
                 string refName = _scenario.Type == Scenario.Kind.Era
-                    ? (hasBase ? $"ao {_scenario.Era.Name} com os valores da época" : "ao mapa real de hoje (outra geografia!)")
-                    : (hasBase ? "à Terra atual no modelo" : "ao mapa real (inclui erros do modelo)");
+                    ? (hasBase ? Loc.T("koppen.ref_era_modelo", _scenario.Era.Name) : Loc.T("koppen.ref_era_real"))
+                    : (hasBase ? Loc.T("koppen.ref_terra_modelo") : Loc.T("koppen.ref_real"));
                 int yrs = Mathf.Max(1, _runner.KoppenYearsInMap);
-                string per = yrs == 1 ? "do último ano" : $"dos últimos {yrs} anos";
-                return f >= 0f ? $"Zonas {per}. Mudou {F(100f * f, "0")}% da terra\nem relação {refName}." : $"Zonas {per}.";
+                string per = yrs == 1 ? Loc.T("koppen.ultimo_ano") : Loc.T("koppen.ultimos_anos", yrs);
+                return f >= 0f ? Loc.T("koppen.mudou", per, F(100f * f, "0"), refName) : Loc.T("koppen.zonas", per);
             }
-            if (!AtmosphereOn) return "As zonas precisam da chuva da atmosfera:\nligue a atmosfera (aba Tempo).";
-            if (AtmosphereWarming || !_runner.AtmosphereActive) return "Aquecendo a atmosfera; depois são 12 meses\nsimulados até o primeiro mapa.";
-            return $"Juntando médias mensais: {_runner.KoppenMonthsReady} de 12 meses\n(o primeiro mês incompleto não conta).";
+            if (!AtmosphereOn) return Loc.T("koppen.sem_atmosfera");
+            if (AtmosphereWarming || !_runner.AtmosphereActive) return Loc.T("koppen.aquecendo");
+            return Loc.T("koppen.juntando", _runner.KoppenMonthsReady);
         }
 
         // ----- Aba Cenários -----
@@ -258,26 +258,26 @@ namespace Planeta
         void DrawScenarios(UiPanel ui, Rect a)
         {
             float y = a.y;
-            ui.Text(new Rect(a.x, y, a.width, 5f), "Cenário atual", 3.0f, UiPanel.TextDim);
+            ui.Text(new Rect(a.x, y, a.width, 5f), Loc.T("cenarios.atual"), 3.0f, UiPanel.TextDim);
             y += 5f;
             ui.Text(new Rect(a.x, y, a.width, 7f), _scenario.Name, 4.6f, UiPanel.Accent);
             y += 8f;
             if (!Ready)
             {
-                ui.Text(new Rect(a.x, y, a.width, 9f), (string.IsNullOrEmpty(_runner.Status) ? "iniciando" : _runner.Status) +
-                    "...\nNa primeira vez cada cenário leva alguns minutos.", 3.0f, UiPanel.TextCol, TextAnchor.UpperLeft);
+                ui.Text(new Rect(a.x, y, a.width, 9f), (string.IsNullOrEmpty(_runner.Status) ? Loc.T("cenarios.iniciando") : _runner.Status) +
+                    "...\n" + Loc.T("cenarios.primeira_vez"), 3.0f, UiPanel.TextCol, TextAnchor.UpperLeft);
                 y += 10f;
             }
             else y += 1f;
 
             float hw = (a.width - 1f) * 0.5f;
-            if (ui.Button(new Rect(a.x, y, hw, 9f), "Terra atual", _scenario.Type == Scenario.Kind.Earth, 3.3f) && _scenario.Type != Scenario.Kind.Earth)
+            if (ui.Button(new Rect(a.x, y, hw, 9f), Loc.T("cenario.terra"), _scenario.Type == Scenario.Kind.Earth, 3.3f) && _scenario.Type != Scenario.Kind.Earth)
                 ApplyScenario(Scenario.Earth);
-            if (ui.Button(new Rect(a.x + hw + 1f, y, hw, 9f), "Rotação invertida", _scenario.Type == Scenario.Kind.ReversedRotation, 3.3f) && _scenario.Type != Scenario.Kind.ReversedRotation)
+            if (ui.Button(new Rect(a.x + hw + 1f, y, hw, 9f), Loc.T("cenario.invertida"), _scenario.Type == Scenario.Kind.ReversedRotation, 3.3f) && _scenario.Type != Scenario.Kind.ReversedRotation)
                 ApplyScenario(new Scenario { Type = Scenario.Kind.ReversedRotation });
             y += 11f;
 
-            ui.Text(new Rect(a.x, y, a.width, 5f), "A Terra em outras eras", 3.0f, UiPanel.TextDim);
+            ui.Text(new Rect(a.x, y, a.width, 5f), Loc.T("cenarios.eras"), 3.0f, UiPanel.TextDim);
             y += 5.5f;
             for (int k = 0; k < GeoEra.All.Length; k++)
             {
@@ -292,39 +292,39 @@ namespace Planeta
                 var e = _scenario.Era;
                 // uma ideia por linha: as frases longas passavam da borda do painel
                 ui.Text(new Rect(a.x, y, a.width, 15f),
-                    $"{e.When}.\n{e.Note}\nCO2 {F(e.Co2Ppm, "0")} ppm · Sol {F(e.SolarConstant, "0")} W/m² · dia de {F(e.DayHours, "0.0")} h",
+                    Loc.T("cenarios.era_info", e.When, e.Note, F(e.Co2Ppm, "0"), F(e.SolarConstant, "0"), F(e.DayHours, "0.0")),
                     2.7f, UiPanel.TextCol, TextAnchor.UpperLeft);
                 y += 15f;
             }
 
-            ui.Text(new Rect(a.x, y, a.width, 5f), "Mover o eixo: o ponto escolhido vira um polo", 3.0f, UiPanel.TextDim);
+            ui.Text(new Rect(a.x, y, a.width, 5f), Loc.T("cenarios.eixo"), 3.0f, UiPanel.TextDim);
             y += 5.5f;
             if (_hasPick)
             {
-                ui.Text(new Rect(a.x, y, a.width, 5f), "Ponto escolhido: " + Scenario.LatLonText(_pickLat, _pickLon), 3.1f, UiPanel.TextCol);
+                ui.Text(new Rect(a.x, y, a.width, 5f), Loc.T("cenarios.ponto", Scenario.LatLonText(_pickLat, _pickLon)), 3.1f, UiPanel.TextCol);
                 y += 6f;
-                if (ui.Button(new Rect(a.x, y, hw, 9f), "Vira o polo norte", false, 3.2f))
+                if (ui.Button(new Rect(a.x, y, hw, 9f), Loc.T("cenarios.polo_norte"), false, 3.2f))
                     ApplyScenario(new Scenario { Type = Scenario.Kind.NewPole, PoleLat = _pickLat, PoleLon = _pickLon });
-                if (ui.Button(new Rect(a.x + hw + 1f, y, hw, 9f), "Vira o polo sul", false, 3.2f))
+                if (ui.Button(new Rect(a.x + hw + 1f, y, hw, 9f), Loc.T("cenarios.polo_sul"), false, 3.2f))
                     ApplyScenario(new Scenario { Type = Scenario.Kind.NewPole, PoleLat = _pickLat, PoleLon = _pickLon, PoleIsSouth = true });
                 y += 11f;
             }
             else
             {
-                ui.Text(new Rect(a.x, y, a.width, 5f), _vr ? "Aponte para um lugar do globo e aperte o gatilho." : "Clique num lugar do globo para escolher o ponto.", 3.0f, UiPanel.TextCol, TextAnchor.UpperLeft);
+                ui.Text(new Rect(a.x, y, a.width, 5f), Loc.T(_vr ? "cenarios.aponte_vr" : "cenarios.clique_pc"), 3.0f, UiPanel.TextCol, TextAnchor.UpperLeft);
                 y += 7f;
             }
 
             y += 2f;
-            ui.Text(new Rect(a.x, y, a.width, 5f), "Zonas climáticas calculadas (Köppen)", 3.0f, UiPanel.TextDim);
+            ui.Text(new Rect(a.x, y, a.width, 5f), Loc.T("cenarios.koppen"), 3.0f, UiPanel.TextDim);
             y += 5.5f;
             ui.Text(new Rect(a.x, y, a.width, 9f), KoppenStatus(), 2.9f, UiPanel.TextCol, TextAnchor.UpperLeft);
             y += 10f;
-            if (ui.Button(new Rect(a.x, y, hw, 8f), "Ver as zonas", _layer == DataLayer.KoppenModel, 3.0f)) _layer = DataLayer.KoppenModel;
-            if (ui.Button(new Rect(a.x + hw + 1f, y, hw, 8f), "Ver o que mudou", _layer == DataLayer.KoppenChange, 3.0f)) _layer = DataLayer.KoppenChange;
+            if (ui.Button(new Rect(a.x, y, hw, 8f), Loc.T("cenarios.ver_zonas"), _layer == DataLayer.KoppenModel, 3.0f)) _layer = DataLayer.KoppenModel;
+            if (ui.Button(new Rect(a.x + hw + 1f, y, hw, 8f), Loc.T("cenarios.ver_mudou"), _layer == DataLayer.KoppenChange, 3.0f)) _layer = DataLayer.KoppenChange;
             y += 10f;
             ui.Text(new Rect(a.x, y, a.width, 14f),
-                "Rotação invertida: Coriolis, ventos e correntes trocam de\nsentido. Novo polo: relevo, mares e gelo continuam onde\nestão; o eixo, as estações e os ventos se reorganizam.\nEras: relevo PALEOMAP (Scotese e Wright 2018); era glacial:\nICE-6G_C (Peltier et al. 2015).",
+                Loc.T("cenarios.notas"),
                 2.7f, UiPanel.TextDim, TextAnchor.UpperLeft);
         }
     }

@@ -24,19 +24,8 @@ namespace Planeta
             "Dsa", "Dsb", "Dsc", "Dsd", "Dwa", "Dwb", "Dwc", "Dwd", "Dfa", "Dfb", "Dfc", "Dfd", "ET", "EF",
         };
 
-        public static readonly string[] Names =
-        {
-            "Mar ou sem dado",
-            "Tropical úmido (floresta equatorial)", "Tropical de monção", "Tropical de savana (inverno seco)",
-            "Desértico quente", "Desértico frio", "Semiárido quente (estepe)", "Semiárido frio (estepe)",
-            "Mediterrâneo, verão quente", "Mediterrâneo, verão ameno", "Mediterrâneo, verão frio",
-            "Subtropical de inverno seco, verão quente", "Subtropical de altitude, inverno seco", "Subtropical de altitude, inverno seco e verão frio",
-            "Subtropical úmido", "Temperado oceânico", "Subpolar oceânico",
-            "Continental de verão seco e quente", "Continental de verão seco e ameno", "Continental de verão seco e frio", "Continental de verão seco, inverno extremo",
-            "Continental de inverno seco, verão quente", "Continental de inverno seco, verão ameno", "Subártico de inverno seco", "Subártico de inverno seco extremo",
-            "Continental úmido, verão quente", "Continental úmido, verão ameno", "Subártico (taiga)", "Subártico de inverno extremo",
-            "Tundra", "Gelo permanente",
-        };
+        /// <summary>Nome da classe no idioma do jogo (koppen.0 a koppen.30 no arquivo de idioma).</summary>
+        public static string Name(int cls) => Loc.T("koppen." + cls);
 
         /// <summary>Cores da legenda oficial de Beck et al. (RGB 0-255).</summary>
         static readonly byte[,] Rgb =
@@ -62,7 +51,8 @@ namespace Planeta
         /// <summary>Grupos principais (A..E) para a legenda: primeira e última classe de cada um.</summary>
         public static readonly (string name, int first, int last)[] Groups =
         {
-            ("A  tropical", 1, 3), ("B  seco", 4, 7), ("C  temperado", 8, 16), ("D  continental", 17, 28), ("E  polar", 29, 30),
+            // nome = chave no arquivo de idioma
+            ("koppen.grupo.a", 1, 3), ("koppen.grupo.b", 4, 7), ("koppen.grupo.c", 8, 16), ("koppen.grupo.d", 17, 28), ("koppen.grupo.e", 29, 30),
         };
 
         /// <summary>

@@ -15,14 +15,15 @@ namespace Planeta
     public sealed class GeoEra
     {
         public string Id;            // chave curta (arquivos, testes)
-        public string Name;          // nome no painel
-        public string When;          // "250 milhões de anos" etc.
+        // textos no arquivo de idioma (era.<Id>.nome, .quando, .nota)
+        public string Name => Loc.T("era." + Id + ".nome");     // nome no painel
+        public string When => Loc.T("era." + Id + ".quando");   // "250 milhões de anos" etc.
         public double AgeMa;         // idade em milhões de anos (0,021 = 21 mil anos)
         public string Resource;      // relevo em Resources
         public float Co2Ppm;
         public float DayHours;       // dia solar (h)
         public float ObliquityDeg = 23.44f, Eccentricity = 0.0167f, PerihelionLonDeg = 282.9f;
-        public string Note;          // uma linha para o painel
+        public string Note => Loc.T("era." + Id + ".nota");     // uma linha para o painel
 
         /// <summary>Constante solar da época: o Sol brilha menos no passado (Gough 1981).</summary>
         public float SolarConstant => (float)SolarAt(AgeMa, 1361.0, 4570.0);
@@ -52,15 +53,11 @@ namespace Planeta
         // Órbita do LGM: PMIP4 (Kageyama et al. 2017): excentricidade 0,018994, obliquidade 22,949°, periélio 114,42° + 180°.
         public static readonly GeoEra[] All =
         {
-            new GeoEra { Id = "pangeia", Name = "Pangeia", When = "250 milhões de anos (Triássico)", AgeMa = 250, Resource = "paleo_250",
-                Co2Ppm = 1500f, DayHours = 22.8f, Note = "Um só supercontinente, interior seco, polos sem gelo." },
-            new GeoEra { Id = "cretaceo", Name = "Cretáceo", When = "90 milhões de anos", AgeMa = 90, Resource = "paleo_090",
-                Co2Ppm = 1000f, DayHours = 23.4f, Note = "Mar alto; um mar raso corta a América do Norte." },
-            new GeoEra { Id = "eoceno", Name = "Eoceno", When = "50 milhões de anos", AgeMa = 50, Resource = "paleo_050",
-                Co2Ppm = 1500f, DayHours = 23.6f, Note = "Estufa: Antártida sem gelo, Índia chegando à Ásia." },
-            new GeoEra { Id = "glacial", Name = "Era glacial", When = "21 mil anos (Último Máximo Glacial)", AgeMa = 0.021, Resource = "paleo_lgm",
-                Co2Ppm = 190f, DayHours = 24f, ObliquityDeg = 22.949f, Eccentricity = 0.018994f, PerihelionLonDeg = 294.42f,
-                Note = "Gelo sobre o Canadá e a Europa; mar 120 m mais baixo." },
+            new GeoEra { Id = "pangeia", AgeMa = 250, Resource = "paleo_250", Co2Ppm = 1500f, DayHours = 22.8f },
+            new GeoEra { Id = "cretaceo", AgeMa = 90, Resource = "paleo_090", Co2Ppm = 1000f, DayHours = 23.4f },
+            new GeoEra { Id = "eoceno", AgeMa = 50, Resource = "paleo_050", Co2Ppm = 1500f, DayHours = 23.6f },
+            new GeoEra { Id = "glacial", AgeMa = 0.021, Resource = "paleo_lgm",
+                Co2Ppm = 190f, DayHours = 24f, ObliquityDeg = 22.949f, Eccentricity = 0.018994f, PerihelionLonDeg = 294.42f },
         };
 
         public static GeoEra Find(string id)
