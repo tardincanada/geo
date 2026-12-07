@@ -88,6 +88,7 @@ float CwIceFall;            // queda dos cristais de gelo: fator da velocidade d
                             // o gelo desce para a camada de baixo (pode sublimar lá) e só vira neve ao sair da de baixo; 0 desliga
 float CwDetrain;            // fração da água condensada pela convecção profunda que fica no topo da torre como nuvem (bigorna); 0 = tudo chove
 float SwMultiRef;           // 0-1 (1 = todas): reflexões múltiplas do sol entre o chão e as nuvens (luz refletida pelo chão volta em parte para baixo)
+float DissHeat;            // 1: a energia cinética que o atrito, o bloqueio, a esponja e a mistura tiram do vento volta como calor (conservação)
 float CwAreaPow;            // camada grossa: a nuvem cobre mais área do que volume (cobertura = fração em volume ^ CwAreaPow; 1 = igual)
 float IceAlb;         // <1: nuvem baixa/média de gelo (fria) reflete menos que a de água líquida (cristais maiores)
 float ConvAlb;        // <1: cúmulos de chuva (ConvCloud) refletem menos que nuvem em camada (campo quebrado, não homogêneo)
@@ -133,6 +134,8 @@ RWStructuredBuffer<float3> StressW;   // tensão do vento na superfície (N/m²)
 // somas para o acoplamento (zeradas pelo C# a cada troca com o oceano)
 RWStructuredBuffer<float4> AccW;      // (calor para o mar W/m², chuva+neve, evaporação, escoamento do solo kg/m²/s) somados a cada passo
 RWStructuredBuffer<float3> StressAccW;
+RWStructuredBuffer<float> DissW;      // [k*NV+v] energia cinética dissipada pela física dos vértices (W/m²), escrita em PhysicsVerts
+StructuredBuffer<float> DissR;        // a mesma, lida em PhysicsCells no passo seguinte
 RWStructuredBuffer<float4> HeatW;     // diagnóstico: aquecimento por processo (K por passo somado), 2 float4 por camada e célula
 float HeatDiag;                       // 1 = soma o aquecimento por processo em HeatW
 
@@ -556,6 +559,16 @@ void PhysicsCells(uint3 id : SV_DispatchThreadID)
         T[k] = PTRW[k * NC + c] / ps * ex[k];
         q[k] = max(PQRW[k * NC + c] / ps, 0.0);
         mass[k] = DSigma[k] * ps / Grav;   // kg/m² de ar na camada
+    }
+    if (DissHeat > 0)
+    {
+        // calor da dissipação: média dos 4 cantos (a do passo anterior)
+        [unroll] for (int kd = 0; kd < K; kd++)
+        {
+            float dw = 0;
+            [unroll] for (int ed = 0; ed < 4; ed++) dw += DissR[kd * NV + CompI(cv, ed)];
+            T[kd] += DissHeat * 0.25 * dw * Dt / (Cpd * mass[kd]);
+        }
     }
     float qw[K];   // água de nuvem (kg/kg)
     [unroll] for (int kqw = 0; kqw < K; kqw++) qw[kqw] = CloudWater > 0 ? max(PQRW[(K + kqw) * NC + c] / ps, 0.0) : 0;
@@ -1217,6 +1230,8 @@ void PhysicsVerts(uint3 id : SV_DispatchThreadID)
     int v = (int)id.x;
     if (v >= NV) return;
     int4 vc = VertCells[v];
+    float3 uDiss0[K];   // vento antes da física, para medir a energia cinética dissipada
+    [unroll] for (int kq = 0; kq < K; kq++) uDiss0[kq] = VRW[kq * NV + v];
     float ps = 0, cd = 0, m = 0, mSea = 0;
     [unroll] for (int j = 0; j < 4; j++)
     {
@@ -1280,6 +1295,15 @@ void PhysicsVerts(uint3 id : SV_DispatchThreadID)
         float w = DSigma[k] + DSigma[k + 1];
         VRW[k * NV + v] = u0 + d * DSigma[k + 1] / w;
         VRW[(k + 1) * NV + v] = u1 - d * DSigma[k] / w;
+    }
+    if (DissHeat > 0)
+    {
+        [unroll] for (int kq2 = 0; kq2 < K; kq2++)
+        {
+            float3 u1q = VRW[kq2 * NV + v];
+            float dke = 0.5 * (dot(uDiss0[kq2], uDiss0[kq2]) - dot(u1q, u1q));   // J/kg perdidos neste passo
+            DissW[kq2 * NV + v] = dke * DSigma[kq2] * ps / Grav / Dt;    // W/m²
+        }
     }
 }
 
