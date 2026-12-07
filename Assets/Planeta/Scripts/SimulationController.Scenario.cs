@@ -54,7 +54,11 @@ namespace Planeta
         /// <summary>Inclinação do eixo (obliquidade) e o eixo novo do cenário.</summary>
         Quaternion GlobeBaseRotation() => Quaternion.Euler(0f, 0f, -_model.ObliquityDeg) * _frameQ;
 
-        void ApplyScenario(Scenario sc)
+        /// <summary>
+        /// Refaz a simulação no cenário sc. Com save, começa dessa partida salva; sem ela, do cenário pronto (se houver)
+        /// ou calculando o equilíbrio.
+        /// </summary>
+        void ApplyScenario(Scenario sc, SaveData save = null)
         {
             if (_editMode) SetEditMode(false);
             bool atmWasOn = UseAtmosphere;
@@ -79,10 +83,12 @@ namespace Planeta
             _snap = null;
             _history.Clear();
             _koppenSeen = -1; _koppenCells = null; _koppenTask = null;
+            if (save != null) ApplySavedRelief(save);
             if (_relief != null && _relief.HasEdits) { _runner.RequestTerrain(_relief); _appliedVersion = _relief.Version; }
-            _runner.Start();
             // cenários: atmosfera ligada (a chuva decide as zonas climáticas); na Terra, como estava
             UseAtmosphere = sc.Type != Scenario.Kind.Earth || atmWasOn;
+            PrepareStartState(sc, save);   // partida salva ou cenário pronto (pode ligar a atmosfera)
+            _runner.Start();
             Debug.Log($"Planeta: cenário {sc.Name}");
         }
 

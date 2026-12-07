@@ -49,9 +49,12 @@ namespace Planeta
             }
             atm.Day = climate.Day - AtmSpinDays;
             _atmVegDay = climate.Day + 1100.0;   // três verões de médias antes de prender ao mapa real
+            // partida salva ou cenário pronto: a atmosfera volta como estava (sem aquecer do repouso)
+            bool fromSave = TryLoadAtmosphere(atm);
             _coupler = new AtmosphereCoupler(atm);
             _atmSheetSeen = -1;
-            _atmSpinLeft = AtmSpinDays;
+            _atmSpinLeft = fromSave ? 0 : AtmSpinDays;
+            if (fromSave) _runner.AttachAtmosphere(_coupler);
         }
 
         void StopAtmosphere()

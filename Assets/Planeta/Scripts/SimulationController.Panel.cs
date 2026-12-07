@@ -12,8 +12,8 @@ namespace Planeta
     /// </summary>
     public partial class SimulationController
     {
-        enum Tab { Layers, Time, Params, Data, Point, Relief, Scenarios }
-        const int TabCount = 7;   // nomes: aba.<n> no arquivo de idioma
+        enum Tab { Layers, Time, Params, Data, Point, Relief, Scenarios, Saves }
+        const int TabCount = 8;   // nomes: aba.<n> no arquivo de idioma
 
         Tab _tab = Tab.Layers;
         UiPanel _panel;
@@ -258,10 +258,10 @@ namespace Planeta
             int nt = TabCount;
             float tw = (W - 8 - (nt - 1)) / nt;
             for (int i = 0; i < nt; i++)
-                if (ui.Button(new Rect(4 + i * (tw + 1f), 11, tw, 8), Loc.T("aba." + i), (int)_tab == i, 2.8f)) _tab = (Tab)i;
+                if (ui.Button(new Rect(4 + i * (tw + 1f), 11, tw, 8), Loc.T("aba." + i), (int)_tab == i, nt > 7 ? 2.4f : 2.8f)) _tab = (Tab)i;
 
             var area = new Rect(4, 22, W - 8, H - 22 - 13);
-            if (!Ready && _tab != Tab.Layers && _tab != Tab.Time && _tab != Tab.Relief && _tab != Tab.Scenarios)
+            if (!Ready && _tab != Tab.Layers && _tab != Tab.Time && _tab != Tab.Relief && _tab != Tab.Scenarios && _tab != Tab.Saves)
             {
                 ui.Text(new Rect(area.x, area.y, area.width, 8), string.IsNullOrEmpty(_runner.Status) ? Loc.T("painel.iniciando") : _runner.Status, 3.6f, UiPanel.TextCol);
             }
@@ -276,6 +276,7 @@ namespace Planeta
                     case Tab.Point: DrawPoint(ui, area); break;
                     case Tab.Relief: DrawRelief(ui, area); break;
                     case Tab.Scenarios: DrawScenarios(ui, area); break;
+                    case Tab.Saves: DrawSaves(ui, area); break;
                 }
             }
 

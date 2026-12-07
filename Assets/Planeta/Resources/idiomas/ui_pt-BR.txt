@@ -32,6 +32,7 @@ aba.3 = Dados
 aba.4 = Ponto
 aba.5 = Relevo
 aba.6 = Cenários
+aba.7 = Partidas
 painel.iniciando = iniciando...
 
 # Dicas no rodapé
@@ -348,3 +349,37 @@ status.preparando = preparando o planeta
 status.equilibrando_clima = equilibrando o clima: {0}%
 status.equilibrando_oceano = equilibrando o oceano: {0}%
 status.relevo = aplicando o relevo novo
+status.abrindo_partida = abrindo a partida
+
+# Partidas salvas (aba Partidas)
+partidas.espere = Espere o planeta ficar pronto para salvar.
+partidas.gravando_anterior = Ainda gravando a partida anterior...
+partidas.nao_parou = A simulação não parou para salvar; tente de novo.
+partidas.salvo = Salvo: {0} ({1} MB)
+partidas.erro_salvar = Não deu para salvar: {0}
+partidas.salvando = Salvando...
+partidas.nome_auto = {0} · ano {1} · {2}
+partidas.formato_data_curta = dd/MM HH:mm
+partidas.formato_data = dd/MM/yyyy HH:mm
+partidas.automatico = Salvamento automático
+partidas.versao_antiga = Partida de uma versão antiga do jogo; não dá para abrir.
+partidas.ilegivel = Arquivo ilegível.
+partidas.cenario_desconhecido = Cenário desconhecido: {0}
+partidas.aberta_outra_fisica = Aberta. Foi salva em outra versão da física:\no clima vai se reajustar um pouco.
+partidas.aberta = Aberta: {0}
+partidas.item_antigo = {0} (versão antiga)
+partidas.salvar = Salvar a partida agora
+partidas.salvar_espere = Salvar (espere o planeta ficar pronto)
+partidas.origem_calculada = Esta partida foi calculada agora.
+partidas.origem_pronto = Esta partida começou de um cenário pronto.
+partidas.origem_arquivo = Esta partida veio de: {0}
+partidas.nenhuma = Nenhuma partida salva ainda.
+partidas.lista = Partidas salvas (a mais nova primeiro)
+partidas.item = {0} · ano {1} · {2} °C · {3}
+partidas.abrir = Abrir
+partidas.certeza = Certeza?
+partidas.apagar = Apagar
+partidas.erro_apagar = Não deu para apagar: {0}
+partidas.mais_novas = Mais novas
+partidas.mais_antigas = Mais antigas
+partidas.rodape = Ao sair do jogo a partida é salva sozinha\n("Salvamento automático").

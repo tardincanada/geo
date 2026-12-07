@@ -262,6 +262,7 @@ namespace Planeta
             {
                 while (_running)
                 {
+                    if (HoldPoint()) continue;   // alguém está gravando a partida
                     SyncAtmosphere();
                     // relevo novo só depois da primeira partida (senão a partida salva da Terra não serve e o equilíbrio é refeito)
                     if (_startedOnce && ApplyPendingTerrain()) { Publish(); continue; }
@@ -271,9 +272,12 @@ namespace Planeta
                         // o aquecimento e as partidas salvas são do clima sem atmosfera
                         Climate.AtmosphereFluxes = false; Ocean.AtmosphereCoupled = false;
                         Climate.IceActive = false;   // o gelo fica parado no aquecimento
-                        Reset();
+                        // partida salva ou cenário pronto: começa do estado gravado (sem equilíbrio a calcular)
+                        var save = LoadOnReset; LoadOnReset = null;
+                        LoadedSave = null;
+                        bool loaded = save != null && TryLoadSave(save);
+                        if (!loaded) { Reset(); KoppenReset(); }
                         Climate.IceActive = true;
-                        KoppenReset();
                         if (_atm != null) StartAtmosphereHours();
                         Publish(); Ready = true; _startedOnce = true; continue;
                     }
@@ -428,6 +432,7 @@ namespace Planeta
             Ocean.Setup(Planet.OceanTerrain);
             Climate.LoadSurface(Planet.ClimateTerrain);
             Climate.ResetTemperature();
+            ResetKey = StartKey();
             if (TryLoadStart()) { SampleOcean(); Status = ""; return; }   // início rápido: partida já calculada
             bool loaded = Ocean.LoadState(_oceanSpinup);
             if (!loaded) loaded = SpinupOceanOrLoadCache();

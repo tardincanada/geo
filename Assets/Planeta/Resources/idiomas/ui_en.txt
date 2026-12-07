@@ -31,6 +31,7 @@ aba.3 = Data
 aba.4 = Point
 aba.5 = Terrain
 aba.6 = Scenarios
+aba.7 = Saves
 painel.iniciando = starting...
 
 # Dicas no rodapé
@@ -347,3 +348,37 @@ status.preparando = preparing the planet
 status.equilibrando_clima = balancing the climate: {0}%
 status.equilibrando_oceano = balancing the ocean: {0}%
 status.relevo = applying the new terrain
+status.abrindo_partida = opening the saved game
+
+# Partidas salvas (aba Partidas)
+partidas.espere = Wait for the planet to be ready before saving.
+partidas.gravando_anterior = Still writing the previous save...
+partidas.nao_parou = The simulation did not pause for saving; try again.
+partidas.salvo = Saved: {0} ({1} MB)
+partidas.erro_salvar = Could not save: {0}
+partidas.salvando = Saving...
+partidas.nome_auto = {0} · year {1} · {2}
+partidas.formato_data_curta = MM/dd HH:mm
+partidas.formato_data = yyyy-MM-dd HH:mm
+partidas.automatico = Autosave
+partidas.versao_antiga = Saved by an older version of the game; it cannot be opened.
+partidas.ilegivel = Unreadable file.
+partidas.cenario_desconhecido = Unknown scenario: {0}
+partidas.aberta_outra_fisica = Opened. It was saved with another version of the physics:\nthe climate will readjust a little.
+partidas.aberta = Opened: {0}
+partidas.item_antigo = {0} (old version)
+partidas.salvar = Save the game now
+partidas.salvar_espere = Save (wait for the planet to be ready)
+partidas.origem_calculada = This game was computed just now.
+partidas.origem_pronto = This game started from a ready-made scenario.
+partidas.origem_arquivo = This game came from: {0}
+partidas.nenhuma = No saved games yet.
+partidas.lista = Saved games (newest first)
+partidas.item = {0} · year {1} · {2} °C · {3}
+partidas.abrir = Open
+partidas.certeza = Sure?
+partidas.apagar = Delete
+partidas.erro_apagar = Could not delete: {0}
+partidas.mais_novas = Newer
+partidas.mais_antigas = Older
+partidas.rodape = The game is saved automatically when you quit\n("Autosave").

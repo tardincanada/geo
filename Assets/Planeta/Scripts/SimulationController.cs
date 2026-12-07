@@ -84,6 +84,8 @@ namespace Planeta
             BuildParticles();
             BuildRelief();
 
+            // a Terra começa do cenário pronto (oceano e atmosfera equilibrados), se houver
+            PrepareStartState(Scenario.Earth, null);
             _runner.Start();
             if (Environment.GetEnvironmentVariable("PLANETA_ATMOSPHERE") == "1") UseAtmosphere = true;
             // testes: PLANETA_CENARIO = invertida | polo:lat,lon[,S]
@@ -256,7 +258,8 @@ namespace Planeta
             // atraso máximo de meio segundo da velocidade escolhida: no limite do processador o excesso é
             // descartado, e ao pausar o planeta para logo (antes seguia gastando até 30 dias de atraso)
             if (_paused) _runner.ClearTime();
-            else if (_runner.Ready) _runner.AddTime(Speeds[_speedIndex] * Time.deltaTime * 86400.0, Speeds[_speedIndex] * 0.5 * 86400.0);
+            // partida salva com atmosfera: o tempo só anda depois que ela voltar (senão o clima andaria sem ela)
+            else if (_runner.Ready && !(_atmLoad != null && UseAtmosphere)) _runner.AddTime(Speeds[_speedIndex] * Time.deltaTime * 86400.0, Speeds[_speedIndex] * 0.5 * 86400.0);
             _runner.UpdateRate();
             _effectiveSpeed = _paused ? 0f : _runner.MeasuredDaysPerSecond;
 
@@ -427,6 +430,8 @@ namespace Planeta
             RestoreEarthParams();
             if (_vr) ResetVrOrientation();
             else _globeT.rotation = _scenario.Rotated ? GlobeBaseRotation() : Quaternion.Euler(0f, _globeT.eulerAngles.y, -_model.ObliquityDeg);
+            // com cenário pronto (e o relevo original), recomeçar é abrir o cenário pronto de novo: na hora
+            if (!NoPresets && (_relief == null || !_relief.HasEdits) && System.IO.File.Exists(PresetPath(_scenario))) { ApplyScenario(_scenario); return; }
             _snap = null;
             _history.Clear();
             _runner.RequestReset();
