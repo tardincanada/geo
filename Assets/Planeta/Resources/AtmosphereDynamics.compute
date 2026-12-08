@@ -76,6 +76,20 @@ float LtsRainMax;
 float IceSat;         // 1: abaixo do congelamento a saturação é sobre gelo (mistura água/gelo entre 0 e IceSatSpan K abaixo); 0 = só água
 float IceSatSpan;     // largura (K) da faixa de fase mista: acima de Tf − IceSatSpan parte da nuvem ainda é água líquida
 float CloudColdTau;   // >0: nuvem fria fina pela lei de Beer: emissividade (1 − e^(−τ0·r))/(1 − e^(−τ0)), r = qsat(T)/qsat(0 °C); substitui CloudCold
+float CloudWater;     // 1: água de nuvem prognóstica (camadas K..2K-1 do PQ guardam ps * água condensada): fração e água da nuvem
+                      // pela distribuição triangular da água total (Smith 1990), chuva por autoconversão (Sundqvist 1989),
+                      // sol refletido e infravermelho pela água que a nuvem tem. 0 = nuvens pela umidade relativa (antes)
+float CwReLiq, CwReIce;     // raio efetivo das gotas e dos cristais (µm)
+float CwRhoLiq, CwRhoIce;   // densidade do líquido e do gelo da nuvem (kg/m³)
+float CwKLw;                // absorção no infravermelho: k (m²/g) = CwKLw / raio (µm)
+float CwAutoC0, CwQcrit;    // autoconversão: taxa (1/s) e água dentro da nuvem a partir da qual chove (kg/kg)
+float CwInhom;              // nuvem real é desigual por dentro: reflete como uma homogênea de espessura x CwInhom (Cahalan 1994: ~0,7)
+float CwIceFall;            // queda dos cristais de gelo: fator da velocidade de Heymsfield-Donner (1990), v = 3,29 (ρ q_gelo)^0,16 m/s;
+                            // o gelo desce para a camada de baixo (pode sublimar lá) e só vira neve ao sair da de baixo; 0 desliga
+float CwDetrain;            // fração da água condensada pela convecção profunda que fica no topo da torre como nuvem (bigorna); 0 = tudo chove
+float SwMultiRef;           // 0-1 (1 = todas): reflexões múltiplas do sol entre o chão e as nuvens (luz refletida pelo chão volta em parte para baixo)
+float DissHeat;            // 1: a energia cinética que o atrito, o bloqueio, a esponja e a mistura tiram do vento volta como calor (conservação)
+float CwAreaPow;            // camada grossa: a nuvem cobre mais área do que volume (cobertura = fração em volume ^ CwAreaPow; 1 = igual)
 float IceAlb;         // <1: nuvem baixa/média de gelo (fria) reflete menos que a de água líquida (cristais maiores)
 float ConvAlb;        // <1: cúmulos de chuva (ConvCloud) refletem menos que nuvem em camada (campo quebrado, não homogêneo)
 float CloudDepth;     // >0: espessura óptica das nuvens baixas cresce com a espessura da camada nublada (sigma de referência)
@@ -120,6 +134,8 @@ RWStructuredBuffer<float3> StressW;   // tensão do vento na superfície (N/m²)
 // somas para o acoplamento (zeradas pelo C# a cada troca com o oceano)
 RWStructuredBuffer<float4> AccW;      // (calor para o mar W/m², chuva+neve, evaporação, escoamento do solo kg/m²/s) somados a cada passo
 RWStructuredBuffer<float3> StressAccW;
+RWStructuredBuffer<float> DissW;      // [k*NV+v] energia cinética dissipada pela física dos vértices (W/m²), escrita em PhysicsVerts
+StructuredBuffer<float> DissR;        // a mesma, lida em PhysicsCells no passo seguinte
 RWStructuredBuffer<float4> HeatW;     // diagnóstico: aquecimento por processo (K por passo somado), 2 float4 por camada e célula
 float HeatDiag;                       // 1 = soma o aquecimento por processo em HeatW
 
@@ -217,12 +233,13 @@ void CellColumn(uint3 id : SV_DispatchThreadID)
     float psNb[4];
     [unroll] for (int e0 = 0; e0 < 4; e0++) psNb[e0] = PsIn[CompI(nb, e0)];
 
-    float D[K], DT[K], th[K], lapTh[K], DQ[K], qv[K], lapQ[K];
+    float D[K], DT[K], th[K], lapTh[K], DQ[K], qv[K], lapQ[K], DQw[K], qwv[K], lapQw[K];
     [unroll] for (int k = 0; k < K; k++)
     {
         float thc = PTIn[k * NC + c] / ps;
         float qc = PQIn[k * NC + c] / ps;
-        float d = 0, dth = 0, circ = 0, lap = 0, ke = 0, dq = 0, lq = 0;
+        float qwc = CloudWater > 0 ? PQIn[(K + k) * NC + c] / ps : 0;   // água de nuvem
+        float d = 0, dth = 0, circ = 0, lap = 0, ke = 0, dq = 0, lq = 0, dqw = 0, lqw = 0;
         [unroll] for (int e1 = 0; e1 < 4; e1++)
         {
             int e = e1;
@@ -243,10 +260,19 @@ void CellColumn(uint3 id : SV_DispatchThreadID)
             float qn = PQIn[k * NC + n] / psNb[e];
             dq += F * (F > 0 ? qc : qn);
             lq += Comp(dw, e) * (qn - qc);
+            if (CloudWater > 0)
+            {
+                float qwn = PQIn[(K + k) * NC + n] / psNb[e];
+                dqw += F * (F > 0 ? qwc : qwn);
+                lqw += Comp(dw, e) * (qwn - qwc);
+            }
         }
         DQ[k] = dq / A;
         qv[k] = qc;
         lapQ[k] = lq;
+        DQw[k] = dqw / A;
+        qwv[k] = qwc;
+        lapQw[k] = lqw;
         D[k] = d / A;
         DT[k] = dth / A;
         th[k] = thc;
@@ -274,6 +300,12 @@ void CellColumn(uint3 id : SV_DispatchThreadID)
         float qTop = k4 > 0 ? QFace(qv, k4, W[k4]) : 0;
         float qBot = k4 < K - 1 ? QFace(qv, k4 + 1, W[k4 + 1]) : 0;
         DPQW[k4 * NC + c] = -DQ[k4] - (W[k4 + 1] * qBot - W[k4] * qTop) / DSigma[k4] + ps * DiffT * lapQ[k4];
+        if (CloudWater > 0)
+        {
+            float wTop = k4 > 0 ? QFace(qwv, k4, W[k4]) : 0;
+            float wBot = k4 < K - 1 ? QFace(qwv, k4 + 1, W[k4 + 1]) : 0;
+            DPQW[(K + k4) * NC + c] = -DQw[k4] - (W[k4 + 1] * wBot - W[k4] * wTop) / DSigma[k4] + ps * DiffT * lapQw[k4];
+        }
     }
 
     // pressão: difusão da pressão reduzida (apaga o xadrez da grade B sem empurrar ar morro acima)
@@ -387,6 +419,10 @@ void UpdateCells(uint3 id : SV_DispatchThreadID)
         PTOut[k * NC + c] = PT0[k * NC + c] + StageDt * DPTR[k * NC + c];
         PQOut[k * NC + c] = max(PQ0[k * NC + c] + StageDt * DPQR[k * NC + c], 0.0);
     }
+    if (CloudWater > 0)
+    {
+        [unroll] for (int kw = K; kw < 2 * K; kw++) PQOut[kw * NC + c] = max(PQ0[kw * NC + c] + StageDt * DPQR[kw * NC + c], 0.0);
+    }
 }
 
 [numthreads(64, 1, 1)]
@@ -461,6 +497,36 @@ float Qsat(float T, float p)
 }
 
 
+// fração líquida da água de nuvem: a mesma fase mista da saturação (água acima de 0 °C, gelo abaixo de −IceSatSpan)
+float LiqFrac(float T)
+{
+    if (IceSat <= 0) return T >= 273.15 ? 1.0 : 0.0;
+    return saturate((T - (273.15 - IceSatSpan)) / max(IceSatSpan, 0.1));
+}
+
+// nuvem pela água total (Smith 1990): dentro da célula a água total qt = vapor + nuvem varia numa distribuição
+// triangular de meia-largura bs = aL (1 − rc) qsat(Tl). Devolve a fração de nuvem e põe T, vapor e água de nuvem
+// no equilíbrio (o calor latente da água que condensa ou evapora entra em T; a energia úmida se conserva).
+float SmithCloud(inout float T, inout float q, inout float qw, float p, float rc)
+{
+    float Tl = T - Lv * qw / Cpd;
+    float qt = q + qw;
+    float qsl = Qsat(Tl, p);
+    float aL = 1.0 / (1.0 + Lv * Lv * qsl / (Cpd * Rv * Tl * Tl));
+    float bs = max(aL * (1 - rc) * qsl, 1e-12);
+    float Qn = aL * (qt - qsl) / bs;
+    float cfS, qwN;
+    if (Qn <= -1) { cfS = 0; qwN = 0; }
+    else if (Qn <= 0) { float a = 1 + Qn; cfS = 0.5 * a * a; qwN = bs * a * a * a / 6.0; }
+    else if (Qn < 1) { float b = 1 - Qn; cfS = 1 - 0.5 * b * b; qwN = bs * (Qn + b * b * b / 6.0); }
+    else { cfS = 1; qwN = bs * Qn; }
+    qwN = clamp(qwN, 0.0, qt);
+    T = Tl + Lv * qwN / Cpd;
+    q = qt - qwN;
+    qw = qwN;
+    return cfS;
+}
+
 // soma no diagnóstico o que mudou em T desde a última foto (processo "slot"), e tira nova foto
 void HeatAdd(int c, int slot, float Tn[K], inout float Tb[K])
 {
@@ -494,6 +560,18 @@ void PhysicsCells(uint3 id : SV_DispatchThreadID)
         q[k] = max(PQRW[k * NC + c] / ps, 0.0);
         mass[k] = DSigma[k] * ps / Grav;   // kg/m² de ar na camada
     }
+    if (DissHeat > 0)
+    {
+        // calor da dissipação: média dos 4 cantos (a do passo anterior)
+        [unroll] for (int kd = 0; kd < K; kd++)
+        {
+            float dw = 0;
+            [unroll] for (int ed = 0; ed < 4; ed++) dw += DissR[kd * NV + CompI(cv, ed)];
+            T[kd] += DissHeat * 0.25 * dw * Dt / (Cpd * mass[kd]);
+        }
+    }
+    float qw[K];   // água de nuvem (kg/kg)
+    [unroll] for (int kqw = 0; kqw < K; kqw++) qw[kqw] = CloudWater > 0 ? max(PQRW[(K + kqw) * NC + c] / ps, 0.0) : 0;
 
     float4 land = LandRW[c];
     float Ts = land.w;
@@ -526,22 +604,44 @@ void PhysicsCells(uint3 id : SV_DispatchThreadID)
     // nuvens pela umidade relativa
     // baixas/médias e altas, cada grupo com sobreposição máxima; os dois grupos ao acaso
     float cLow = 0, cHigh = 0, pw = 0, dLowSum = 0, tLowCf = 0, cfLowT = 0;
-    float cf[K], cfLw[K];
+    float cf[K], cfLw[K], cldLw[K];
+    float lTau = 0, lTauG = 0, hTau = 0, hTauG = 0;   // água de nuvem: soma de cobertura x espessura óptica (e x assimetria)
     [unroll] for (int k0 = 0; k0 < K; k0++)
     {
-        float rh = q[k0] / Qsat(T[k0], p[k0]);
         bool high = SigmaMid[k0] < 0.5;
         float rc = high ? RhCloudHigh : RhCloud;
-        cf[k0] = SigmaMid[k0] > 0.15 ? saturate((rh - rc) / (1 - rc)) : 0;
-        cf[k0] *= cf[k0];
-        if (FreezeDryQ > 0 && !high) cf[k0] *= clamp(q[k0] / FreezeDryQ, 0.15, 1.0);
-        // nuvem fria tem pouca água (a água condensável cai com qsat): fina no infravermelho. Com CloudColdTau a emissividade
-        // segue a lei de Beer (nuvem de água espessa continua negra até bem abaixo de 0 °C; só a muito fria afina)
-        float rqs = saturate(Qsat(T[k0], p[k0]) / Qsat(273.15, p[k0]));
-        if (high) cfLw[k0] = cf[k0];
-        else if (CloudColdTau > 0) cfLw[k0] = cf[k0] * (1 - exp(-CloudColdTau * rqs)) / (1 - exp(-CloudColdTau));
-        else cfLw[k0] = CloudCold > 0 ? cf[k0] * pow(rqs, CloudCold) : cf[k0];
-        if (high) cHigh = max(cHigh, cf[k0]); else { cLow = max(cLow, cf[k0]); dLowSum += cf[k0] * DSigma[k0]; tLowCf += cf[k0] * DSigma[k0] * T[k0]; }
+        float cov = 0;   // cobertura (área) da camada para a radiação
+        if (CloudWater > 0)
+        {
+            if (SigmaMid[k0] > 0.15) cf[k0] = SmithCloud(T[k0], q[k0], qw[k0], p[k0], rc);
+            else { q[k0] += qw[k0]; T[k0] -= Lv * qw[k0] / Cpd; qw[k0] = 0; cf[k0] = 0; }   // camada de cima: sem nuvem
+            // propriedades ópticas pela água dentro da nuvem (kg/m²): sol com espessura 3W/(2 ρ r), infravermelho 1 − e^(−k W)
+            float fl = LiqFrac(T[k0]);
+            cov = CwAreaPow < 1 ? pow(max(cf[k0], 0.0), CwAreaPow) : cf[k0];
+            float wp = qw[k0] * mass[k0] / max(cov, 0.02);
+            float tauS = CwInhom * 1.5 * wp * (fl / (CwRhoLiq * CwReLiq * 1e-6) + (1 - fl) / (CwRhoIce * CwReIce * 1e-6));
+            float eps = 1 - exp(-CwKLw * 1000.0 * wp * (fl / CwReLiq + (1 - fl) / CwReIce));
+            cfLw[k0] = cov;
+            cldLw[k0] = -log(max(1 - cov * eps, 0.01));
+            float gA = lerp(0.78, 0.85, fl);   // assimetria do espalhamento: gotas 0,85, cristais ~0,78
+            if (high) { hTau += cov * tauS; hTauG += cov * tauS * gA; } else { lTau += cov * tauS; lTauG += cov * tauS * gA; }
+        }
+        else
+        {
+            float rh = q[k0] / Qsat(T[k0], p[k0]);
+            cf[k0] = SigmaMid[k0] > 0.15 ? saturate((rh - rc) / (1 - rc)) : 0;
+            cf[k0] *= cf[k0];
+            if (FreezeDryQ > 0 && !high) cf[k0] *= clamp(q[k0] / FreezeDryQ, 0.15, 1.0);
+            // nuvem fria tem pouca água (a água condensável cai com qsat): fina no infravermelho. Com CloudColdTau a emissividade
+            // segue a lei de Beer (nuvem de água espessa continua negra até bem abaixo de 0 °C; só a muito fria afina)
+            float rqs = saturate(Qsat(T[k0], p[k0]) / Qsat(273.15, p[k0]));
+            if (high) cfLw[k0] = cf[k0];
+            else if (CloudColdTau > 0) cfLw[k0] = cf[k0] * (1 - exp(-CloudColdTau * rqs)) / (1 - exp(-CloudColdTau));
+            else cfLw[k0] = CloudCold > 0 ? cf[k0] * pow(rqs, CloudCold) : cf[k0];
+            cldLw[k0] = CloudTau * cfLw[k0];
+            cov = cf[k0];
+        }
+        if (high) cHigh = max(cHigh, cov); else { cLow = max(cLow, cov); dLowSum += cov * DSigma[k0]; tLowCf += cov * DSigma[k0] * T[k0]; }
         pw += q[k0] * mass[k0];
     }
     float cLowRh = cLow;   // parte da nuvem baixa que vem da umidade (camadas), antes de cúmulos e estratos
@@ -617,6 +717,17 @@ void PhysicsCells(uint3 id : SV_DispatchThreadID)
         cLowR -= cLowRh * (1 - fl) * (1 - IceAlb);   // só a nuvem das camadas (cúmulos e estratos têm a própria regra)
     }
     float refl = min(RefClear + cAlbLow * cLowR + cAlb * 0.4 * cHigh * (1 - cLow), 0.85);   // cirros refletem menos
+    if (CloudWater > 0)
+    {
+        // nuvens das camadas pela água: espessura média na área nublada (sobreposição máxima em cada grupo) e
+        // refletividade de duas correntes (1 − g)τ / (2μ + (1 − g)τ); cúmulos e estratos seguem com o albedo fixo
+        float mu = MuSun[c];
+        float tL = lTau / max(cLowRh, 1e-3), gL = lTau > 1e-9 ? lTauG / lTau : 0.85;
+        float tH = hTau / max(cHigh, 1e-3), gH = hTau > 1e-9 ? hTauG / hTau : 0.78;
+        float rL = (1 - gL) * tL / (2 * mu + (1 - gL) * tL);
+        float rH = (1 - gH) * tH / (2 * mu + (1 - gH) * tH);
+        refl = min(RefClear + rL * cLowRh + cAlbLow * max(cLowR - cLowRh, 0.0) + rH * cHigh * (1 - cLow), 0.85);
+    }
     float sw = S * (1 - refl);
     if (HeatDiag > 0)
     {
@@ -629,6 +740,12 @@ void PhysicsCells(uint3 id : SV_DispatchThreadID)
     }
     float absFrac = AbsSwDry + AbsSwVap * pw / (pw + 15.0);
     float swSfcIn = sw * (1 - absFrac);
+    // reflexões múltiplas entre o chão e a atmosfera (nuvens): a luz que o chão reflete volta em parte (refl) para baixo,
+    // e só (1 − refl) dela sai para o espaço. Sobre neve e gelo, nuvem quase não clareia o planeta e o chão recebe mais sol.
+    float swUpEsc = 1;   // fração da luz refletida pelo chão que sai para o espaço
+    // SwMultiRef entre 0 e 1: fração da refletividade da atmosfera que devolve a luz do chão (0 = desligado)
+    float mRef = saturate(SwMultiRef) * refl;
+    swSfcIn /= max(1 - mRef * alb, 0.05); swUpEsc = 1 - mRef;
     float swSfc = swSfcIn * (1 - alb);
     float wsum = 0;
     [unroll] for (int k1 = 0; k1 < K; k1++) wsum += mass[k1] * (q[k1] + 1e-4);
@@ -647,10 +764,10 @@ void PhysicsCells(uint3 id : SV_DispatchThreadID)
         float dTau = TauDry * DSigma[k2] * (DryPresN > 0 ? (DryPresN + 1) * pow(SigmaMid[k2], DryPresN) : 1.0);
         // alargamento pela pressão: as linhas do vapor absorvem menos no ar rarefeito de cima
         float pb = VapPresN > 0 ? pow(max(p[k2], 1.0) / 1e5, VapPresN) : 1.0;
-        tr[k2] = exp(-(dTau + KappaVap * pb * q[k2] * mass[k2] + CloudTau * cfLw[k2]));
-        trW[k2] = exp(-(WinTauDry * DSigma[k2] + WinKappa * q[k2] * mass[k2] * (q[k2] / 0.01) + CloudTau * cfLw[k2]));
+        tr[k2] = exp(-(dTau + KappaVap * pb * q[k2] * mass[k2] + cldLw[k2]));
+        trW[k2] = exp(-(WinTauDry * DSigma[k2] + WinKappa * q[k2] * mass[k2] * (q[k2] / 0.01) + cldLw[k2]));
         float pbS = StrPresN > 0 ? pow(max(p[k2], 1.0) / 1e5, StrPresN) : 1.0;   // a faixa forte tem o seu próprio alargamento
-        trS[k2] = exp(-(dTau + StrKappa * pbS * q[k2] * mass[k2] + CloudTau * cfLw[k2]));
+        trS[k2] = exp(-(dTau + StrKappa * pbS * q[k2] * mass[k2] + cldLw[k2]));
     }
     float fW = WinFrac, fS = StrFrac, fN = 1 - WinFrac - StrFrac;
     float U[K + 1], D[K + 1], UW[K + 1], DW[K + 1], US[K + 1], DS[K + 1];
@@ -672,6 +789,19 @@ void PhysicsCells(uint3 id : SV_DispatchThreadID)
         DS[k4 + 1] = DS[k4] * trS[k4] + (1 - trS[k4]) * fS * b4;
     }
     [unroll] for (int kw = 0; kw <= K; kw++) { U[kw] += UW[kw] + US[kw]; D[kw] += DW[kw] + DS[kw]; }
+    // diagnóstico: infravermelho que sairia no topo sem as nuvens (céu limpo, como o clr_t do CERES); só lido pelos testes
+    float olrClr = (fN + fW + fS) * bS;
+    {
+        float uN = fN * bS, uW = fW * bS, uS = fS * bS;
+        [unroll] for (int kcl = K - 1; kcl >= 0; kcl--)
+        {
+            float b3c = SigmaSB * T[kcl] * T[kcl] * T[kcl] * T[kcl];
+            float ecl = exp(cldLw[kcl]);
+            float tc1 = min(tr[kcl] * ecl, 1.0), tc2 = min(trW[kcl] * ecl, 1.0), tc3 = min(trS[kcl] * ecl, 1.0);
+            uN = uN * tc1 + (1 - tc1) * fN * b3c; uW = uW * tc2 + (1 - tc2) * fW * b3c; uS = uS * tc3 + (1 - tc3) * fS * b3c;
+        }
+        olrClr = uN + uW + uS;
+    }
     float Tb[K];
     [unroll] for (int kb0 = 0; kb0 < K; kb0++) Tb[kb0] = T[kb0];
     [unroll] for (int k5 = 0; k5 < K; k5++)
@@ -749,7 +879,8 @@ void PhysicsCells(uint3 id : SV_DispatchThreadID)
         if (q[k6] > qsk)
         {
             float dq = (q[k6] - qsk) / (1 + Lv * Lv * qsk / (Cpd * Rv * T[k6] * T[k6]));
-            q[k6] -= dq; T[k6] += Lv * dq / Cpd; rain += dq * mass[k6];
+            q[k6] -= dq; T[k6] += Lv * dq / Cpd;
+            if (CloudWater > 0 && SigmaMid[k6] > 0.15) qw[k6] += dq; else rain += dq * mass[k6];
         }
     }
 
@@ -771,6 +902,45 @@ void PhysicsCells(uint3 id : SV_DispatchThreadID)
                 q[ko] -= dq; T[ko] += Lv * dq / Cpd; rain += dq * mass[ko];
             }
         }
+    }
+
+    if (CloudWater > 0)
+    {
+        // a água de nuvem vira chuva (Sundqvist 1989): taxa CwAutoC0 que liga quando a água dentro da nuvem passa de
+        // CwQcrit; a chuva que cai de cima recolhe gotas (coleta) e, abaixo de −5 °C, os cristais crescem à custa
+        // das gotas (Bergeron-Findeisen) e a chuva começa com menos água
+        float pf = 0;     // chuva que vem das camadas de cima (kg/m²/s)
+        float fin = 0;    // gelo que desceu da camada de cima neste passo (kg/m²): entra depois, não cai duas vezes no mesmo passo
+        [unroll] for (int kau = 0; kau < K; kau++)
+        {
+            float qwk = qw[kau], dqf = 0;
+            if (qwk > 0)
+            {
+                float fbf = 1 + 0.5 * sqrt(max(268.15 - T[kau], 0.0));
+                float fco = 1 + 300.0 * sqrt(pf + fin / Dt);
+                float qin = qwk / max(cf[kau], 0.02);
+                float xr = qin * fbf / CwQcrit;
+                float rate = CwAutoC0 * fco * fbf * (1 - exp(-xr * xr));
+                float dqau = qwk * (1 - exp(-rate * Dt));
+                qwk -= dqau;
+                rain += dqau * mass[kau];
+                pf += dqau * mass[kau] / Dt;
+                // cristais de gelo caem (Heymsfield-Donner 1990: mais gelo, cristais maiores, queda mais rápida) e descem
+                // para a camada de baixo; lá sublimam se o ar estiver seco (umedecem a troposfera do meio) ou seguem caindo
+                if (CwIceFall > 0)
+                {
+                    float fi = 1 - LiqFrac(T[kau]);
+                    float rho = p[kau] / (Rd * T[kau]);
+                    float vt = CwIceFall * 3.29 * pow(max(rho * fi * qwk / max(cf[kau], 0.02), 1e-12), 0.16);
+                    float dzk = Rd * T[kau] / Grav * DSigma[kau] / SigmaMid[kau];
+                    dqf = fi * qwk * (1 - exp(-vt / dzk * Dt));
+                    qwk -= dqf;
+                }
+            }
+            qw[kau] = qwk + fin / mass[kau];
+            fin = dqf * mass[kau];
+        }
+        rain += fin;   // o gelo que sai da camada de baixo chega ao chão
     }
 
     if (HeatDiag > 0) HeatAdd(c, 2, T, Tb);
@@ -849,7 +1019,17 @@ void PhysicsCells(uint3 id : SV_DispatchThreadID)
                     float dqa = f * (q[ka] - Qr[ka]);
                     q[ka] -= dqa; wet += dqa * mass[ka];
                 }
-                rain += max(wet, 0.0);
+                wet = max(wet, 0.0);
+                // bigorna: parte da água condensada nas torres não chove e se espalha no topo como nuvem (gelo, se frio).
+                // O calor dela já entrou no aquecimento acima; se a bigorna evaporar depois, o calor volta.
+                if (CloudWater > 0 && CwDetrain > 0)
+                {
+                    int kd = SigmaMid[top] > 0.15 ? top : top + 1;
+                    float det = CwDetrain * wet;
+                    [unroll] for (int kdd = 0; kdd < K; kdd++) if (kdd == kd) qw[kdd] += det / mass[kdd];
+                    wet -= det;
+                }
+                rain += wet;
             }
         }
     }
@@ -973,6 +1153,7 @@ void PhysicsCells(uint3 id : SV_DispatchThreadID)
     {
         PTRW[k9 * NC + c] = ps * T[k9] / ex[k9];
         PQRW[k9 * NC + c] = ps * max(q[k9], 0.0);
+        if (CloudWater > 0) PQRW[(K + k9) * NC + c] = ps * max(qw[k9], 0.0);
     }
     if (kind < 0.5) land.x += (precip * 86400.0 - land.x) * min(Dt / (3.0 * 86400.0), 1.0);
     land.w = Ts;
@@ -1034,8 +1215,12 @@ void PhysicsCells(uint3 id : SV_DispatchThreadID)
         veg.y = min(veg.y, nat - veg.x);
         VegRW[c] = veg;
     }
-    SfcDiagW[NC + c] = float4(swSfc, lwNet, net, S * refl + swSfcIn * alb);
+    SfcDiagW[NC + c] = float4(swSfc, lwNet, net, S * refl + swSfcIn * alb * swUpEsc);
     SfcDiagW[2 * NC + c] = float4(precip, E, cloud, pw);
+    float swClrSfc = S * (1 - RefClear) * (1 - absFrac) * alb;   // céu limpo: luz refletida pelo chão (antes das reflexões múltiplas)
+    float mClr = saturate(SwMultiRef) * RefClear;
+    swClrSfc *= (1 - mClr) / max(1 - mClr * alb, 0.05);
+    SfcDiagW[3 * NC + c] = float4(olrClr, S * RefClear + swClrSfc, cLow, cHigh);   // céu limpo: OLR e sol refletido; nuvens baixas e altas
     AccW[c] += float4(oceanHeat, precip, E, runoff / Dt);
 }
 
@@ -1045,6 +1230,8 @@ void PhysicsVerts(uint3 id : SV_DispatchThreadID)
     int v = (int)id.x;
     if (v >= NV) return;
     int4 vc = VertCells[v];
+    float3 uDiss0[K];   // vento antes da física, para medir a energia cinética dissipada
+    [unroll] for (int kq = 0; kq < K; kq++) uDiss0[kq] = VRW[kq * NV + v];
     float ps = 0, cd = 0, m = 0, mSea = 0;
     [unroll] for (int j = 0; j < 4; j++)
     {
@@ -1109,6 +1296,15 @@ void PhysicsVerts(uint3 id : SV_DispatchThreadID)
         VRW[k * NV + v] = u0 + d * DSigma[k + 1] / w;
         VRW[(k + 1) * NV + v] = u1 - d * DSigma[k] / w;
     }
+    if (DissHeat > 0)
+    {
+        [unroll] for (int kq2 = 0; kq2 < K; kq2++)
+        {
+            float3 u1q = VRW[kq2 * NV + v];
+            float dke = 0.5 * (dot(uDiss0[kq2], uDiss0[kq2]) - dot(u1q, u1q));   // J/kg perdidos neste passo
+            DissW[kq2 * NV + v] = dke * DSigma[kq2] * ps / Grav / Dt;    // W/m²
+        }
+    }
 }
 
 // UpdateCells e UpdateVerts juntos num só despacho (uma linha por célula e/ou vértice)
@@ -1123,6 +1319,10 @@ void UpdateAll(uint3 id : SV_DispatchThreadID)
         {
             PTOut[k * NC + i] = PT0[k * NC + i] + StageDt * DPTR[k * NC + i];
             PQOut[k * NC + i] = max(PQ0[k * NC + i] + StageDt * DPQR[k * NC + i], 0.0);
+        }
+        if (CloudWater > 0)
+        {
+            [unroll] for (int kw = K; kw < 2 * K; kw++) PQOut[kw * NC + i] = max(PQ0[kw * NC + i] + StageDt * DPQR[kw * NC + i], 0.0);
         }
     }
     if (i < NV)

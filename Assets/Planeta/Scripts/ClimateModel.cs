@@ -88,6 +88,25 @@ namespace Planeta
         /// (perto do ponto de congelamento); 4 °C (o valor do modo simples) derretia o gelo antártico por baixo.
         /// </summary>
         public float UpwellTAtm = 0f;   // 2026-12-04: a água Circumpolar Profunda (~0-2 °C) mistura com a de inverno (−1,8); acoplado 4 anos: gelo sul de setembro 17,2 (real 16,9) contra 14,1 com 1,5
+        /// <summary>
+        /// Correção ASSUMIDA do oceano (só com atmosfera): calor tirado da água (W/m², positivo = tira) numa faixa de
+        /// latitude de cada hemisfério, com rampa de 5° nas bordas. Faz o papel do que o oceano de 1 camada não tem:
+        /// formação de água funda e de fundo (Antártica, Nórdicos), que leva calor da superfície para o fundo.
+        /// Não restaura para dados: o cenário continua livre para mudar. 0 = desligado.
+        /// </summary>
+        public float PolarSinkS = 8.5f, PolarSinkN = 8f;   // 2026-12-07/08 acoplados: sul 15 dava gelo demais (set 27); 7 derretia devagar (set 14 no ano 12); 8,5: set 16,9, 55S 6,5 °C estável. Norte 5 perdia o gelo de setembro no ano 7-8; 8: N set 2,9 (real 3,6), terra 0,0, Winnipeg jul 26 (com 5: 31)
+        public float PolarSinkSLat0 = 45f, PolarSinkSLat1 = 75f, PolarSinkNLat0 = 70f, PolarSinkNLat1 = 90f;
+        float SinkAt(int i)
+        {
+            float lat = Grid.Lat[i];
+            float amp = lat < 0f ? PolarSinkS : PolarSinkN;
+            if (amp == 0f) return 0f;
+            float a = Math.Abs(lat), l0 = lat < 0f ? PolarSinkSLat0 : PolarSinkNLat0, l1 = lat < 0f ? PolarSinkSLat1 : PolarSinkNLat1;
+            if (a <= l0 || a >= l1 + 5f) return 0f;
+            float w = Math.Min(1f, (a - l0) / 5f);
+            if (l1 < 90f) w = Math.Min(w, Math.Max(0f, (l1 + 5f - a) / 5f));
+            return amp * w;
+        }
         bool[] _iceSnap;
         int[] _basin;            // bacia funda de cada célula de mar (-1 = rasa ou terra)
         float[] _deepT;          // temperatura da água funda que sobe em cada célula (°C)
@@ -586,7 +605,7 @@ namespace Planeta
             if (ConservativeAdvection) Add(4f);   // só na chave quando ligada
             if (SeasonalMixedLayer) { Add(3f); Add(MldMinFrac); Add(MldShoalDays); Add(MldDeepenDays); Add(MldStratT); }   // só na chave quando ligada
             if (BasinSillM > 0f) { Add(2f); Add(BasinSillM); Add(BasinColdFrac); Add(BasinMaxFrac); }   // bacias no modo simples (só na chave quando ligado)
-            if (AtmosphereFluxes) { Add(1f); Add(OceanDiffusion); Add(ChannelBlock); Add(IceDiffBlock); if (IceAdvBlock > 0f) Add(IceAdvBlock + 10f); Add(ChannelWidenDeg); Add(UpwellTAtm); Add(ChannelTaperDeg); Add(BasinSillM); if (ConsAtm) Add(4f); }   // só entra na chave quando ligado: não invalida as partidas salvas sem atmosfera
+            if (AtmosphereFluxes) { Add(1f); Add(OceanDiffusion); Add(ChannelBlock); Add(IceDiffBlock); if (IceAdvBlock > 0f) Add(IceAdvBlock + 10f); Add(ChannelWidenDeg); Add(UpwellTAtm); Add(ChannelTaperDeg); Add(BasinSillM); if (ConsAtm) Add(4f); if (PolarSinkS != 0f || PolarSinkN != 0f) { Add(5f); Add(PolarSinkS); Add(PolarSinkN); Add(PolarSinkSLat0); Add(PolarSinkSLat1); Add(PolarSinkNLat0); Add(PolarSinkNLat1); } }   // só entra na chave quando ligado: não invalida as partidas salvas sem atmosfera
             // relevo e mantos de gelo do início (os mantos mudam com o clima; a chave é a do planeta como começou)
             for (int i = 0; i < Count; i++) { Add(_lapse0[i]); h ^= (byte)((_ocean[i] ? 1 : 0) | (_ice0[i] > 100f ? 2 : 0)); h *= 16777619u; }
             return h;
@@ -851,11 +870,12 @@ namespace Planeta
                     float oht = OceanHeatFactor * _carryFrac[i];
                     if (ConsAtm) { adv = _advC[i]; oht = 1f; }
                     if (iceI && IceAdvBlock > 0f) adv *= 1f - IceAdvBlock;
-                    float q = AtmHeat[i] + diff + COcean * (adv * oht + up);
+                    float sink = SinkAt(i);
+                    float q = AtmHeat[i] + diff + COcean * (adv * oht + up) - sink;
                     if (Budget != null)
                     {
                         Budget[4 * i] += AtmHeat[i] * dt; Budget[4 * i + 1] += diff * dt;
-                        Budget[4 * i + 2] += COcean * adv * oht * dt; Budget[4 * i + 3] += COcean * up * dt;
+                        Budget[4 * i + 2] += COcean * adv * oht * dt; Budget[4 * i + 3] += (COcean * up - sink) * dt;
                     }
                     float ice = IceThick[i];
                     float tn;

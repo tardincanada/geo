@@ -99,6 +99,9 @@ namespace Planeta
             climate.ChannelWidenDeg = Env("PLANETA_CHANNEL_WIDEN", climate.ChannelWidenDeg);
             climate.ChannelTaperDeg = Env("PLANETA_CHANNEL_TAPER", climate.ChannelTaperDeg);
             climate.BasinSillM = Env("PLANETA_BASIN_SILL", climate.BasinSillM);
+            climate.PolarSinkS = Env("PLANETA_SINK_S", climate.PolarSinkS); climate.PolarSinkN = Env("PLANETA_SINK_N", climate.PolarSinkN);
+            climate.PolarSinkSLat0 = Env("PLANETA_SINK_S_LAT0", climate.PolarSinkSLat0); climate.PolarSinkSLat1 = Env("PLANETA_SINK_S_LAT1", climate.PolarSinkSLat1);
+            climate.PolarSinkNLat0 = Env("PLANETA_SINK_N_LAT0", climate.PolarSinkNLat0); climate.PolarSinkNLat1 = Env("PLANETA_SINK_N_LAT1", climate.PolarSinkNLat1);
             if (Environment.GetEnvironmentVariable("PLANETA_MLD") == "1") climate.SeasonalMixedLayer = true;
             if (Environment.GetEnvironmentVariable("PLANETA_ADV_CONS") == "1") climate.ConservativeAdvection = true;
             climate.MldMinFrac = Env("PLANETA_MLD_MIN", climate.MldMinFrac);
@@ -152,6 +155,8 @@ namespace Planeta
             atm.KappaVap = Env("PLANETA_ATMOS_KVAP", atm.KappaVap);
             atm.Diurnal = Environment.GetEnvironmentVariable("PLANETA_ATMOS_DIURNAL") == "1";
             atm.CloudCold = Env("PLANETA_ATMOS_CLOUDCOLD", atm.CloudCold); atm.CloudColdTau = Env("PLANETA_ATMOS_CLOUDCOLDTAU", atm.CloudColdTau);
+            atm.CloudWater = Env("PLANETA_ATMOS_CLOUDWATER", atm.CloudWater); atm.CwReLiq = Env("PLANETA_ATMOS_CWRELIQ", atm.CwReLiq); atm.CwReIce = Env("PLANETA_ATMOS_CWREICE", atm.CwReIce);
+            atm.CwKLw = Env("PLANETA_ATMOS_CWKLW", atm.CwKLw); atm.CwAutoC0 = Env("PLANETA_ATMOS_CWC0", atm.CwAutoC0); atm.CwQcrit = Env("PLANETA_ATMOS_CWQCRIT", atm.CwQcrit); atm.CwInhom = Env("PLANETA_ATMOS_CWINHOM", atm.CwInhom); atm.CwAreaPow = Env("PLANETA_ATMOS_CWAREAPOW", atm.CwAreaPow); atm.CwIceFall = Env("PLANETA_ATMOS_CWICEFALL", atm.CwIceFall); atm.CwDetrain = Env("PLANETA_ATMOS_CWDETRAIN", atm.CwDetrain); atm.SwMultiRef = Env("PLANETA_ATMOS_SWMULTIREF", atm.SwMultiRef); atm.DissHeat = Env("PLANETA_ATMOS_DISSHEAT", atm.DissHeat);
             atm.IceSat = Env("PLANETA_ATMOS_ICESAT", atm.IceSat); atm.IceSatSpan = Env("PLANETA_ATMOS_ICESATSPAN", atm.IceSatSpan);
             atm.BlockScale = Env("PLANETA_ATMOS_BLOCK", atm.BlockScale);
             atm.CloudAlb = Env("PLANETA_ATMOS_CLOUDALB", atm.CloudAlb); atm.RhCloud = Env("PLANETA_ATMOS_RHCLOUD", atm.RhCloud); atm.RhCloudHigh = Env("PLANETA_ATMOS_RHCLOUDHIGH", atm.RhCloudHigh);
@@ -162,7 +167,8 @@ namespace Planeta
             atm.TauDry = Env("PLANETA_ATMOS_TAUDRY", atm.TauDry);
             Log($"atmosfera: viscosidade {atm.Visc} m²/s, hiperviscosidade {atm.Visc4} m⁴/s, esponja {atm.SpongePerDay}/dia, arrasto do vento x{atm.DragScale}");
             Log($"atmosfera: convecção Betts-Miller {atm.BmTau} s, nuvens de convecção x{atm.ConvCloud}");
-            Log($"nuvens: albedo {atm.CloudAlb}, UR baixas {atm.RhCloud} altas {atm.RhCloudHigh}, freeze-dry {atm.FreezeDryQ}, nuvem fria {atm.CloudCold} (Beer τ0 {atm.CloudColdTau}), estratos {atm.LtsCloud}, absorção do sol {atm.AbsSwDry}/{atm.AbsSwVap}, montanhas {atm.BlockScale}");
+            Log($"correção assumida do oceano (água funda): sul {climate.PolarSinkS} W/m² em {climate.PolarSinkSLat0}-{climate.PolarSinkSLat1}S, norte {climate.PolarSinkN} W/m² em {climate.PolarSinkNLat0}-{climate.PolarSinkNLat1}N");
+            Log($"nuvens: albedo {atm.CloudAlb}, UR baixas {atm.RhCloud} altas {atm.RhCloudHigh}, freeze-dry {atm.FreezeDryQ}, nuvem fria {atm.CloudCold} (Beer τ0 {atm.CloudColdTau}), água de nuvem {atm.CloudWater} (raio {atm.CwReLiq}/{atm.CwReIce} µm, kIV {atm.CwKLw}, chuva c0 {atm.CwAutoC0} qcrit {atm.CwQcrit}, desigual {atm.CwInhom}, área^{atm.CwAreaPow}, gelo cai x{atm.CwIceFall} (Heymsfield-Donner), bigorna {atm.CwDetrain}), reflexões múltiplas chão-nuvem {atm.SwMultiRef}, calor da dissipação {atm.DissHeat}, sol absorvido no ar {atm.AbsSwDry}/{atm.AbsSwVap}, estratos EIS {atm.LtsEis}, ar frio sobre mar {atm.CaoCloud}, estratos {atm.LtsCloud}, absorção do sol {atm.AbsSwDry}/{atm.AbsSwVap}, montanhas {atm.BlockScale}");
             atm.Setup();
             if (Environment.GetEnvironmentVariable("PLANETA_ATMOS_VEG") == "1")
             {
@@ -209,6 +215,25 @@ namespace Planeta
             Log($"observações: ar sobre a terra {(obsLand != null ? "sim" : "NÃO")}, mar {(obsSst != null ? "sim" : "NÃO")}, gelo {(obsIce != null ? "sim" : "NÃO")}");
             var modM = new double[12][]; var modIce = new double[12][]; var modN = new int[12];
             for (int m = 0; m < 12; m++) { modM[m] = new double[atm.NC]; modIce[m] = new double[atm.NC]; }
+            // energia da atmosfera (J/m², média do globo): soma de (cp·T + Lv·q)·ps·Δσ/g, sem a cinética
+            double AtmEnergy()
+            {
+                atm.ReadBack();
+                var gaE = grids.ClimateGrid; double eSumE = 0, aSumE = 0; float kapE = atm.Rd / atm.Cp;
+                for (int cE = 0; cE < atm.NC; cE++)
+                {
+                    double psE = atm.Ps[cE], colE = 0;
+                    for (int kE = 0; kE < AtmosphereModel.Layers; kE++)
+                    {
+                        double thE = atm.PT[kE * atm.NC + cE] / psE, qE = atm.PQ[kE * atm.NC + cE] / psE;
+                        double tE = thE * Math.Pow(AtmosphereModel.SigmaMid(kE) * psE / atm.P0, kapE);
+                        colE += (atm.Cp * tE + atm.Lv * qE) * psE * AtmosphereModel.DSigmaOf(kE) / atm.Gravity;
+                    }
+                    eSumE += colE * gaE.Area[cE]; aSumE += gaE.Area[cE];
+                }
+                return eSumE / aSumE;
+            }
+            double eAtm0 = AtmEnergy();
             for (int yr = 0; yr < years; yr++)
             {
                 for (int m = 0; m < 12; m++) { Array.Clear(modM[m], 0, atm.NC); Array.Clear(modIce[m], 0, atm.NC); modN[m] = 0; }
@@ -231,6 +256,8 @@ namespace Planeta
                 var gulfSnow = new int[gulf.Length]; var gulfMin = new float[gulf.Length]; for (int k = 0; k < gulf.Length; k++) gulfMin[k] = 99f;
                 double heat = 0, heatIce = 0, prec = 0, evap = 0, area = 0, oceanArea = 0, iceArea = 0, n = 0;
                 double toaIn = 0, toaRefl = 0, toaOlr = 0, landTs = 0, landA = 0;
+                double sfcOpen = 0, sfcIce = 0, sfcLand = 0;
+                double eToa = 0, eOpen = 0, eIce = 0, eLand = 0, eHeat = 0, eArea = 0;   // as mesmas somas a cada 3 h (o resto é amostrado só às 12 UTC, o que enviesa o ciclo diário)   // fluxo líquido para a superfície visto pela atmosfera (W/m² × área)
                 var bandTs = new double[nb]; var bandIce = new double[nb]; var bandA = new double[nb]; var bandOA = new double[nb]; var bandHeat = new double[nb];
                 // balanço de calor do mar por estação: a cada dia, o que o Budget somou entra em DJF ou JJA
                 double[] budPrev = climate.Budget != null ? (double[])climate.Budget.Clone() : null;
@@ -246,6 +273,19 @@ namespace Planeta
                     swA.Stop();
                     if (d == null) throw new Exception("a atmosfera não devolveu fluxos");
                     coupler.Apply(d, climate, ocean);
+                    if (h % 3 == 0)
+                    {
+                        atm.ReadSurface();
+                        var ge = grids.ClimateGrid;
+                        for (int c = 0; c < atm.NC; c++)
+                        {
+                            double a = ge.Area[c];
+                            eToa += (atm.InsolationTop[c] - atm.SfcDiag2[c].w - atm.SfcDiag[c].y) * a; eArea += a;
+                            float sN = atm.SfcDiag2[c].z;
+                            if (atm.SurfaceKind[c] < 0.5f) { if (climate.T[c] <= -1.8f) eIce += sN * a; else eOpen += sN * a; eHeat += d.Heat[c] * a; }
+                            else eLand += sN * a;
+                        }
+                    }
                     {
                         int mo0 = Month(climate.DayOfYear);
                         if (mo0 >= 5 && mo0 <= 7) { for (int c = 0; c < atm.NC; c++) prJJA[c] += d.Precip[c]; nJJA++; }
@@ -331,16 +371,17 @@ namespace Planeta
                             float a = (float)g.Area[c];
                             prec += d.Precip[c] * a; evap += d.Evap[c] * a; area += a;
                             toaIn += atm.InsolationTop[c] * a; toaRefl += atm.SfcDiag2[c].w * a; toaOlr += atm.SfcDiag[c].y * a;
+                            float sNet = atm.SfcDiag2[c].z;
                             int b = Band(g.Lat[c]);
                             bandTs[b] += climate.SurfaceT[c] * a; bandA[b] += a;
                             if (atm.SurfaceKind[c] < 0.5f)
                             {
                                 bool ice = climate.T[c] <= -1.8f;
-                                if (ice) { heatIce += d.Heat[c] * a; iceArea += a; bandIce[b] += a; }
-                                else { heat += d.Heat[c] * a; oceanArea += a; bandHeat[b] += d.Heat[c] * a; }
+                                if (ice) { heatIce += d.Heat[c] * a; iceArea += a; bandIce[b] += a; sfcIce += sNet * a; }
+                                else { heat += d.Heat[c] * a; oceanArea += a; bandHeat[b] += d.Heat[c] * a; sfcOpen += sNet * a; }
                                 bandOA[b] += a;
                             }
-                            else { landTs += climate.SurfaceT[c] * a; landA += a; }
+                            else { landTs += climate.SurfaceT[c] * a; landA += a; sfcLand += sNet * a; }
                         }
                         for (int v = 0; v < atm.NV; v++)
                         {
@@ -381,6 +422,16 @@ namespace Planeta
                 Log(zb.ToString());
                 Log($"  balanço: topo {(toaIn - toaRefl - toaOlr) / area:+0.0;-0.0} W/m² (sol {toaIn / area:0}, albedo {toaRefl / Math.Max(toaIn, 1e-9):0.000}, OLR {toaOlr / area:0}); " +
                     $"mar aberto {heat / Math.Max(oceanArea, 1e-12):+0.0;-0.0} W/m² em {oceanArea / Math.Max(oceanArea + iceArea, 1e-12):0.00} do mar, sob gelo {heatIce / Math.Max(iceArea, 1e-12):+0.0;-0.0}; terra T média {landTs / Math.Max(landA, 1e-12):0.0} °C");
+                Log($"  fecho de energia (W/m² do globo): topo {(toaIn - toaRefl - toaOlr) / area:+0.00;-0.00}; para a superfície segundo a atmosfera {(sfcOpen + sfcIce + sfcLand) / area:+0.00;-0.00} " +
+                    $"(mar aberto {sfcOpen / area:+0.00;-0.00}, gelo {sfcIce / area:+0.00;-0.00}, terra {sfcLand / area:+0.00;-0.00}); atmosfera retém {(toaIn - toaRefl - toaOlr - sfcOpen - sfcIce - sfcLand) / area:+0.00;-0.00}; " +
+                    $"mar recebe segundo o oceano {(heat + heatIce) / area:+0.00;-0.00} (aberto {heat / area:+0.00;-0.00}, sob gelo {heatIce / area:+0.00;-0.00}); fração de mar {(oceanArea + iceArea) / area:0.000}");
+                Log($"  fecho de energia a cada 3 h (W/m² do globo): topo {eToa / Math.Max(eArea, 1e-12):+0.00;-0.00}; superfície {(eOpen + eIce + eLand) / Math.Max(eArea, 1e-12):+0.00;-0.00} " +
+                    $"(mar aberto {eOpen / Math.Max(eArea, 1e-12):+0.00;-0.00}, gelo {eIce / Math.Max(eArea, 1e-12):+0.00;-0.00}, terra {eLand / Math.Max(eArea, 1e-12):+0.00;-0.00}); atmosfera retém {(eToa - eOpen - eIce - eLand) / Math.Max(eArea, 1e-12):+0.00;-0.00}; oceano recebe {eHeat / Math.Max(eArea, 1e-12):+0.00;-0.00}");
+                {
+                    double eAtm1 = AtmEnergy();
+                    Log($"  energia da atmosfera (cp·T + Lv·q): variação no ano {(eAtm1 - eAtm0) / (hoursPerYear * 3600.0):+0.00;-0.00} W/m² do globo (o resto do \"retém\" é perda da própria atmosfera)");
+                    eAtm0 = eAtm1;
+                }
                 Compare(cg, atm, modM, modIce, modN, obsLand, obsSst, obsIce);
                 // monções: chuva de jun-ago e dez-fev (mm/dia) em regiões, contra a NOAA (GPCP)
                 {

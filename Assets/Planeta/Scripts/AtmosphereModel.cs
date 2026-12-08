@@ -47,12 +47,12 @@ namespace Planeta
         public float Lv = 2.501e6f, Ls = 2.834e6f, Lf = 3.34e5f, Rv = 461.5f;
         public float RefClear = 0.08f;        // sol refletido pelo ar limpo
         public float CloudAlb = 0.32f;        // refletividade de uma cobertura total de nuvens (2026-12-04: 0,32 com RhCloudHigh 0,80, OLR e SW perto do CERES)
-        public float AbsSwDry = 0.08f, AbsSwVap = 0.28f;   // calibrado contra o CERES (sol no chão 181 contra 187 W/m²)
-        public float TauDry = 0.8f;           // infravermelho dos gases bem misturados com CO2 de 280 ppm (0,8 com DryPresN 1, 2026-12-04)
+        public float AbsSwDry = 0.12f, AbsSwVap = 0.28f;   // calibrado contra o CERES; 0,12 com a água de nuvem e as reflexões múltiplas (sol no chão 187 contra 186 W/m², 2026-12-06)
+        public float TauDry = 1.0f;           // infravermelho dos gases bem misturados com CO2 de 280 ppm (1,0 com DryPresN 1 e faixa forte 0,4: OLR de céu limpo perto do CERES clr_t, 2026-12-06)
         public float TauCo2PerLn = 0.24f;     // acréscimo por ln(CO2/280); 0,24 (2026-12-06): AMIP com CO2 x2 dá ~3,9 W/m² no topo (0,2 dava 3,3; real ~3,7-4)
         public float KappaVap = 0.04f;        // m²/kg de vapor (0,04 em 2026-12-04: o ar úmido perto do mar devolve o infravermelho real)
         public float CloudTau = 1.5f;
-        public float RhCloud = 0.75f, RhCloudHigh = 0.80f, RhConv = 1.0f;   // RhConv 1: Manabe desligado (esquentava 500 hPa); baixas 0,75 com BmOffFree 1 (camada de baixo úmida como a real, 2026-12-05)
+        public float RhCloud = 0.80f, RhCloudHigh = 0.80f, RhConv = 1.0f;   // RhConv 1: Manabe desligado (esquentava 500 hPa); baixas 0,75 com BmOffFree 1 (camada de baixo úmida como a real, 2026-12-05)
         public float CdSea = 1.3e-3f, CdLand = 3e-3f, Gust = 2f;
         /// <summary>Multiplica o arrasto só no vento de baixo (calor e evaporação ficam com o coeficiente cheio).</summary>
         public float DragScale = 1f;
@@ -90,6 +90,29 @@ namespace Planeta
         /// das latitudes médias continua quase negra até ~−10 °C; só as muito frias (inverno polar) afinam. 0 = usa CloudCold.
         /// </summary>
         public float CloudColdTau = 0f;
+        /// <summary>
+        /// 1: água de nuvem prognóstica. A água condensada é uma variável própria (viaja com o vento, evapora, vira chuva):
+        /// fração e água da nuvem pela distribuição da água total dentro da célula (Smith 1990, largura pelo RhCloud),
+        /// chuva por autoconversão com coleta e Bergeron (Sundqvist 1989), e a nuvem reflete o sol e segura o
+        /// infravermelho conforme a água que tem (gotas e cristais pelo raio efetivo). Substitui o freeze-dry e a
+        /// nuvem fria nas nuvens das camadas. 0 = nuvens pela umidade relativa (como antes).
+        /// </summary>
+        public float CloudWater = 1f;   // 2026-12-06: padrão (lotes AMIP a-d contra o CERES com céu limpo)
+        public float CwReLiq = 14f, CwReIce = 30f;       // raio efetivo das gotas e dos cristais (µm); gotas 14 µm: média das nuvens baixas (MODIS)
+        public float CwRhoLiq = 1000f, CwRhoIce = 917f;  // densidade do líquido e do gelo da nuvem (kg/m³): outros líquidos, outros valores
+        public float CwKLw = 1.3f;                       // absorção no infravermelho: k (m²/g) = CwKLw / raio (µm); 0,13 m²/g para gotas de 10 µm
+        public float CwAutoC0 = 1e-4f, CwQcrit = 1.5e-4f;  // autoconversão (Sundqvist): taxa (1/s) e água na nuvem onde a chuva começa (kg/kg)
+        public float CwInhom = 0.35f;    // nuvem desigual por dentro reflete como homogênea de espessura x CwInhom (Cahalan 1994: ~0,7 numa camada fina; nas camadas grossas do modelo, menos)
+        public float CwIceFall = 0.5f;     // queda do gelo da nuvem: fator da velocidade de Heymsfield-Donner (1 = fórmula, ~0,3-0,8 m/s); o gelo desce para a camada de baixo. 0 = só autoconversão
+        /// <summary>1: reflexões múltiplas do sol entre o chão e a atmosfera (nuvens). A luz refletida pelo chão volta em parte para
+        /// baixo (refletividade da atmosfera) e só o resto sai para o espaço: sobre neve e gelo as nuvens clareiam pouco o planeta e o
+        /// chão recebe mais sol (série geométrica, energia conservada). 0 = a luz refletida pelo chão sai toda (antes).</summary>
+        public float SwMultiRef = 0.3f;   // 2026-12-07: 1 tirava todo o gelo de verão no acoplado; 0 deixava a terra 2 °C fria; 0,3 + DissHeat + PolarSink = melhor acoplado (S3)
+        /// <summary>1: a energia cinética que o atrito com o chão, o bloqueio das montanhas, a esponja do topo e a mistura da camada
+        /// limite tiram do vento volta ao ar como calor, na mesma camada (o ar real devolve ~2 W/m²). 0 = some (antes).</summary>
+        public float DissHeat = 1f;   // 2026-12-07: sem ela a atmosfera perdia 2,2 W/m² (fecho de energia do acoplado); com ela, 0,2
+        public float CwDetrain = 0.2f;     // fração da água condensada na convecção profunda que fica no topo como nuvem (bigorna); 0 = tudo vira chuva
+        public float CwAreaPow = 0.5f;     // camadas grossas: cobertura = fração em volume ^ CwAreaPow (1 = igual; <1 = nuvem mais larga e fina)
         /// <summary>
         /// Montanhas menores que a célula: as camadas de baixo perdem vento na proporção da área da célula com
         /// relevo acima delas (pela curva de altitudes do CubeTerrain), taxa = BlockScale · fração · |u| / lado da célula.
@@ -153,7 +176,7 @@ namespace Planeta
         ComputeBuffer _block, _oro;
         public float WinFrac = 0.12f, WinKappa = 0.1f, WinTauDry = 0.05f;
         /// <summary>Faixa forte do vapor no infravermelho: fração do espectro (0 desliga) e absorção (m²/kg). Leva o resfriamento para o meio da troposfera.</summary>
-        public float StrFrac = 0.3f, StrKappa = 1f;   // 2026-12-04: resfriamento a 500 hPa nas latitudes médias, tempestades do sul +25%
+        public float StrFrac = 0.4f, StrKappa = 1f;   // 2026-12-04: resfriamento a 500 hPa nas latitudes médias, tempestades do sul +25%; 0,4 em 2026-12-06 (OLR de céu limpo)
         /// <summary>Multiplica a evaporação da superfície (0 = atmosfera seca, para testes de diagnóstico).</summary>
         /// <summary>Expoente do alargamento pela pressão só na faixa forte do vapor (0 = linhas opacas até no alto).</summary>
         public float StrPresN = 0f;
@@ -172,10 +195,10 @@ namespace Planeta
         public float CloudMuK = 1f;
         /// <summary>1 = estratos pela inversão estimada (EIS = LTS − Γm·(z700 − zLCL), Wood-Bretherton 2006: nuvem baixa
         /// 0,06·EIS + 0,14) em vez da LTS; acerta os estratos do ar frio (latitudes altas). 0 = LTS (antigo).</summary>
-        public float LtsEis = 0f;
+        public float LtsEis = 1f;   // 2026-12-06: estratos do Peru e da Califórnia certos com a água de nuvem
         /// <summary>Nuvem baixa do ar frio sobre mar mais quente: CaoCloud · (0,5 + M/8), M = θ(TSM) − θ(800 hPa) (K).
         /// Pega os estratocúmulos do Oceano Austral e das saídas de ar frio, que a LTS não vê. 0 = desligado.</summary>
-        public float CaoCloud = 0f;
+        public float CaoCloud = 0.5f;
         /// <summary>Nuvens baixas espessas: a espessura óptica cresce com a espessura da camada nublada (Σ cobertura·Δσ),
         /// relativa a esta espessura de referência em sigma. Várias camadas nubladas (frentes) refletem mais. 0 = desligado.</summary>
         public float CloudDepth = 0f;
@@ -220,6 +243,7 @@ namespace Planeta
         public static readonly float[] SigmaInt = { 0f, 0.05f, 0.14f, 0.26f, 0.42f, 0.60f, 0.77f, 0.90f, 1f };
         public const int Layers = 8;
         public static float SigmaMid(int k) => 0.5f * (SigmaInt[k] + SigmaInt[k + 1]);
+        public static float DSigmaOf(int k) => SigmaInt[k + 1] - SigmaInt[k];
 
         public readonly CubeGrid Grid;
         public readonly int NC, NV;
@@ -232,8 +256,9 @@ namespace Planeta
         public readonly Vector3[] Vel;        // m/s, camada * NV + vértice
         public readonly Vector4[] SfcDiag;    // por célula: Ts (K), radiação que sai no topo (W/m²), albedo da superfície, ar a 2 m (K)
         public readonly Vector4[] SfcDiag2;   // sol absorvido na superfície, infravermelho líquido, fluxo líquido para a superfície, sol refletido ao espaço
-        public readonly float[] PQ;           // ps * umidade específica, camada * NC + célula
+        public readonly float[] PQ;           // ps * umidade específica, camada * NC + célula; camadas Layers..2·Layers-1: ps * água de nuvem (CloudWater)
         public readonly Vector4[] SfcDiag3;   // chuva+neve (kg/m²/s), evaporação (kg/m²/s), cobertura de nuvens, água na coluna (kg/m²)
+        public readonly Vector4[] SfcDiag4;   // diagnóstico: OLR de céu limpo, sol refletido de céu limpo (W/m²), nuvens baixas, nuvens altas (fração)
         public readonly Vector4[] Land;       // água no solo, neve, escoamento acumulado (kg/m²), temperatura da superfície (K)
         public readonly Vector3[] Stress;     // tensão do vento na superfície (N/m²) por vértice
         public readonly float[] InsolationTop;  // W/m², média do dia, por célula
@@ -251,7 +276,7 @@ namespace Planeta
 
         // estados: 0 = início do passo, A e B = estágios, C = fim (troca com 0)
         ComputeBuffer _ps0, _psA, _psB, _psC, _pt0, _ptA, _ptB, _ptC, _v0, _vA, _vB, _vC, _pq0, _pqA, _pqB, _pqC;
-        ComputeBuffer _dpq, _land, _acc, _stressAcc, _veg, _vegBase, _heat;
+        ComputeBuffer _dpq, _land, _acc, _stressAcc, _veg, _vegBase, _heat, _diss;
         Vector4[] _accRead;
         int _accSteps;
 
@@ -266,7 +291,7 @@ namespace Planeta
         ComputeBuffer _cellVert, _cellNb, _edgeLen, _diffW, _edgeN, _edgeT, _area, _phiS, _cellPos;
         ComputeBuffer _vertCells, _vertNb, _gw, _lapW, _vertPos, _cor, _sigMid, _dSig, _sigInt;
         ComputeBuffer _iceH;
-        ComputeBuffer _insol, _muSun, _kind, _sst, _sfcDiag, _stress;   // _sfcDiag: 3 blocos de NC (SfcDiag, SfcDiag2, SfcDiag3)
+        ComputeBuffer _insol, _muSun, _kind, _sst, _sfcDiag, _stress;   // _sfcDiag: 4 blocos de NC (SfcDiag, SfcDiag2, SfcDiag3, SfcDiag4)
 
         public static bool Supported => SystemInfo.supportsComputeShaders;
 
@@ -287,7 +312,7 @@ namespace Planeta
             for (int c = 0; c < NC; c++) { SurfaceElevM[c] = terrain != null ? terrain.Surface(c) : 0f; SubgridStdM[c] = terrain != null ? terrain.SubgridStd(c) : 0f; }
             _block = new ComputeBuffer(Layers * grid.VertexCount, 4); _oro = new ComputeBuffer(NC, 8);
             Ps = new float[NC]; PT = new float[Layers * NC]; Vel = new Vector3[Layers * NV];
-            PQ = new float[Layers * NC]; SfcDiag3 = new Vector4[NC]; Land = new Vector4[NC];
+            PQ = new float[2 * Layers * NC]; SfcDiag3 = new Vector4[NC]; SfcDiag4 = new Vector4[NC]; Land = new Vector4[NC];
             SfcDiag = new Vector4[NC]; SfcDiag2 = new Vector4[NC]; Stress = new Vector3[NV];
             InsolationTop = new float[NC]; SeaTempK = new float[NC]; SurfaceKind = new float[NC]; SeaIceH = new float[NC]; for (int i = 0; i < NC; i++) SeaIceH[i] = 1.5f;
             for (int c = 0; c < NC; c++)
@@ -301,7 +326,7 @@ namespace Planeta
             ComputeBuffer F3(int n) => new ComputeBuffer(n, 12);
             _ps0 = F(NC); _psA = F(NC); _psB = F(NC); _psC = F(NC);
             _pt0 = F(L * NC); _ptA = F(L * NC); _ptB = F(L * NC); _ptC = F(L * NC);
-            _pq0 = F(L * NC); _pqA = F(L * NC); _pqB = F(L * NC); _pqC = F(L * NC); _dpq = F(L * NC);
+            _pq0 = F(2 * L * NC); _pqA = F(2 * L * NC); _pqB = F(2 * L * NC); _pqC = F(2 * L * NC); _dpq = F(2 * L * NC);   // vapor e água de nuvem
             _land = new ComputeBuffer(NC, 16);
             _veg = new ComputeBuffer(3 * NC, 16); _vegBase = new ComputeBuffer(NC, 16);
             Veg = new Vector4[NC]; VegClim = new Vector4[NC];
@@ -319,9 +344,10 @@ namespace Planeta
             _sst = new ComputeBuffer(NC, 4, ComputeBufferType.Structured, ComputeBufferMode.SubUpdates);
             _iceH = new ComputeBuffer(NC, 4, ComputeBufferType.Structured, ComputeBufferMode.SubUpdates);
             _kind = F(NC);
-            _sfcDiag = new ComputeBuffer(3 * NC, 16); _stress = F3(NV);   // um buffer só: o D3D11 aceita no máximo 8 buffers de escrita por kernel
+            _sfcDiag = new ComputeBuffer(4 * NC, 16); _stress = F3(NV);   // um buffer só (SfcDiag, 2, 3, 4): o D3D11 aceita no máximo 8 buffers de escrita por kernel
             _acc = new ComputeBuffer(NC, 16); _stressAcc = F3(NV);
             _heat = new ComputeBuffer(2 * Layers * NC, 16); _heat.SetData(new Vector4[2 * Layers * NC]);
+            _diss = F(Layers * NV); _diss.SetData(new float[Layers * NV]);
             CoupleHeat = new float[NC]; CouplePrecip = new float[NC]; CoupleEvap = new float[NC]; CoupleRunoff = new float[NC];
             CoupleStress = new Vector3[NV]; _accRead = new Vector4[NC];
             ClearAccumulators();
@@ -423,6 +449,7 @@ namespace Planeta
             Bind(_kPhC, "OroR", _oro);
             UploadVeg(); _vegBase.SetData(new Vector4[NC]);
             Bind(_kPhV, "VertCells", _vertCells, "SfcKind", _kind, "SstIn", _sst, "StressW", _stress, "StressAccW", _stressAcc);
+            _cs.SetBuffer(_kPhV, "DissW", _diss); _cs.SetBuffer(_kPhC, "DissR", _diss);
             _cs.SetBuffer(_kPhC, "AccW", _acc); _cs.SetBuffer(_kPhC, "HeatW", _heat);
             Bind(_kCell, "CellVert", _cellVert, "CellNb", _cellNb, "EdgeLenM", _edgeLen, "DiffW", _diffW,
                  "EdgeN", _edgeN, "EdgeT", _edgeT, "AreaM", _area, "PhiS", _phiS,
@@ -465,6 +492,7 @@ namespace Planeta
                 }
             }
             Array.Clear(Vel, 0, Vel.Length);
+            Array.Clear(PQ, Layers * NC, Layers * NC);   // sem água de nuvem na partida
             _ps0.SetData(Ps); _pt0.SetData(PT); _v0.SetData(Vel); _pq0.SetData(PQ);
             for (int c = 0; c < NC; c++)
             {
@@ -539,7 +567,8 @@ namespace Planeta
                 PblSigma, PblRatePerDay / day, SpongePerDay / day,
                 HsT0, HsDTy, HsDThz, HsKaPerDay / day, HsKsPerDay / day, HsKfPerDay / day, HsSigmaB,
                 HeldSuarez ? 1f : 0f, CSnow, StableK, StableMin, KIce, BmTau, BmRh, ConvCloud, Visc4 * Mathf.Pow((float)(RadiusM / 6.371e6), 4f), DragScale, ReEvap, WinFrac, WinKappa, WinTauDry, VapPresN,
-                VegetationOn ? 1f : 0f, VegetationDynamic ? VegYears : 0f, VegGrassYears, VegLossYears, VegYearNo(), VegetationAnchored ? 1f : 0f, AlbBare, AlbGrass, AlbForest, AlbSnowOpen, AlbSnowForest, CloudCold, BlockScale, OroScale, OroLift, LtsCloud, FreezeDryQ, SeaZ0, PblHeat, BmEntrain, HeatDiag ? 1f : 0f, BmTopPure, BmOffFree, StrFrac, StrKappa, EvapScale, HsRad ? 1f : 0f, StrPresN, QAdvV, DryPresN, SeaHeatLogN, BmSrcDry, LtsRainMax, CloudMuK, LtsEis, CaoCloud, CloudDepth, ConvAlb, IceAlb, IceSat, IceSatSpan, CloudColdTau
+                VegetationOn ? 1f : 0f, VegetationDynamic ? VegYears : 0f, VegGrassYears, VegLossYears, VegYearNo(), VegetationAnchored ? 1f : 0f, AlbBare, AlbGrass, AlbForest, AlbSnowOpen, AlbSnowForest, CloudCold, BlockScale, OroScale, OroLift, LtsCloud, FreezeDryQ, SeaZ0, PblHeat, BmEntrain, HeatDiag ? 1f : 0f, BmTopPure, BmOffFree, StrFrac, StrKappa, EvapScale, HsRad ? 1f : 0f, StrPresN, QAdvV, DryPresN, SeaHeatLogN, BmSrcDry, LtsRainMax, CloudMuK, LtsEis, CaoCloud, CloudDepth, ConvAlb, IceAlb, IceSat, IceSatSpan, CloudColdTau,
+                CloudWater, CwReLiq, CwReIce, CwRhoLiq, CwRhoIce, CwKLw, CwAutoC0, CwQcrit, CwInhom, CwAreaPow, CwIceFall, CwDetrain, SwMultiRef, DissHeat
             };
         }
 
@@ -553,7 +582,8 @@ namespace Planeta
             "PblSigma", "PblRate", "SpongeRate",
             "HsT0", "HsDTy", "HsDThz", "HsKa", "HsKs", "HsKf", "HsSigmaB",
             null, "CSnow", "StableK", "StableMin", "KIce", "BmTau", "BmRh", "ConvCloud", "Visc4", "DragScale", "ReEvap", "WinFrac", "WinKappa", "WinTauDry", "VapPresN",
-            "VegOn", "VegYears", "VegGrassYears", "VegLossYears", "VegYearNo", "VegAnchor", "AlbBare", "AlbGrass", "AlbForest", "AlbSnowOpen", "AlbSnowForest", "CloudCold", "BlockScale", "OroScale", "OroLift", "LtsCloud", "FreezeDryQ", "SeaZ0", "PblHeat", "BmEntrain", "HeatDiag", "BmTopPure", "BmOffFree", "StrFrac", "StrKappa", "EvapScale", "HsRad", "StrPresN", "QAdvV", "DryPresN", "SeaHeatLogN", "BmSrcDry", "LtsRainMax", "CloudMuK", "LtsEis", "CaoCloud", "CloudDepth", "ConvAlb", "IceAlb", "IceSat", "IceSatSpan", "CloudColdTau"
+            "VegOn", "VegYears", "VegGrassYears", "VegLossYears", "VegYearNo", "VegAnchor", "AlbBare", "AlbGrass", "AlbForest", "AlbSnowOpen", "AlbSnowForest", "CloudCold", "BlockScale", "OroScale", "OroLift", "LtsCloud", "FreezeDryQ", "SeaZ0", "PblHeat", "BmEntrain", "HeatDiag", "BmTopPure", "BmOffFree", "StrFrac", "StrKappa", "EvapScale", "HsRad", "StrPresN", "QAdvV", "DryPresN", "SeaHeatLogN", "BmSrcDry", "LtsRainMax", "CloudMuK", "LtsEis", "CaoCloud", "CloudDepth", "ConvAlb", "IceAlb", "IceSat", "IceSatSpan", "CloudColdTau",
+            "CloudWater", "CwReLiq", "CwReIce", "CwRhoLiq", "CwRhoIce", "CwKLw", "CwAutoC0", "CwQcrit", "CwInhom", "CwAreaPow", "CwIceFall", "CwDetrain", "SwMultiRef", "DissHeat"
         };
 
         void RebuildCommands(float[] key)
@@ -923,7 +953,7 @@ namespace Planeta
         /// <summary>Lê só os diagnósticos da superfície (leve; para testes que olham todo dia).</summary>
         public void ReadSurface()
         {
-            _sfcDiag.GetData(SfcDiag, 0, 0, NC); _sfcDiag.GetData(SfcDiag2, 0, NC, NC); _sfcDiag.GetData(SfcDiag3, 0, 2 * NC, NC);
+            _sfcDiag.GetData(SfcDiag, 0, 0, NC); _sfcDiag.GetData(SfcDiag2, 0, NC, NC); _sfcDiag.GetData(SfcDiag3, 0, 2 * NC, NC); _sfcDiag.GetData(SfcDiag4, 0, 3 * NC, NC);
         }
 
         Vector4[] _zero4; Vector3[] _zero3;
@@ -1159,7 +1189,7 @@ namespace Planeta
                                       _cellVert, _cellNb, _edgeLen, _diffW, _edgeN, _edgeT, _area, _phiS, _cellPos,
                                       _vertCells, _vertNb, _gw, _lapW, _vertPos, _cor, _sigMid, _dSig, _sigInt,
                                       _insol, _muSun, _kind, _sst, _iceH, _sfcDiag, _stress,
-                                      _pq0, _pqA, _pqB, _pqC, _dpq, _land, _acc, _stressAcc, _veg, _vegBase, _block, _oro, _heat })
+                                      _pq0, _pqA, _pqB, _pqC, _dpq, _land, _acc, _stressAcc, _veg, _vegBase, _block, _oro, _heat, _diss })
                 b?.Release();
         }
     }
