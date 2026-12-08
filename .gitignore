@@ -24,3 +24,10 @@
 /Validacao/
 __pycache__/
 /Tools/camadas_cache/
+# gerados no PC (cenários prontos, partidas da Terra, zonas de referência): vão no executável, não no git
+/Assets/StreamingAssets/cenarios/
+/Assets/StreamingAssets/cenarios.meta
+/Assets/StreamingAssets/partida/
+/Assets/StreamingAssets/partida.meta
+/Assets/StreamingAssets/clima/
+/Assets/StreamingAssets/clima.meta

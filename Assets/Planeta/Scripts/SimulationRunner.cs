@@ -94,6 +94,15 @@ namespace Planeta
         /// <summary>Caminho da partida salva usada no último início (vazio se foi calculada agora).</summary>
         public string LoadedStartFrom { get; private set; }
         public int OceanSpinupYears = 10;
+        /// <summary>
+        /// Horas por passo do oceano no equilíbrio inicial (no jogo o oceano anda sempre de hora em hora). Com 2 h o
+        /// equilíbrio de 10 anos gasta ~40% menos CPU e fica a 0,007 °C (RMS) do de 1 h, 18 vezes menos que a deriva
+        /// de um ano nesse ponto (escolha do Guilherme, 2026-12-06). Testes: PLANETA_OCEANO_PASSO=1 volta ao antigo.
+        /// </summary>
+        public int OceanSpinupStepHours = DefaultOceanSpinupStepHours();
+
+        public static int DefaultOceanSpinupStepHours() =>
+            int.TryParse(Environment.GetEnvironmentVariable("PLANETA_OCEANO_PASSO"), out int h) && h > 0 ? h : 2;
 
         public SimulationRunner(PlanetGrids planet, byte[] oceanSpinup, int spinupYears)
         {
@@ -253,6 +262,7 @@ namespace Planeta
             {
                 while (_running)
                 {
+                    if (HoldPoint()) continue;   // alguém está gravando a partida
                     SyncAtmosphere();
                     // relevo novo só depois da primeira partida (senão a partida salva da Terra não serve e o equilíbrio é refeito)
                     if (_startedOnce && ApplyPendingTerrain()) { Publish(); continue; }
@@ -262,9 +272,12 @@ namespace Planeta
                         // o aquecimento e as partidas salvas são do clima sem atmosfera
                         Climate.AtmosphereFluxes = false; Ocean.AtmosphereCoupled = false;
                         Climate.IceActive = false;   // o gelo fica parado no aquecimento
-                        Reset();
+                        // partida salva ou cenário pronto: começa do estado gravado (sem equilíbrio a calcular)
+                        var save = LoadOnReset; LoadOnReset = null;
+                        LoadedSave = null;
+                        bool loaded = save != null && TryLoadSave(save);
+                        if (!loaded) { Reset(); KoppenReset(); }
                         Climate.IceActive = true;
-                        KoppenReset();
                         if (_atm != null) StartAtmosphereHours();
                         Publish(); Ready = true; _startedOnce = true; continue;
                     }
@@ -285,6 +298,9 @@ namespace Planeta
                             // com a atmosfera: cada hora espera os fluxos dela (a placa dita a velocidade)
                             if (!_atm.TryTakeFluxes(_atmHour, out var d)) break;
                             _atm.Apply(d, Climate, Ocean);
+                            // o pacote da hora anterior não é mais lido por ninguém (o clima e o oceano já apontam para o novo)
+                            if (_atmPrevData != null && _atmPrevData != d) _atm.Recycle(_atmPrevData);
+                            _atmPrevData = d;
                             StepAll(true);
                             KoppenStep(d.Precip, ClimateModel.StepSeconds / 3600.0);
                             _atmHour++;
@@ -304,6 +320,7 @@ namespace Planeta
         // ---------- Atmosfera (opcional, experimental) ----------
 
         AtmosphereCoupler _atm, _atmPending;
+        AtmosphereModel.CouplingData _atmPrevData;   // fluxos da hora anterior (devolvidos ao coupler depois do Apply seguinte)
         bool _atmDetach;
         long _atmHour;
 
@@ -321,10 +338,10 @@ namespace Planeta
             lock (_lock) { p = _atmPending; _atmPending = null; det = _atmDetach; _atmDetach = false; }
             if (det && _atm != null)
             {
-                _atm = null;
+                _atm = null; _atmPrevData = null;
                 Climate.AtmosphereFluxes = false; Ocean.AtmosphereCoupled = false;
             }
-            if (p != null) { _atm = p; StartAtmosphereHours(); }
+            if (p != null) { _atm = p; _atmPrevData = null; StartAtmosphereHours(); }
         }
 
         void StartAtmosphereHours()
@@ -346,6 +363,7 @@ namespace Planeta
             Add(1u);   // versão do formato da partida
             Add(Ocean.StateKey()); Add(Climate.ParamKey());
             Add((uint)_spinupYears); Add((uint)OceanSpinupYears);
+            if (OceanSpinupStepHours != 1) Add((uint)OceanSpinupStepHours);   // 1 h teria as chaves (e as partidas) de antes
             return h;
         }
 
@@ -409,11 +427,12 @@ namespace Planeta
 
         void Reset()
         {
-            Status = "preparando o planeta";
+            Status = Loc.T("status.preparando");
             LoadedStartFrom = null;
             Ocean.Setup(Planet.OceanTerrain);
             Climate.LoadSurface(Planet.ClimateTerrain);
             Climate.ResetTemperature();
+            ResetKey = StartKey();
             if (TryLoadStart()) { SampleOcean(); Status = ""; return; }   // início rápido: partida já calculada
             bool loaded = Ocean.LoadState(_oceanSpinup);
             if (!loaded) loaded = SpinupOceanOrLoadCache();
@@ -425,7 +444,7 @@ namespace Planeta
             int steps = (int)(_spinupYears * ClimateModel.DaysPerYear * 86400.0 / ClimateModel.StepSeconds);
             for (int s = 0; s < steps && !_resetRequested && _running; s++)
             {
-                if (s % 2000 == 0) Status = $"equilibrando o clima: {100 * s / steps}%";
+                if (s % 2000 == 0) Status = Loc.T("status.equilibrando_clima", 100 * s / steps);
                 StepAll(!loaded);
             }
             // guarda a partida pronta para os próximos inícios (se não foi interrompida)
@@ -434,7 +453,7 @@ namespace Planeta
         }
 
         bool SpinupOceanOrLoadCache() =>
-            EquilibrateOcean(Ocean, Climate, _climateToOceanVertex, CacheDir, OceanSpinupYears, p => Status = $"equilibrando o oceano: {p}%", () => _resetRequested || !_running);
+            EquilibrateOcean(Ocean, Climate, _climateToOceanVertex, CacheDir, OceanSpinupYears, p => Status = Loc.T("status.equilibrando_oceano", p), () => _resetRequested || !_running, OceanSpinupStepHours);
 
         /// <summary>
         /// Sem estado pronto para esta configuração (planeta novo ou editado), oceano e clima giram
@@ -442,12 +461,14 @@ namespace Planeta
         /// oceano fica guardado no PC para a próxima vez. Devolve false se foi cancelado.
         /// </summary>
         public static bool EquilibrateOcean(OceanModel ocean, ClimateModel climate, int[] climateToOceanVertex, string cacheDir, int years,
-                                            Action<int> progress = null, Func<bool> cancel = null)
+                                            Action<int> progress = null, Func<bool> cancel = null, int oceanStepHours = 0)
         {
+            int k = oceanStepHours > 0 ? oceanStepHours : DefaultOceanSpinupStepHours();   // 0 = o padrão do jogo
             string path = null;
             if (!string.IsNullOrEmpty(cacheDir))
             {
-                path = System.IO.Path.Combine(cacheDir, $"oceano_{ocean.StateKey():x8}_{climate.ParamKey():x8}_{years}anos.bytes");   // clima e anos de equilíbrio no nome
+                string passo = k != 1 ? $"_passo{k}h" : "";
+                path = System.IO.Path.Combine(cacheDir, $"oceano_{ocean.StateKey():x8}_{climate.ParamKey():x8}_{years}anos{passo}.bytes");   // clima e anos de equilíbrio no nome
                 try { if (System.IO.File.Exists(path) && ocean.LoadState(System.IO.File.ReadAllBytes(path))) return true; }
                 catch (Exception) { }
             }
@@ -456,12 +477,17 @@ namespace Planeta
             {
                 if (cancel != null && cancel()) return false;
                 if (s % 2000 == 0) progress?.Invoke(100 * s / steps);
-                double doy = climate.DayOfYear;
-                double lag = doy - 25.0; if (lag < 0) lag += ClimateModel.DaysPerYear;
-                climate.SunPosition(lag, out double dec, out _);
-                ocean.Step((float)(dec * 180.0 / Math.PI), doy);
-                SampleOcean(ocean, climate, climateToOceanVertex);
+                if (s % k == 0)
+                {
+                    // o oceano anda k horas de uma vez (o clima segue de hora em hora)
+                    double doy = climate.DayOfYear;
+                    double lag = doy - 25.0; if (lag < 0) lag += ClimateModel.DaysPerYear;
+                    climate.SunPosition(lag, out double dec, out _);
+                    ocean.Step((float)(dec * 180.0 / Math.PI), doy, k * OceanModel.StepSeconds);
+                    SampleOcean(ocean, climate, climateToOceanVertex);
+                }
                 climate.Step();
+                SimParallel.Pace();
             }
             if (path != null)
             {
@@ -482,6 +508,7 @@ namespace Planeta
                 SampleOcean();
             }
             Climate.Step();
+            SimParallel.Pace();
             Interlocked.Increment(ref _stepsDone);
         }
 

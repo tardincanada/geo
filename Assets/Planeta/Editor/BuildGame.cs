@@ -15,6 +15,34 @@ namespace Planeta
     /// </summary>
     public static class BuildGame
     {
+        /// <summary>
+        /// Cenários prontos (StreamingAssets/cenarios): grava a impressão digital da física atual (o executável
+        /// ignora os prontos de outra física) e avisa quais faltam ou estão velhos. Para refazer todos:
+        /// Planeta > Preparar cenários prontos (todos).
+        /// </summary>
+        static void CheckPresets()
+        {
+            string dir = SimulationController.PresetsDir;
+            Directory.CreateDirectory(dir);
+            PhysicsCode.Invalidate();
+            string code = PhysicsCode.Current ?? "";
+            File.WriteAllText(Path.Combine(dir, PhysicsCode.FileName), code);
+            var ok = new System.Collections.Generic.List<string>(); var bad = new System.Collections.Generic.List<string>();
+            foreach (var c in BakeScenarios.All)
+            {
+                var sc = Scenario.FromCode(c);
+                string p = SimulationController.PresetPath(sc);
+                var h = File.Exists(p) ? SaveData.Read(p, true) : null;
+                if (h == null) bad.Add($"{sc.Name} (não existe)");
+                else if (h.CodeHash != code) bad.Add($"{sc.Name} (física antiga)");
+                else ok.Add(sc.Name);
+            }
+            if (ok.Count > 0) Debug.Log($"[BuildGame] cenários prontos incluídos: {string.Join(", ", ok)}");
+            if (bad.Count > 0)
+                Debug.LogWarning($"[BuildGame] SEM cenário pronto válido (o jogo vai calcular o equilíbrio na hora): {string.Join(", ", bad)}. " +
+                                 "Refaça com Planeta > Preparar cenários prontos (todos).");
+        }
+
         const string ScenePath = "Assets/Planeta/Build/Planeta.unity";
 
         [MenuItem("Planeta/Gerar executável (Windows)")]
@@ -43,14 +71,17 @@ namespace Planeta
                 }
             }
 
-            // zonas climáticas do modelo para a Terra atual (referência da camada de mudanças), se já calculadas neste PC
-            string kRef = Path.Combine(Application.persistentDataPath, "clima", "koppen_terra_modelo.bytes");
-            if (File.Exists(kRef))
-            {
-                Directory.CreateDirectory(Path.Combine(Application.streamingAssetsPath, "clima"));
-                File.Copy(kRef, Path.Combine(Application.streamingAssetsPath, "clima", "koppen_terra_modelo.bytes"), true);
-                Debug.Log("[BuildGame] zonas de referência incluídas");
-            }
+            // zonas climáticas do modelo (Terra atual e eras: referência da camada de mudanças), se já calculadas neste PC
+            string kDir = Path.Combine(Application.persistentDataPath, "clima");
+            if (Directory.Exists(kDir))
+                foreach (var f in Directory.GetFiles(kDir, "koppen_*_modelo.bytes"))
+                {
+                    Directory.CreateDirectory(Path.Combine(Application.streamingAssetsPath, "clima"));
+                    File.Copy(f, Path.Combine(Application.streamingAssetsPath, "clima", Path.GetFileName(f)), true);
+                    Debug.Log("[BuildGame] zonas de referência incluídas: " + Path.GetFileName(f));
+                }
+
+            CheckPresets();
 
             // VR (OpenXR + controles do Quest), se o pacote estiver instalado; sem óculos o jogo abre no monitor
             var vr = Type.GetType("Planeta.VrSetup, Planeta.VrSetup");

@@ -141,44 +141,88 @@ namespace Planeta
         /// </summary>
         public float[] RouteLandWater(float[] landMs)
         {
-            var g = Grid; float R = (float)RadiusM;
             var river = new float[Cells];
+            RouteLandWater(landMs, river);
+            return river;
+        }
+
+        double[] _flowBuf;
+
+        /// <summary>Como RouteLandWater(landMs), escrevendo em river (zerado aqui), sem criar memória nova a cada hora.</summary>
+        void RouteLandWater(float[] landMs, float[] river)
+        {
+            var g = Grid; float R = (float)RadiusM;
+            Array.Clear(river, 0, Cells);
             RiverTotalSv = RiverArcticSv = 0f;
-            if (SurfaceElev == null) return river;
+            if (SurfaceElev == null) return;
             if (_routeDown == null) BuildRouting();
             var down = _routeDown; var order = _routeOrder;
             // acumula do alto para o mar (ordem inversa da visita)
-            var flow = new double[Cells];   // m³/s
+            if (_flowBuf == null || _flowBuf.Length != Cells) _flowBuf = new double[Cells];
+            var flow = _flowBuf;   // m³/s
+            Array.Clear(flow, 0, Cells);
             for (int c = 0; c < Cells; c++) if (!Ocean[c]) flow[c] = Math.Max(0f, landMs[c]) * g.Area[c] * R * R;
             for (int k = order.Count - 1; k >= 0; k--)
             {
                 int c = order[k], d = down[c];
                 if (d >= 0) flow[d] += flow[c];
             }
-            // espalha cada foz pelo mar perto dela
+            // espalha cada foz pelo mar perto dela (vizinhança e área guardadas: só mudam com a costa)
+            var mouths = MouthsFor(down, R);
+            for (int k = 0; k < mouths.Cell.Length; k++)
+            {
+                int mouth = mouths.Cell[k];
+                if (!Ocean[mouth] || flow[mouth] <= 0) continue;
+                double area = mouths.Area[k];
+                for (int q = mouths.Start[k]; q < mouths.Start[k + 1]; q++) river[mouths.Near[q]] += (float)(flow[mouth] / area);
+                RiverTotalSv += (float)(flow[mouth] / 1e6);
+                if (g.Lat[mouth] >= 65f) RiverArcticSv += (float)(flow[mouth] / 1e6);
+            }
+        }
+
+        /// <summary>
+        /// Fozes possíveis (células que recebem a água de alguma vizinha, em ordem de índice) com o mar a até 2 células de
+        /// cada uma, na ordem da busca, e a área somada nessa mesma ordem. Antes isso era refeito a cada hora simulada
+        /// (com listas e conjuntos novos); a conta é a mesma, então o resultado é idêntico.
+        /// </summary>
+        sealed class MouthCache { public int[] Down; public int MaskVersion; public float R; public int[] Cell, Start, Near; public double[] Area; }
+        MouthCache _mouths;
+        int _oceanMaskVersion;
+
+        MouthCache MouthsFor(int[] down, float R)
+        {
+            var mc = _mouths;
+            if (mc != null && mc.Down == down && mc.MaskVersion == _oceanMaskVersion && mc.R == R) return mc;
+            var g = Grid;
+            var isMouth = new bool[Cells];
+            for (int c = 0; c < Cells; c++) if (down[c] >= 0) isMouth[down[c]] = true;
+            var cells = new List<int>(); var start = new List<int>(); var nearAll = new List<int>(); var areas = new List<double>();
             var near = new List<int>(); var seen = new HashSet<int>();
             for (int mouth = 0; mouth < Cells; mouth++)
             {
-                if (!Ocean[mouth] || flow[mouth] <= 0) continue;
+                if (!isMouth[mouth] || !Ocean[mouth]) continue;
                 near.Clear(); seen.Clear(); near.Add(mouth); seen.Add(mouth);
-                for (int ring = 0, start = 0; ring < 2; ring++)
+                for (int ring = 0, st = 0; ring < 2; ring++)
                 {
                     int end = near.Count;
-                    for (int i = start; i < end; i++)
+                    for (int i = st; i < end; i++)
                         for (int e = 0; e < 4; e++)
                         {
                             int n = g.Nb[4 * near[i] + e];
                             if (Ocean[n] && seen.Add(n)) near.Add(n);
                         }
-                    start = end;
+                    st = end;
                 }
                 double area = 0; foreach (int n in near) area += g.Area[n] * R * R;
-                foreach (int n in near) river[n] += (float)(flow[mouth] / area);
-                RiverTotalSv += (float)(flow[mouth] / 1e6);
-                if (g.Lat[mouth] >= 65f) RiverArcticSv += (float)(flow[mouth] / 1e6);
+                cells.Add(mouth); start.Add(nearAll.Count); nearAll.AddRange(near); areas.Add(area);
             }
-            return river;
+            start.Add(nearAll.Count);
+            mc = new MouthCache { Down = down, MaskVersion = _oceanMaskVersion, R = R, Cell = cells.ToArray(), Start = start.ToArray(), Near = nearAll.ToArray(), Area = areas.ToArray() };
+            _mouths = mc;
+            return mc;
         }
+
+        float[] _landBuf, _riverBuf;
 
         /// <summary>
         /// E - P vindo da atmosfera: evaporação e chuva (kg/m²/s) por célula do oceano, e a água que
@@ -187,9 +231,11 @@ namespace Planeta
         /// </summary>
         public void SetAtmosphereFreshwater(float[] evapKg, float[] precipKg, float[] landRunoffKg)
         {
-            var land = new float[Cells];
+            if (_landBuf == null || _landBuf.Length != Cells) { _landBuf = new float[Cells]; _riverBuf = new float[Cells]; }
+            var land = _landBuf;
             for (int c = 0; c < Cells; c++) land[c] = Ocean[c] ? 0f : landRunoffKg[c] * 1e-3f;
-            var river = RouteLandWater(land);
+            var river = _riverBuf;
+            RouteLandWater(land, river);
             _epAtm ??= new float[Cells];
             double sum = 0, area = 0;
             for (int c = 0; c < Cells; c++)
@@ -295,30 +341,42 @@ namespace Planeta
             return t < -1.8f ? -1.8f : t;
         }
 
+        double[] _sinkQ;
+
         void UpdateDensityAndSinking()
         {
             float R = (float)RadiusM;
-            double north = 0, south = 0, area = 0;
             bool annualOk = ClimateAnnualT != null && ClimateCell != null && ClimateAnnualReady != null && ClimateAnnualReady();
+            if (_sinkQ == null || _sinkQ.Length != Cells) _sinkQ = new double[Cells];
+            var q = _sinkQ;
+            // cada célula em paralelo; as somas do hemisfério ficam fora, na mesma ordem de antes (resultado idêntico)
+            SimParallel.For(Cells, (lo, hi) =>
+            {
+                for (int c = lo; c < hi; c++)
+                {
+                    if (!Ocean[c]) { Sigma[c] = 0f; Sink[c] = 0f; q[c] = 0; continue; }
+                    float sig = SigmaOf(SeaTemperature(c), S[c]);
+                    Sigma[c] = sig;
+                    float x = (sig - DeepSigma) / SinkSigmaScale;
+                    float thick = (H0 + Hd[c] - 50f) / 150f;
+                    // a água densa só desce se houver mar fundo embaixo da camada de cima: em plataformas
+                    // rasas (mar de Barents raso, golfos, canais) ela fica e se espalha pelo fundo
+                    float deep = Bed != null ? Clamp01((-Bed[c] - H0) / SinkDepthRange) : 1f;
+                    // gelo marinho o ano todo isola a água do ar frio: sem perda de calor forte, não há convecção funda
+                    if (annualOk) deep *= 1f - Clamp01((PerennialIceStartC - ClimateAnnualT[ClimateCell[c]]) / PerennialIceRangeC);
+                    // convecção funda só onde a termoclina está levantada (domo de giro ciclônico, estratificação fraca);
+                    // no giro subtropical a camada quente é grossa e estável e a água não afunda (costa leste dos EUA, Biscaia)
+                    float dome = ConvDomeM > 0f ? Clamp01(-Hd[c] / ConvDomeM) : 1f;
+                    float w = SinkMax * Clamp01(x) * Clamp01(thick) * deep * dome;
+                    Sink[c] = w;
+                    q[c] = w * Grid.Area[c] * R * R;
+                }
+            });
+            double north = 0, south = 0, area = 0;
             for (int c = 0; c < Cells; c++)
             {
-                if (!Ocean[c]) { Sigma[c] = 0f; Sink[c] = 0f; continue; }
-                float sig = SigmaOf(SeaTemperature(c), S[c]);
-                Sigma[c] = sig;
-                float x = (sig - DeepSigma) / SinkSigmaScale;
-                float thick = (H0 + Hd[c] - 50f) / 150f;
-                // a água densa só desce se houver mar fundo embaixo da camada de cima: em plataformas
-                // rasas (mar de Barents raso, golfos, canais) ela fica e se espalha pelo fundo
-                float deep = Bed != null ? Clamp01((-Bed[c] - H0) / SinkDepthRange) : 1f;
-                // gelo marinho o ano todo isola a água do ar frio: sem perda de calor forte, não há convecção funda
-                if (annualOk) deep *= 1f - Clamp01((PerennialIceStartC - ClimateAnnualT[ClimateCell[c]]) / PerennialIceRangeC);
-                // convecção funda só onde a termoclina está levantada (domo de giro ciclônico, estratificação fraca);
-                // no giro subtropical a camada quente é grossa e estável e a água não afunda (costa leste dos EUA, Biscaia)
-                float dome = ConvDomeM > 0f ? Clamp01(-Hd[c] / ConvDomeM) : 1f;
-                float w = SinkMax * Clamp01(x) * Clamp01(thick) * deep * dome;
-                Sink[c] = w;
-                double q = w * Grid.Area[c] * R * R;
-                if (Grid.Lat[c] >= 0) north += q; else south += q;
+                if (!Ocean[c]) continue;
+                if (Grid.Lat[c] >= 0) north += q[c]; else south += q[c];
                 area += Grid.Area[c] * R * R;
             }
             SinkNorthSv = (float)(north / 1e6); SinkSouthSv = (float)(south / 1e6);
@@ -339,6 +397,24 @@ namespace Planeta
 
         // ---------- Sal ----------
 
+        float[] _saltAdvW;
+        float _saltAdvR = float.NaN;
+
+        /// <summary>
+        /// Peso de cada aresta no transporte do sal (comprimento / área da célula, por metro de raio), calculado uma vez
+        /// por raio do planeta em vez de a cada hora e aresta (mesma conta, mesmo resultado).
+        /// </summary>
+        float[] SaltAdvWeights(float R)
+        {
+            if (_saltAdvW != null && _saltAdvR == R) return _saltAdvW;
+            var g = Grid;
+            var w = new float[4 * Cells];
+            for (int c = 0; c < Cells; c++)
+                for (int e = 0; e < 4; e++) { int s = 4 * c + e; w[s] = (float)(g.EdgeLen[s] / (g.Area[c] * R)); }
+            _saltAdvW = w; _saltAdvR = R;
+            return w;
+        }
+
         void StepSalt(float dt, double dayOfYear)
         {
             var g = Grid;
@@ -351,31 +427,38 @@ namespace Planeta
                 ep0 = _ep[m0]; ep1 = _ep[(m0 + 1) % 12]; tm = (float)(m - Math.Floor(m));
             }
             float relax = SaltRestoreYears > 0f && _sObs != null ? 1f / (SaltRestoreYears * 365f * 86400f) : 0f;
-            Parallel.For(0, Cells, c =>
+            var advW = SaltAdvWeights(R);
+            SimParallel.For(Cells, (lo, hi) =>
             {
-                if (!Ocean[c]) { _sN[c] = 0f; return; }
-                float sc = S[c];
-                float adv = 0f;
-                for (int e = 0; e < 4; e++)
+                // vetores em variáveis locais: o Mono do Unity relê campos a cada uso (mesma conta, mesmo resultado)
+                bool[] ocean = Ocean; float[] sv = S, sN = _sN, hd = Hd, velX = VelX, velY = VelY, velZ = VelZ, epAtm = _epAtm, sObs = _sObs;
+                int[] cellVert = g.CellVert, nb = g.Nb; float[] enx = g.ENx, eny = g.ENy, enz = g.ENz;
+                bool atm = AtmosphereCoupled && epAtm != null;
+                for (int c = lo; c < hi; c++)
                 {
-                    int s = 4 * c + e, j = g.Nb[s];
-                    if (!Ocean[j]) continue;
-                    int va = g.CellVert[s], vb = g.CellVert[4 * c + (e + 1) % 4];
-                    float vn = 0.5f * ((VelX[va] + VelX[vb]) * g.ENx[s] + (VelY[va] + VelY[vb]) * g.ENy[s] + (VelZ[va] + VelZ[vb]) * g.ENz[s]);
-                    if (vn < 0f) adv += -vn * (float)(g.EdgeLen[s] / (g.Area[c] * R)) * (S[j] - sc);
+                    if (!ocean[c]) { sN[c] = 0f; continue; }
+                    float sc = sv[c];
+                    float adv = 0f;
+                    for (int e = 0; e < 4; e++)
+                    {
+                        int s = 4 * c + e, j = nb[s];
+                        if (!ocean[j]) continue;
+                        int va = cellVert[s], vb = cellVert[4 * c + (e + 1) % 4];
+                        float vn = 0.5f * ((velX[va] + velX[vb]) * enx[s] + (velY[va] + velY[vb]) * eny[s] + (velZ[va] + velZ[vb]) * enz[s]);
+                        if (vn < 0f) adv += -vn * advW[s] * (sv[j] - sc);
+                    }
+                    float src = 0f;
+                    if (atm || ep0 != null)
+                    {
+                        float ep = atm ? epAtm[c] : ep0[c] + tm * (ep1[c] - ep0[c]);
+                        float thick = H0 + hd[c];
+                        if (thick < MinThickForSalt) thick = MinThickForSalt; else if (thick > MaxThickForSalt) thick = MaxThickForSalt;
+                        src = sc * ep / thick;
+                    }
+                    if (relax > 0f) src += (sObs[c] - sc) * relax;
+                    float sn = sc + dt * (adv + src);
+                    sN[c] = sn < 0f ? 0f : (sn > 45f ? 45f : sn);
                 }
-                float src = 0f;
-                bool atm = AtmosphereCoupled && _epAtm != null;
-                if (atm || ep0 != null)
-                {
-                    float ep = atm ? _epAtm[c] : ep0[c] + tm * (ep1[c] - ep0[c]);
-                    float thick = H0 + Hd[c];
-                    if (thick < MinThickForSalt) thick = MinThickForSalt; else if (thick > MaxThickForSalt) thick = MaxThickForSalt;
-                    src = sc * ep / thick;
-                }
-                if (relax > 0f) src += (_sObs[c] - sc) * relax;
-                float sn = sc + dt * (adv + src);
-                _sN[c] = sn < 0f ? 0f : (sn > 45f ? 45f : sn);
             });
             Array.Copy(_sN, S, Cells);
             StraitSalt(dt);
@@ -578,7 +661,29 @@ namespace Planeta
         {
             var g = Grid;
             float R = (float)RadiusM;
+            var edges = TransportEdges(lat, lon0, lon1);
             double sum = 0;
+            // mesmas arestas e mesma ordem do laço por todas as células (a soma dá igual)
+            for (int k = 0; k < edges.Length; k++)
+            {
+                int s = edges[k], c = s >> 2, e = s & 3, j = g.Nb[s];
+                int va = g.CellVert[s], vb = g.CellVert[4 * c + (e + 1) % 4];
+                float vn = 0.5f * ((VelX[va] + VelX[vb]) * g.ENx[s] + (VelY[va] + VelY[vb]) * g.ENy[s] + (VelZ[va] + VelZ[vb]) * g.ENz[s]);
+                float thick = H0 + 0.5f * (Hd[c] + Hd[j]);
+                if (thick < 0f) thick = 0f;
+                sum += vn * g.EdgeLen[s] * R * thick;
+            }
+            return (float)(sum / 1e6);
+        }
+
+        // arestas que cruzam a latitude dentro da faixa de longitudes (só dependem da malha e da costa)
+        float _teLat = float.NaN, _teLon0, _teLon1; int _teMask = -1; int[] _teEdges;
+
+        int[] TransportEdges(float lat, float lon0, float lon1)
+        {
+            if (_teEdges != null && _teLat == lat && _teLon0 == lon0 && _teLon1 == lon1 && _teMask == _oceanMaskVersion) return _teEdges;
+            var g = Grid;
+            var list = new List<int>();
             for (int c = 0; c < Cells; c++)
             {
                 if (!Ocean[c] || g.Lat[c] >= lat) continue;
@@ -588,14 +693,11 @@ namespace Planeta
                     if (!Ocean[j] || g.Lat[j] < lat) continue;
                     float lon = 0.5f * (g.Lon[c] + g.Lon[j]);
                     if (lon < lon0 || lon > lon1) continue;
-                    int va = g.CellVert[s], vb = g.CellVert[4 * c + (e + 1) % 4];
-                    float vn = 0.5f * ((VelX[va] + VelX[vb]) * g.ENx[s] + (VelY[va] + VelY[vb]) * g.ENy[s] + (VelZ[va] + VelZ[vb]) * g.ENz[s]);
-                    float thick = H0 + 0.5f * (Hd[c] + Hd[j]);
-                    if (thick < 0f) thick = 0f;
-                    sum += vn * g.EdgeLen[s] * R * thick;
+                    list.Add(s);
                 }
             }
-            return (float)(sum / 1e6);
+            _teEdges = list.ToArray(); _teLat = lat; _teLon0 = lon0; _teLon1 = lon1; _teMask = _oceanMaskVersion;
+            return _teEdges;
         }
 
         public void UpdateDiagnostics() => Amoc26Sv = NorthwardTransportSv(26.5f, -82f, -12f);

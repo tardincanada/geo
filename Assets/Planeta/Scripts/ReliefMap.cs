@@ -85,6 +85,33 @@ namespace Planeta
 
         // ---------- Salvar / carregar as edições ----------
 
+        /// <summary>Edições dentro de uma partida salva: W, H, nível do mar, n, depois n pares (índice, metros).</summary>
+        public void WriteEdits(System.IO.BinaryWriter w)
+        {
+            int n = 0;
+            for (int i = 0; i < Delta.Length; i++) if (Delta[i] != 0f) n++;
+            w.Write(W); w.Write(H); w.Write(SeaLevel); w.Write(n);
+            for (int i = 0; i < Delta.Length; i++) if (Delta[i] != 0f) { w.Write(i); w.Write(Delta[i]); }
+        }
+
+        /// <summary>Troca as edições pelas de uma partida salva (null = relevo original). false se a grade não bate.</summary>
+        public bool ReadEdits(System.IO.BinaryReader r)
+        {
+            if (r == null) { Array.Clear(Delta, 0, Delta.Length); SeaLevel = 0f; }
+            else
+            {
+                if (r.ReadInt32() != W || r.ReadInt32() != H) return false;
+                float sea = r.ReadSingle(); int n = r.ReadInt32();
+                Array.Clear(Delta, 0, Delta.Length);
+                for (int k = 0; k < n; k++) { int i = r.ReadInt32(); float v = r.ReadSingle(); if (i >= 0 && i < Delta.Length) Delta[i] = v; }
+                SeaLevel = sea;
+            }
+            _undo.Clear(); _redo.Clear(); _current = null;
+            Version++;
+            MarkAllDirty();
+            return true;
+        }
+
         /// <summary>Grava só as diferenças: "RLV1", W, H, nível do mar, n, depois n pares (índice, metros).</summary>
         public void SaveEdits(string path)
         {

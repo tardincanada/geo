@@ -24,18 +24,15 @@ namespace Planeta
         public int SpinupYears = DefaultSpinupYears;
 
         static readonly float[] Speeds = { 1f / 24f, 0.25f, 1f, 5f, 15f, 30f, 60f, 120f }; // dias simulados por segundo
-        static readonly string[] SpeedNames = { "1 hora/s", "6 horas/s", "1 dia/s", "5 dias/s", "15 dias/s", "1 mês/s", "2 meses/s", "4 meses/s" };
-        static readonly string[] LayerNames = { "Natural", "Temperatura agora", "Temperatura média do ano", "Insolação (média do dia)", "Albedo", "Correntes do oceano", "Profundidade da termoclina", "Salinidade do mar", "Densidade e afundamento",
-                                                       "Temperatura do mar", "Temperatura do ar", "Umidade relativa", "Água no ar",
-                                                       "Zonas climáticas (Köppen real)", "Terra vista do espaço (real)",
-                                                       "Zonas climáticas (modelo)", "Mudança das zonas climáticas" };
+        // textos: Resources/idiomas/ui_<idioma>.txt (Loc)
+        static string SpeedName(int i) => Loc.T("velocidade." + i);
+        static string LayerName(int i) => Loc.T("camada." + i);
         const int LayerCount = 17;
-        static readonly string[] MonthNames = { "jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez" };
+        static string MonthName(int m) => Loc.T("mes." + (m + 1));
         static readonly int[] MonthStart = { 0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334 };
-        static readonly string[] ShadeNames = { "dia e noite", "média do dia", "luz total" };
 
         enum Param { Obliquity, Co2, Solar, Eccentricity }
-        static readonly string[] ParamNames = { "Inclinação do eixo", "CO2", "Constante solar", "Excentricidade" };
+        static string ParamName(int i) => Loc.T("parametro." + i);
 
         // ---------- Estado ----------
         PlanetData _earth;
@@ -70,6 +67,7 @@ namespace Planeta
         void Awake()
         {
             Application.targetFrameRate = -1;
+            Loc.Init();   // idioma salvo (antes da simulação: a thread dela também escreve textos)
             _earth = PlanetData.LoadEarth();
             _runner = SimulationRunner.ForEarth(_earth, SpinupYears);
             // partidas prontas: primeiro as que vêm com o jogo, depois as já calculadas neste PC
@@ -86,6 +84,8 @@ namespace Planeta
             BuildParticles();
             BuildRelief();
 
+            // a Terra começa do cenário pronto (oceano e atmosfera equilibrados), se houver
+            PrepareStartState(Scenario.Earth, null);
             _runner.Start();
             if (Environment.GetEnvironmentVariable("PLANETA_ATMOSPHERE") == "1") UseAtmosphere = true;
             // testes: PLANETA_CENARIO = invertida | polo:lat,lon[,S]
@@ -246,6 +246,7 @@ namespace Planeta
                 Debug.Log("[VR] modo VR ligado");
             }
             ApplyHeadPose();
+            LimitFrameRate();
             if (_vr) _input.UpdateXR();
             if (_vr) HandleVR(); else HandleDesktop();
 
@@ -257,11 +258,45 @@ namespace Planeta
             // atraso máximo de meio segundo da velocidade escolhida: no limite do processador o excesso é
             // descartado, e ao pausar o planeta para logo (antes seguia gastando até 30 dias de atraso)
             if (_paused) _runner.ClearTime();
-            else if (_runner.Ready) _runner.AddTime(Speeds[_speedIndex] * Time.deltaTime * 86400.0, Speeds[_speedIndex] * 0.5 * 86400.0);
+            // partida salva com atmosfera: o tempo só anda depois que ela voltar (senão o clima andaria sem ela)
+            else if (_runner.Ready && !(_atmLoad != null && UseAtmosphere)) _runner.AddTime(Speeds[_speedIndex] * Time.deltaTime * 86400.0, Speeds[_speedIndex] * 0.5 * 86400.0);
             _runner.UpdateRate();
             _effectiveSpeed = _paused ? 0f : _runner.MeasuredDaysPerSecond;
 
             UpdateVisuals();
+            ThrottleFrame();
+        }
+
+        /// <summary>
+        /// Quadros por segundo no modo tela. Sem limite o Unity desenha centenas de quadros por segundo à toa (um núcleo
+        /// inteiro e a placa no máximo), esquentando o PC. Com a atmosfera ligada fica sem limite, porque ela avança um
+        /// pouco a cada quadro; sem ela a simulação anda pelo relógio e não depende dos quadros. No VR quem manda é o
+        /// óculos (o limite não vale lá), então fica como antes.
+        /// </summary>
+        void LimitFrameRate()
+        {
+            int fps = _vr || _coupler != null ? -1 : (!_runner.Ready || _paused ? 30 : 120);
+            if (Application.targetFrameRate != fps) Application.targetFrameRate = fps;
+        }
+
+        readonly System.Diagnostics.Stopwatch _frameClock = System.Diagnostics.Stopwatch.StartNew();
+
+        /// <summary>
+        /// Garante o limite de quadros também no editor (modo Play), onde o targetFrameRate nem sempre segura o laço (o
+        /// Unity diz que o ignora no editor; com vSync ligado ele também é ignorado). No PC do Guilherme, o aquecimento de um
+        /// cenário no editor ocupava ~5 núcleos e passava de 85 °C, enquanto a mesma física sem desenhar nada (partida em
+        /// lote) ocupou 1,6 núcleo e não passou de 80 °C. Dorme o que falta para o quadro durar 1/limite; quando o Unity já
+        /// segura o ritmo, o quadro já dura isso e nada muda.
+        /// </summary>
+        void ThrottleFrame()
+        {
+            int fps = Application.targetFrameRate;
+            if (fps > 0 && !_vr)
+            {
+                double left = 1000.0 / fps - _frameClock.Elapsed.TotalMilliseconds;
+                if (left >= 1.0) System.Threading.Thread.Sleep((int)left);
+            }
+            _frameClock.Restart();
         }
 
         int ShadeMode
@@ -343,17 +378,17 @@ namespace Planeta
             {
                 // mostra o progresso (equilíbrio do oceano e do clima: alguns minutos num planeta novo ou editado)
                 string st = _runner.Status;
-                return string.IsNullOrEmpty(st) ? "Preparando o planeta..." : char.ToUpper(st[0]) + st.Substring(1) + "...";
+                return string.IsNullOrEmpty(st) ? Loc.T("titulo.preparando") : char.ToUpper(st[0]) + st.Substring(1) + "...";
             }
             double doy = _snap.Day - Math.Floor(_snap.Day / ClimateModel.DaysPerYear) * ClimateModel.DaysPerYear;
             int d = (int)doy, mo = 11;
             for (int i = 11; i >= 0; i--) if (d >= MonthStart[i]) { mo = i; break; }
             int dayOfMonth = d - MonthStart[mo] + 1;
             int year = (int)(_snap.Day / ClimateModel.DaysPerYear) + 1;
-            string speed = _paused ? "pausado" : SpeedNames[_speedIndex];
-            string sc = _scenario.Type == Scenario.Kind.Earth ? "" : _scenario.Type == Scenario.Kind.ReversedRotation ? "Rotação invertida · " :
-                _scenario.Type == Scenario.Kind.Era ? _scenario.Name + " · " : "Novo polo · ";
-            return $"{sc}{dayOfMonth} {MonthNames[mo]}, ano {year}   ·   {speed}";
+            string speed = _paused ? Loc.T("titulo.pausado") : SpeedName(_speedIndex);
+            string sc = _scenario.Type == Scenario.Kind.Earth ? "" : _scenario.Type == Scenario.Kind.ReversedRotation ? Loc.T("cenario.invertida") + " · " :
+                _scenario.Type == Scenario.Kind.Era ? _scenario.Name + " · " : Loc.T("titulo.novo_polo") + " · ";
+            return $"{sc}{Loc.T("titulo.data", dayOfMonth, MonthName(mo), year)}   ·   {speed}";
         }
 
         // ---------- Parâmetros ----------
@@ -395,6 +430,8 @@ namespace Planeta
             RestoreEarthParams();
             if (_vr) ResetVrOrientation();
             else _globeT.rotation = _scenario.Rotated ? GlobeBaseRotation() : Quaternion.Euler(0f, _globeT.eulerAngles.y, -_model.ObliquityDeg);
+            // com cenário pronto (e o relevo original), recomeçar é abrir o cenário pronto de novo: na hora
+            if (!NoPresets && (_relief == null || !_relief.HasEdits) && System.IO.File.Exists(PresetPath(_scenario))) { ApplyScenario(_scenario); return; }
             _snap = null;
             _history.Clear();
             _runner.RequestReset();
@@ -594,6 +631,8 @@ namespace Planeta
         /// </summary>
         bool _parallelView;
         const float ParallelCamDist = 40f;
+        /// <summary>Fração da altura da câmera que sobra a cada clique da roda (0,87 = aproxima 13%).</summary>
+        const float ZoomStep = 0.87f;
 
         /// <summary>Meia altura da área visível na distância do globo (igual nos dois modos, para o tamanho não pular).</summary>
         float ViewHalfHeight => _camDist * Mathf.Tan(_cam.fieldOfView * 0.5f * Mathf.Deg2Rad);
@@ -615,10 +654,30 @@ namespace Planeta
             AdjustParam(AppInput.AdjustAxis(), Time.deltaTime);
 
             var drag = _editMode ? AppInput.MouseDragRight() : rotating ? AppInput.MouseDrag() : Vector2.zero;
-            // a câmera anda ao contrário do arraste, para a superfície acompanhar o mouse
-            _camYaw -= drag.x * 0.25f;
-            _camPitch = Mathf.Clamp(_camPitch + drag.y * 0.25f, -85f, 85f);
-            if (!scrollUsed) _camDist = Mathf.Clamp(_camDist * Mathf.Pow(0.9f, AppInput.MouseScroll()), 0.5f, 5f);
+            // "pega" a superfície: o ponto sob o cursor segue o mouse, como num globo de verdade.
+            // A câmera orbita no sentido oposto ao que a superfície deve andar na tela:
+            // yaw maior leva a câmera para a esquerda (superfície anda para a direita);
+            // pitch maior leva a câmera para cima (superfície anda para baixo).
+            if (drag != Vector2.zero)
+            {
+                float r = _globeT.lossyScale.x;   // malha de raio 1
+                float halfH = _parallelView ? ViewHalfHeight : Mathf.Max(_camDist - r, 0.01f) * Mathf.Tan(_cam.fieldOfView * 0.5f * Mathf.Deg2Rad);
+                float degPerPx = 2f * halfH / Mathf.Max(Screen.height, 1) / r * Mathf.Rad2Deg;
+                float cosLat = Mathf.Max(Mathf.Cos(_camPitch * Mathf.Deg2Rad), 0.25f);
+                _camYaw += drag.x * degPerPx / cosLat;
+                _camPitch = Mathf.Clamp(_camPitch - drag.y * degPerPx, -85f, 85f);
+            }
+            // zoom proporcional à altura sobre a superfície: cada clique da roda aproxima ~13%
+            if (!scrollUsed)
+            {
+                float sc = AppInput.MouseScroll();
+                if (sc != 0f)
+                {
+                    float r = _globeT.lossyScale.x;
+                    float alt = Mathf.Max(_camDist - r, 0.01f) * Mathf.Pow(ZoomStep, sc);
+                    _camDist = Mathf.Clamp(r + alt, 0.5f, 5f);
+                }
+            }
 
             // a câmera gira em volta do eixo do próprio planeta (inclinado pela obliquidade), com o norte
             // para cima na tela: arrastar para os lados gira em volta dos polos de verdade

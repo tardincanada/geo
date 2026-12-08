@@ -50,14 +50,14 @@ namespace Planeta
             }
             var o = new byte[W * H];
             var t12 = new float[12]; var p12 = new float[12];
+            var geo = GeometryFor(g, sc, relief);
             for (int r = 0; r < H; r++)
             {
-                double lat = -90.0 + (r + 0.5) * 180.0 / H;
                 for (int col = 0; col < W; col++)
                 {
-                    double lon = -180.0 + (col + 0.5) * 360.0 / W;
-                    sc.GeoToPhys(lat, lon, out double plat, out double plon);
-                    int cell = g.LocateLatLon(plat, plon, out float fi, out float fj);
+                    int k = r * W + col;
+                    int cell = geo.Cell[k];
+                    float fi = geo.Fi[k], fj = geo.Fj[k];
                     int v0 = g.CellVert[4 * cell], v1 = g.CellVert[4 * cell + 1], v2 = g.CellVert[4 * cell + 2], v3 = g.CellVert[4 * cell + 3];
                     float w0 = (1 - fi) * (1 - fj), w1 = fi * (1 - fj), w2 = fi * fj, w3 = (1 - fi) * fj;
                     float melt = 0f, grow = 0f;
@@ -69,7 +69,7 @@ namespace Planeta
                     float elev;
                     if (relief != null)
                     {
-                        int ri = relief.IndexAt(lat, lon);
+                        int ri = geo.Relief[k];
                         if (relief.IsSea(ri)) continue;
                         elev = Math.Max(0f, relief.Surface(ri) - relief.SeaLevel - melt * relief.Ice(ri) + grow);
                     }
@@ -85,10 +85,53 @@ namespace Planeta
                         t12[m] = w0 * a[v0] + w1 * a[v1] + w2 * a[v2] + w3 * a[v3] - dz;
                         p12[m] = Math.Max(0f, w0 * b[v0] + w1 * b[v1] + w2 * b[v2] + w3 * b[v3]);
                     }
-                    o[r * W + col] = (byte)KoppenGeiger.Classify(t12, p12);
+                    o[k] = (byte)KoppenGeiger.Classify(t12, p12);
                 }
             }
             return o;
+        }
+
+        /// <summary>
+        /// Para cada pixel da grade fina: a célula da malha que o contém, a posição dentro dela e o pixel do relevo fino.
+        /// Só depende das malhas, do eixo do cenário e do tamanho do relevo, então é calculado uma vez e reaproveitado
+        /// a cada mês (antes eram 1 milhão de localizações com seno, cosseno e arco-tangente por mapa). Mesmo resultado.
+        /// </summary>
+        sealed class Geometry
+        {
+            public CubeGrid Grid; public double[,] Rotation; public int ReliefW, ReliefH;
+            public int[] Cell, Relief; public float[] Fi, Fj;
+        }
+        static readonly object GeoLock = new object();
+        static Geometry _geoA, _geoB;   // as duas últimas (o mapa do cenário e o da referência na Terra)
+
+        static Geometry GeometryFor(CubeGrid g, Scenario sc, ReliefMap relief)
+        {
+            var rot = sc.Rotated ? sc.Matrix : null;   // sem novo polo a geografia é o referencial físico
+            int rw = relief != null ? relief.W : 0, rh = relief != null ? relief.H : 0;
+            lock (GeoLock)
+            {
+                foreach (var x in new[] { _geoA, _geoB })
+                    if (x != null && x.Grid == g && x.Rotation == rot && x.ReliefW == rw && x.ReliefH == rh)
+                    {
+                        if (x == _geoB) { _geoB = _geoA; _geoA = x; }
+                        return x;
+                    }
+            }
+            var geo = new Geometry { Grid = g, Rotation = rot, ReliefW = rw, ReliefH = rh, Cell = new int[W * H], Relief = new int[W * H], Fi = new float[W * H], Fj = new float[W * H] };
+            for (int r = 0; r < H; r++)
+            {
+                double lat = -90.0 + (r + 0.5) * 180.0 / H;
+                for (int col = 0; col < W; col++)
+                {
+                    double lon = -180.0 + (col + 0.5) * 360.0 / W;
+                    int k = r * W + col;
+                    sc.GeoToPhys(lat, lon, out double plat, out double plon);
+                    geo.Cell[k] = g.LocateLatLon(plat, plon, out geo.Fi[k], out geo.Fj[k]);
+                    geo.Relief[k] = relief != null ? relief.IndexAt(lat, lon) : -1;
+                }
+            }
+            lock (GeoLock) { _geoB = _geoA; _geoA = geo; }
+            return geo;
         }
 
         /// <summary>O mapa real (Beck) na mesma grade, para comparar quando não há a Terra do modelo.</summary>

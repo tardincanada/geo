@@ -69,6 +69,18 @@ namespace Planeta
             }
         }
 
+        readonly Stack<AtmosphereModel.CouplingData> _free = new Stack<AtmosphereModel.CouplingData>();
+
+        /// <summary>
+        /// Devolve um pacote de fluxos que a simulação não usa mais (o da hora anterior, depois do Apply da hora nova),
+        /// para a próxima leitura da placa escrever nele. Sem isso eram ~0,5 MB de memória nova por hora simulada.
+        /// </summary>
+        public void Recycle(AtmosphereModel.CouplingData d)
+        {
+            if (d == null) return;
+            lock (_lock) if (_free.Count < 8) _free.Push(d);
+        }
+
         /// <summary>Fluxos médios da hora h, se a atmosfera já terminou essa hora.</summary>
         public bool TryTakeFluxes(long hour, out AtmosphereModel.CouplingData data)
         {
@@ -102,12 +114,17 @@ namespace Planeta
                 Atm.Advance(StepsPerHour);
                 long h = _atmHour++;
                 _inFlight++;
+                AtmosphereModel.CouplingData reuse = null;
+                lock (_lock) if (_free.Count > 0) reuse = _free.Pop();
                 if (!Atm.RequestCouplingAverages(d =>
                     {
                         _inFlight--;
                         lock (_lock) if (_epoch == epoch) _ready[h] = d;
-                    }))
+                    }, reuse))
+                {
                     _inFlight--;
+                    Recycle(reuse);
+                }
                 done++;
             }
             return done;
@@ -118,8 +135,54 @@ namespace Planeta
         /// <summary>Tensão do vento (leste, norte; N/m²) em cada vértice de outra malha (ex.: a do oceano).</summary>
         public void StressOnGrid(AtmosphereModel.CouplingData d, CubeGrid g, float[] east, float[] north)
         {
-            for (int v = 0; v < g.VertexCount; v++)
-                Atm.StressAt(d.Stress, g.VX[v], g.VY[v], g.VZ[v], out east[v], out north[v]);
+            var st = StencilFor(g);
+            var stress = d.Stress;
+            int[] idx = st.Idx; float[] w = st.W; double[] b = st.Basis;
+            SimParallel.For(g.VertexCount, (lo, hi) =>
+            {
+                for (int v = lo; v < hi; v++)
+                {
+                    // mesma conta do StressAt (pesos e base guardados): resultado idêntico, sem localizar o ponto a cada hora.
+                    // Componente por componente, com cada passo arredondado para float como nos operadores do Vector3
+                    // (w0*s0 + w1*s1 + w2*s2 + w3*s3, da esquerda para a direita): o Mono do Unity é lento com Vector3.
+                    int k = 4 * v, q = 6 * v;
+                    float w0 = w[k], w1 = w[k + 1], w2 = w[k + 2], w3 = w[k + 3];
+                    Vector3 a0 = stress[idx[k]], a1 = stress[idx[k + 1]], a2 = stress[idx[k + 2]], a3 = stress[idx[k + 3]];
+                    float sx = (float)((float)((float)((float)(w0 * a0.x) + (float)(w1 * a1.x)) + (float)(w2 * a2.x)) + (float)(w3 * a3.x));
+                    float sy = (float)((float)((float)((float)(w0 * a0.y) + (float)(w1 * a1.y)) + (float)(w2 * a2.y)) + (float)(w3 * a3.y));
+                    float sz = (float)((float)((float)((float)(w0 * a0.z) + (float)(w1 * a1.z)) + (float)(w2 * a2.z)) + (float)(w3 * a3.z));
+                    east[v] = (float)(sx * b[q] + sy * b[q + 1] + sz * b[q + 2]);
+                    north[v] = (float)(sx * b[q + 3] + sy * b[q + 4] + sz * b[q + 5]);
+                }
+            });
+        }
+
+        /// <summary>
+        /// Para cada vértice da outra malha: os 4 cantos da célula da atmosfera que o contém, os pesos da interpolação e
+        /// a base leste/norte do ponto. Não mudam com o tempo (só com as malhas), então são calculados uma vez; antes o
+        /// ponto era localizado (2 arcos-tangentes, raiz) a cada hora simulada em cada um dos 55 mil vértices do oceano.
+        /// </summary>
+        sealed class Stencil { public CubeGrid Target; public int[] Idx; public float[] W; public double[] Basis; }
+        Stencil _stencil;
+
+        Stencil StencilFor(CubeGrid g)
+        {
+            var st = _stencil;
+            if (st != null && st.Target == g) return st;
+            var src = Atm.Grid;
+            int n = g.VertexCount;
+            st = new Stencil { Target = g, Idx = new int[4 * n], W = new float[4 * n], Basis = new double[6 * n] };
+            for (int v = 0; v < n; v++)
+            {
+                double x = g.VX[v], y = g.VY[v], z = g.VZ[v];
+                int c = src.Locate(x, y, z, out float fi, out float fj);
+                st.W[4 * v] = (1 - fi) * (1 - fj); st.W[4 * v + 1] = fi * (1 - fj); st.W[4 * v + 2] = fi * fj; st.W[4 * v + 3] = (1 - fi) * fj;
+                for (int k = 0; k < 4; k++) st.Idx[4 * v + k] = src.CellVert[4 * c + k];
+                CubeGrid.Basis(x, y, z, out st.Basis[6 * v], out st.Basis[6 * v + 1], out st.Basis[6 * v + 2],
+                               out st.Basis[6 * v + 3], out st.Basis[6 * v + 4], out st.Basis[6 * v + 5]);
+            }
+            _stencil = st;
+            return st;
         }
 
         float[] _east, _north, _ev, _pr, _ro;

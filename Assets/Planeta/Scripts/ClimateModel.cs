@@ -673,8 +673,14 @@ namespace Planeta
             return Math.Max(0.0, k * (h0 * Math.Sin(latRad) * Math.Sin(dec) + Math.Cos(latRad) * Math.Cos(dec) * Math.Sin(h0)));
         }
 
+        // entrada do último ComputeInsolation: com a atmosfera ele era chamado duas vezes por hora com o mesmo dia
+        double _insDay = double.NaN;
+        float _insS, _insE, _insO, _insP;
+
         void ComputeInsolation(double dayOfYear)
         {
+            if (dayOfYear == _insDay && SolarConstant == _insS && Eccentricity == _insE && ObliquityDeg == _insO && PerihelionLonDeg == _insP) return;
+            _insDay = dayOfYear; _insS = SolarConstant; _insE = Eccentricity; _insO = ObliquityDeg; _insP = PerihelionLonDeg;
             SunPosition(dayOfYear, out double dec, out double r);
             double k = SolarConstant / Math.PI / (r * r);
             for (int b = 0; b < QBins; b++)

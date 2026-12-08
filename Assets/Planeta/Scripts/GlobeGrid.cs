@@ -4,7 +4,7 @@ using UnityEngine;
 namespace Planeta
 {
     /// <summary>
-    /// Linhas de latitude (a cada 15°) e meridianos (a cada 30°) sobre o globo, opcionais (aba Camadas).
+    /// Linhas de latitude (a cada 10°, até 80°S/80°N) e meridianos (a cada 30°) sobre o globo, opcionais (aba Camadas).
     /// Equador, trópicos e círculos polares mais fortes; os trópicos e círculos seguem a inclinação do
     /// eixo do planeta (obliquidade), então mudam quando o jogador muda a inclinação.
     /// Segue o eixo físico do planeta (no cenário de novo polo, as latitudes são as do novo eixo).
@@ -27,13 +27,14 @@ namespace Planeta
             if (Mathf.Abs(obliquityDeg - _builtObliquity) < 0.05f) return;
             _builtObliquity = obliquityDeg;
             var v = new List<Vector3>(); var c = new List<Color>(); var idx = new List<int>();
-            var faint = new Color(0.75f, 0.8f, 0.9f, 1f) * 0.45f;
-            var equator = new Color(1f, 0.9f, 0.55f);
-            var special = new Color(0.95f, 0.7f, 0.45f) * 0.85f;
-            var tropic = new Color(1f, 0.55f, 0.25f);
-            var polar = new Color(0.45f, 0.85f, 1f);
+            // Cores discretas (tênues): a grade não deve competir com o mapa; Equador e trópicos seguem distinguíveis.
+            var faint = new Color(0.75f, 0.8f, 0.9f) * 0.28f;
+            var equator = new Color(1f, 0.9f, 0.55f) * 0.6f;
+            var special = new Color(0.95f, 0.7f, 0.45f) * 0.45f;
+            var tropic = new Color(1f, 0.55f, 0.25f) * 0.6f;
+            var polar = new Color(0.45f, 0.85f, 1f) * 0.6f;
 
-            for (int lat = -75; lat <= 75; lat += 15) Circle(v, c, idx, lat, lat == 0 ? equator : faint);
+            for (int lat = -80; lat <= 80; lat += 10) Circle(v, c, idx, lat, lat == 0 ? equator : faint);
             float ob = Mathf.Abs(obliquityDeg);
             if (ob > 90f) ob = 180f - ob;   // eixo além de 90° (rotação retrógrada): mesma geometria das estações
             if (ob > 0.5f && ob < 89.5f)

@@ -1,0 +1,384 @@
+# User interface texts in English. Format: key = text; "\n" breaks the line; {0}, {1}... are values.
+# Keys come from ui_pt-BR.txt (the reference file); a missing key falls back to Portuguese.
+
+# Idioma
+idioma.nome = English
+idioma.decimal = .
+
+# Título do painel
+titulo.preparando = Preparing the planet...
+titulo.pausado = paused
+titulo.novo_polo = New pole
+titulo.data = {1} {0}, year {2}
+mes.1 = Jan
+mes.2 = Feb
+mes.3 = Mar
+mes.4 = Apr
+mes.5 = May
+mes.6 = Jun
+mes.7 = Jul
+mes.8 = Aug
+mes.9 = Sep
+mes.10 = Oct
+mes.11 = Nov
+mes.12 = Dec
+
+# Abas
+aba.0 = Layers
+aba.1 = Time
+aba.2 = Settings
+aba.3 = Data
+aba.4 = Point
+aba.5 = Terrain
+aba.6 = Scenarios
+aba.7 = Saves
+painel.iniciando = starting...
+
+# Dicas no rodapé
+dica.editando_vr = Editing terrain · right trigger: sculpt · right grip: invert\nLeft grip: rotate the globe · A/B: undo/redo · X: apply
+dica.editando_pc = Editing terrain · left: sculpt · right: rotate · wheel: size\nShift+wheel: strength · Ctrl+wheel: zoom · Ctrl+Z/Y · T: tool · E: exit
+dica.vr = Right trigger: point and click (on the panel or the globe)\nGrip: rotate the globe · both grips: size · Y: recenter
+dica.pc = Click the globe to inspect a point · drag to rotate · wheel: zoom\nH: panel · O: telescope · space: pause · L: layer · +/-: speed
+
+# Aba Camadas
+camada.0 = Natural
+camada.1 = Temperature now
+camada.2 = Annual mean temperature
+camada.3 = Insolation (daily mean)
+camada.4 = Albedo
+camada.5 = Ocean currents
+camada.6 = Thermocline depth
+camada.7 = Sea salinity
+camada.8 = Density and sinking
+camada.9 = Sea temperature
+camada.10 = Air temperature
+camada.11 = Relative humidity
+camada.12 = Water in the air
+camada.13 = Climate zones (real Köppen)
+camada.14 = Earth from space (real)
+camada.15 = Climate zones (model)
+camada.16 = Climate zone change
+camadas.nomes_ligados = Names: on
+camadas.nomes_desligados = Names: off
+camadas.latitudes_ligadas = Latitudes: on
+camadas.latitudes_desligadas = Latitudes: off
+camadas.luz = Sunlight on the globe
+camadas.luz.0 = Automatic
+camadas.luz.1 = Day and night
+camadas.luz.2 = Daily mean
+camadas.luz.3 = Full light
+camadas.mes_segue = Follow the simulation
+camadas.mes_animar = Animate (one year in 12 s)
+
+# Legendas das camadas
+legenda.temperatura = Surface temperature right now.\nWhite = 0 °C.
+legenda.media_ano = Mean of the last complete year.
+legenda.media_ano_aguardando = Waiting for the first complete year.
+legenda.insolacao = Solar energy reaching the top of the\natmosphere, daily mean.
+legenda.albedo_min = 0 (absorbs everything)
+legenda.albedo_max = 1 (reflects everything)
+legenda.albedo = How much sunlight the surface reflects.\nIce and snow reflect a lot.
+legenda.correntes_min = still
+legenda.correntes_max = 0.5 m/s or more
+legenda.correntes_real = Surface currents driven by the real wind\n(NOAA/NCEP). The particles follow the water.
+legenda.correntes_aprox = Surface currents (approximate wind).
+legenda.termoclina_min = 150 m shallower
+legenda.termoclina_max = 150 m deeper
+legenda.termoclina = Depth of the warm water. Shallow: cold water\nrises. Deep: warm water piles up.
+legenda.salinidade_min = 32 g/kg (fresher)
+legenda.salinidade_max = 38 g/kg (saltier)
+legenda.salinidade = Salt in the upper water. Evaporation concentrates it,\nrain dilutes it, currents mix it.
+legenda.densidade_min = light
+legenda.densidade_max = dense · pink = sinking
+legenda.densidade = Cold, salty water is dense and sinks (pink):\nit drives the deep circulation (AMOC).
+legenda.temperatura_mar = Water temperature at the sea surface.\nWhite = 15 °C. -1.8 °C = the water freezes.
+legenda.temperatura_ar = Air temperature 2 m above the ground.\nWhite = 0 °C.
+legenda.temperatura_ar_sem_atmosfera = Air 2 m above the ground. In the current model it\nequals the surface; the new atmosphere separates them.
+legenda.umidade_min = 0 % (dry)
+legenda.umidade_max = 100 % (saturated)
+legenda.umidade = Relative humidity of the air near the ground.
+legenda.atmosfera_nova = Comes with the new atmosphere (still being tested).
+legenda.agua_no_ar = Water vapor in the whole air column\n(1 kg/m² = 1 mm if it all fell as rain).
+legenda.koppen_real = Real climate zones, 1991-2020 (Beck et al. 2023).\nTouch a place to see the zone name.
+legenda.koppen_falta = Köppen map not found in the project\n(run Tools/fetch_camadas_reais.py).
+legenda.koppen_mudanca = Colored: zones that changed (color = new zone).\nGray: unchanged.
+legenda.koppen_modelo = Computed from the simulated climate.
+legenda.imagens_falta = Images not found in the project\n(run Tools/fetch_camadas_reais.py).
+legenda.imagens_carregando = Loading images: {0} of {1}
+legenda.imagens_erro = (there was an error, see log)
+legenda.imagens = Cloud-free satellite photos (NASA Blue Marble,\n2004), one per month: snow and green change over the year.
+legenda.natural = Terrain, seas, snow and ice.
+
+# Aba Tempo
+tempo.continuar = Resume
+tempo.pausar = Pause
+tempo.velocidade = Speed (simulated time per second)
+velocidade.0 = 1 hour/s
+velocidade.1 = 6 hours/s
+velocidade.2 = 1 day/s
+velocidade.3 = 5 days/s
+velocidade.4 = 15 days/s
+velocidade.5 = 1 month/s
+velocidade.6 = 2 months/s
+velocidade.7 = 4 months/s
+tempo.equilibrio = Computing the planet's equilibrium (game time stays\nstopped until it finishes; it takes a few minutes).
+tempo.pausado = Paused.
+tempo.rodando = Running at {0} days per second.
+tempo.aquecendo = Warming up the atmosphere...
+tempo.limite_gpu = Limited by the atmosphere (graphics card).
+tempo.limite_cpu = Limited by the processor.
+tempo.estacoes = Northern hemisphere: {0}\nSouthern hemisphere: {1}
+estacao.0 = winter
+estacao.1 = spring
+estacao.2 = summer
+estacao.3 = autumn
+tempo.recentrar = Bring the globe to the front
+tempo.camera_inicio = Reset the camera
+tempo.telescopio = Telescopic view (O)
+tempo.recomecar = Restart Earth from scratch
+tempo.atmosfera_ligada = Atmosphere (experimental): on
+tempo.atmosfera_desligada = Atmosphere (experimental): off
+tempo.idioma = Language · Idioma
+
+# Aba Parâmetros
+parametro.0 = Axial tilt
+parametro.1 = CO2
+parametro.2 = Solar constant
+parametro.3 = Eccentricity
+parametros.na_epoca = At the time
+parametros.terra = Earth
+parametros.terra_hoje = Earth today
+parametros.voltar = Back to Earth values
+parametros.tempo_gelo = Ice sheet time (melting or growing)
+parametros.gelo_real = real
+parametros.ajuda = Hold - or + to change. The climate takes a few\nsimulated years to adjust.
+
+# Aba Dados
+dados.temperatura = Global mean temperature
+dados.gelo = Snow and ice (N blue, S white)
+dados.gelo_valor = N {0}%  S {1}%
+dados.amoc = AMOC at 26° N (real Earth: ~17 Sv)
+dados.desde_1 = Charts since you opened the game: {0} simulated year.
+dados.desde = Charts since you opened the game: {0} simulated years.
+dados.afundando = Sinking water: north {0} Sv, south {1} Sv.
+dados.gelo_continentes = Ice on the continents: {0}% of the start.
+dados.juntando = collecting data...
+
+# Aba Ponto
+ponto.aponte_vr = Point the right controller at a place\non the globe and pull the trigger.
+ponto.clique_pc = Click a place on the globe to see\nits data.
+dir.n = N
+dir.s = S
+dir.l = E
+dir.o = W
+ponto.tipo = Type
+ponto.tipo_gelo = Continental ice, {0} m thick
+ponto.tipo_oceano = Ocean, {0} m deep
+ponto.tipo_terra = Land, {0} m elevation
+ponto.temperatura = Surface temperature
+ponto.agora = {0} °C now
+ponto.media_ano = {0} °C annual mean
+ponto.media_aguardando = mean: waiting for 1 year
+ponto.temperatura_mar = Sea temperature
+ponto.ar = Air near the ground (2 m)
+ponto.umidade = Air humidity
+ponto.umidade_valor = {0} % relative · {1} kg/m² in the column
+ponto.atmosfera_nova = comes with the new atmosphere
+ponto.koppen_real = Real climate zone (Köppen)
+ponto.koppen_modelo = Computed climate zone (model)
+ponto.sem_zona = no zone
+ponto.zona_antes = (was {0})
+ponto.latitude_eixo = Latitude relative to the new axis
+ponto.sol = Sun (daily mean) · albedo
+ponto.neve_gelo = Snow / ice
+ponto.neve = snow
+ponto.gelo_marinho = sea ice
+ponto.nenhuma = none
+ponto.gelo_continental = continental ice
+ponto.manto = Ice sheet
+ponto.manto_valor = {0} m on average (start {1} m)
+ponto.geleiras = glaciers over {0}% of the area
+ponto.verao_derrete = summer melts all the snow
+ponto.balanco = balance {0} m/year
+ponto.corrente = Current
+ponto.quase_parada = almost still
+ponto.corrente_valor = {0} m/s heading {1}
+rumo.0 = east
+rumo.1 = northeast
+rumo.2 = north
+rumo.3 = northwest
+rumo.4 = west
+rumo.5 = southwest
+rumo.6 = south
+rumo.7 = southeast
+ponto.salinidade = Salinity and density
+ponto.afundando = sinking
+ponto.termoclina = Thermocline
+ponto.termoclina_normal = normal
+ponto.termoclina_funda = {0} m deeper than normal
+ponto.termoclina_rasa = {0} m shallower than normal
+ponto.limpar = Clear point
+
+# Aba Relevo
+ferramenta.0 = Raise
+ferramenta.0.ajuda = Raises the ground: mountains, plateaus,\nnew islands rising from the sea.
+ferramenta.1 = Lower
+ferramenta.1.ajuda = Lowers the ground: valleys, inland seas,\nstraits, trenches.
+ferramenta.2 = Flatten
+ferramenta.2.ajuda = Pulls the ground to the height of the point where\nthe stroke starts (or the fixed target height).
+ferramenta.3 = Smooth
+ferramenta.3.ajuda = Removes peaks and steps, like erosion.
+ferramenta.4 = Range
+ferramenta.4.ajuda = Drag along a line: natural ridges and valleys,\nup to the chosen peak height.
+relevo.sem_mapa = Terrain map (noaa_etopo) not found.
+relevo.editando = Editing terrain (time stopped) · exit (E)
+relevo.editar = Edit terrain (E)
+relevo.ferramenta = Tool (T switches)
+relevo.tamanho = Brush size
+relevo.raio = {0} km radius
+relevo.intensidade = Strength
+relevo.irregularidade = Natural roughness
+relevo.picos = Peak height
+relevo.alvo = Target height (set by the click)
+relevo.desfazer = Undo
+relevo.refazer = Redo
+relevo.original = Original terrain
+relevo.aplicando = Applying...
+relevo.aplicar = Apply to the climate
+relevo.ja_usa = Climate uses this terrain
+relevo.acelerar = Speed up to equilibrium
+relevo.sob_mar = Under the brush: sea, {0} m deep
+relevo.sob_terra = Under the brush: land, {0} m elevation
+relevo.editado = ({0} m edited)
+relevo.ultimo = Last terrain applied: {0}.
+relevo.abriu = Opened with the planet edited last time.
+relevo.ao_aplicar = When you apply (or leave editing), the climate continues\nfrom the current state. The edited planet is saved.
+relevo.ajuda_vr = Trigger: sculpt · right grip: invert · A/B: undo/redo
+relevo.ajuda_pc = Left: sculpt · right: rotate · wheel: size\nShift+wheel: strength · Ctrl+wheel: zoom · Ctrl+Z/Y
+relevo.relatorio_sem_costas = the terrain changed, with no coastline changes on the ocean grid
+relevo.relatorio = {0} cells became sea and {1} became land (ocean grid)
+
+# Aba Cenários
+cenario.terra = Present-day Earth
+cenario.invertida = Reversed rotation
+cenario.polo_norte_em = North Pole at {0}
+cenario.polo_sul_em = South Pole at {0}
+cenario.era = Era
+cenarios.atual = Current scenario
+cenarios.iniciando = starting
+cenarios.primeira_vez = The first time, each scenario takes a few minutes.
+cenarios.eras = The Earth in other eras
+cenarios.era_info = {0}.\n{1}\nCO2 {2} ppm · Sun {3} W/m² · {4} h day
+cenarios.eixo = Move the axis: the chosen point becomes a pole
+cenarios.ponto = Chosen point: {0}
+cenarios.polo_norte = Make it the North Pole
+cenarios.polo_sul = Make it the South Pole
+cenarios.aponte_vr = Point at a place on the globe and pull the trigger.
+cenarios.clique_pc = Click a place on the globe to choose the point.
+cenarios.koppen = Computed climate zones (Köppen)
+cenarios.ver_zonas = Show the zones
+cenarios.ver_mudou = Show what changed
+cenarios.notas = Reversed rotation: Coriolis, winds and currents flip\ndirection. New pole: terrain, seas and ice stay where\nthey are; the axis, seasons and winds reorganize.\nEras: PALEOMAP terrain (Scotese and Wright 2018); ice age:\nICE-6G_C (Peltier et al. 2015).
+
+# Eras
+era.pangeia.nome = Pangaea
+era.pangeia.quando = 250 million years ago (Triassic)
+era.pangeia.nota = A single supercontinent, dry interior, ice-free poles.
+era.cretaceo.nome = Cretaceous
+era.cretaceo.quando = 90 million years ago
+era.cretaceo.nota = High sea level; a shallow sea splits North America.
+era.eoceno.nome = Eocene
+era.eoceno.quando = 50 million years ago
+era.eoceno.nota = Greenhouse: ice-free Antarctica, India reaching Asia.
+era.glacial.nome = Ice age
+era.glacial.quando = 21 thousand years ago (Last Glacial Maximum)
+era.glacial.nota = Ice over Canada and Europe; sea 120 m lower.
+
+# Zonas de Köppen
+koppen.ref_era_modelo = to the {0} with that era's values
+koppen.ref_era_real = to today's real map (different geography!)
+koppen.ref_terra_modelo = to present-day Earth in the model
+koppen.ref_real = to the real map (includes model errors)
+koppen.ultimo_ano = from the last year
+koppen.ultimos_anos = from the last {0} years
+koppen.mudou = Zones {0}. {1}% of the land changed\nrelative {2}.
+koppen.zonas = Zones {0}.
+koppen.sem_atmosfera = The zones need rain from the atmosphere:\nturn on the atmosphere (Time tab).
+koppen.aquecendo = Warming up the atmosphere; then 12 simulated\nmonths until the first map.
+koppen.juntando = Collecting monthly means: {0} of 12 months\n(the first, incomplete month doesn't count).
+koppen.0 = Sea or no data
+koppen.1 = Tropical rainforest
+koppen.2 = Tropical monsoon
+koppen.3 = Tropical savanna (dry winter)
+koppen.4 = Hot desert
+koppen.5 = Cold desert
+koppen.6 = Hot semi-arid (steppe)
+koppen.7 = Cold semi-arid (steppe)
+koppen.8 = Mediterranean, hot summer
+koppen.9 = Mediterranean, warm summer
+koppen.10 = Mediterranean, cold summer
+koppen.11 = Subtropical with dry winter, hot summer
+koppen.12 = Subtropical highland, dry winter
+koppen.13 = Subtropical highland, dry winter, cold summer
+koppen.14 = Humid subtropical
+koppen.15 = Temperate oceanic
+koppen.16 = Subpolar oceanic
+koppen.17 = Continental, dry hot summer
+koppen.18 = Continental, dry warm summer
+koppen.19 = Continental, dry cold summer
+koppen.20 = Continental, dry summer, very cold winter
+koppen.21 = Continental, dry winter, hot summer
+koppen.22 = Continental, dry winter, warm summer
+koppen.23 = Subarctic, dry winter
+koppen.24 = Subarctic, dry and very cold winter
+koppen.25 = Humid continental, hot summer
+koppen.26 = Humid continental, warm summer
+koppen.27 = Subarctic (taiga)
+koppen.28 = Subarctic, very cold winter
+koppen.29 = Tundra
+koppen.30 = Ice cap
+koppen.grupo.a = A  tropical
+koppen.grupo.b = B  dry
+koppen.grupo.c = C  temperate
+koppen.grupo.d = D  continental
+koppen.grupo.e = E  polar
+
+# Mensagens da simulação
+status.preparando = preparing the planet
+status.equilibrando_clima = balancing the climate: {0}%
+status.equilibrando_oceano = balancing the ocean: {0}%
+status.relevo = applying the new terrain
+status.abrindo_partida = opening the saved game
+
+# Partidas salvas (aba Partidas)
+partidas.espere = Wait for the planet to be ready before saving.
+partidas.gravando_anterior = Still writing the previous save...
+partidas.nao_parou = The simulation did not pause for saving; try again.
+partidas.salvo = Saved: {0} ({1} MB)
+partidas.erro_salvar = Could not save: {0}
+partidas.salvando = Saving...
+partidas.nome_auto = {0} · year {1} · {2}
+partidas.formato_data_curta = MM/dd HH:mm
+partidas.formato_data = yyyy-MM-dd HH:mm
+partidas.automatico = Autosave
+partidas.versao_antiga = Saved by an older version of the game; it cannot be opened.
+partidas.ilegivel = Unreadable file.
+partidas.cenario_desconhecido = Unknown scenario: {0}
+partidas.aberta_outra_fisica = Opened. It was saved with another version of the physics:\nthe climate will readjust a little.
+partidas.aberta = Opened: {0}
+partidas.item_antigo = {0} (old version)
+partidas.salvar = Save the game now
+partidas.salvar_espere = Save (wait for the planet to be ready)
+partidas.origem_calculada = This game was computed just now.
+partidas.origem_pronto = This game started from a ready-made scenario.
+partidas.origem_arquivo = This game came from: {0}
+partidas.nenhuma = No saved games yet.
+partidas.lista = Saved games (newest first)
+partidas.item = {0} · year {1} · {2} °C · {3}
+partidas.abrir = Open
+partidas.certeza = Sure?
+partidas.apagar = Delete
+partidas.erro_apagar = Could not delete: {0}
+partidas.mais_novas = Newer
+partidas.mais_antigas = Older
+partidas.rodape = The game is saved automatically when you quit\n("Autosave").

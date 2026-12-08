@@ -44,16 +44,12 @@ namespace Planeta
 
         public bool TerrainPending { get { lock (_lock) return _terrainPending != null; } }
 
-        /// <summary>Na thread da simulação. Devolve true se aplicou um relevo novo.</summary>
-        bool ApplyPendingTerrain()
+        /// <summary>
+        /// Relevo novo nas malhas (alturas relativas ao nível do mar) e no oceano: costas, passagens, rios e E-P.
+        /// O estado das variáveis fica com quem chama (seguir do estado atual ou ler uma partida salva).
+        /// </summary>
+        void ApplyTerrainGeometry(TerrainRequest req)
         {
-            TerrainRequest req;
-            lock (_lock) { req = _terrainPending; _terrainPending = null; }
-            if (req == null) return false;
-            string prevStatus = Status;
-            Status = "aplicando o relevo novo";
-
-            // ---------- relevo novo nas malhas (alturas relativas ao nível do mar) ----------
             int w = req.W, h = req.H;
             var rock = req.Rock; var surf = req.Surface;
             var oceanTerrain = CubeTerrain.FromLatLon(Planet.OceanGrid, w, h,
@@ -63,6 +59,26 @@ namespace Planeta
             var climateTerrain = oceanTerrain.Coarsen(Planet.OceanGrid, Planet.ClimateGrid);
             var hi = new short[w * h];
             for (int i = 0; i < hi.Length; i++) hi[i] = (short)Math.Max(short.MinValue, Math.Min(short.MaxValue, Math.Round(surf[i])));
+            Planet.OceanTerrain = oceanTerrain;
+            Planet.ClimateTerrain = climateTerrain;
+            Planet.HiResSurface = hi; Planet.HiW = w; Planet.HiH = h;
+            Ocean.Setup(oceanTerrain);
+            Ocean.SetHighResElevation(hi, w, h);                 // costas finas, istmos, passagens
+            if (SaltEvap != null || SaltObs != null) Ocean.SetSaltData(SaltEvap, SaltPrecip, SaltObs);   // rios e E-P com as costas novas
+        }
+
+        /// <summary>Tira o relevo pedido (para aplicar já, sem seguir do estado atual).</summary>
+        TerrainRequest TakeTerrainRequest() { lock (_lock) { var r = _terrainPending; _terrainPending = null; return r; } }
+
+        /// <summary>Na thread da simulação. Devolve true se aplicou um relevo novo.</summary>
+        bool ApplyPendingTerrain()
+        {
+            TerrainRequest req;
+            lock (_lock) { req = _terrainPending; _terrainPending = null; }
+            if (req == null) return false;
+            string prevStatus = Status;
+            string applying = Loc.T("status.relevo");
+            Status = applying;
 
             // ---------- guarda o estado atual ----------
             var O = Ocean;
@@ -76,12 +92,8 @@ namespace Planeta
             for (int i = 0; i < Climate.Count; i++) oldClimOcean[i] = Climate.IsOcean(i);
 
             // ---------- recalcula o que depende do relevo ----------
-            Planet.OceanTerrain = oceanTerrain;
-            Planet.ClimateTerrain = climateTerrain;
-            Planet.HiResSurface = hi; Planet.HiW = w; Planet.HiH = h;
-            O.Setup(oceanTerrain);
-            O.SetHighResElevation(hi, w, h);                 // costas finas, istmos, passagens
-            if (SaltEvap != null || SaltObs != null) O.SetSaltData(SaltEvap, SaltPrecip, SaltObs);   // rios e E-P com as costas novas
+            ApplyTerrainGeometry(req);
+            var climateTerrain = Planet.ClimateTerrain;
 
             // ---------- devolve o estado onde a superfície não mudou ----------
             int toSea = 0, toLand = 0;
@@ -117,10 +129,10 @@ namespace Planeta
             for (int i = 0; i < Climate.Count; i++) if (isSeaC[i] && Climate.T[i] < -1.8f) Climate.T[i] = -1.8f;
 
             SampleOcean();
-            TerrainReport = toSea + toLand == 0 ? "o relevo mudou, sem mudar costas na malha do oceano"
-                : $"{toSea} células viraram mar e {toLand} viraram terra (malha do oceano)";
+            TerrainReport = toSea + toLand == 0 ? Loc.T("relevo.relatorio_sem_costas")
+                : Loc.T("relevo.relatorio", toSea, toLand);
             TerrainApplied++;
-            Status = prevStatus == "aplicando o relevo novo" ? "" : prevStatus;
+            Status = prevStatus == applying ? "" : prevStatus;
             return true;
         }
 

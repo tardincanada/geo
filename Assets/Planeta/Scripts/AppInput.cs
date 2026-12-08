@@ -211,7 +211,11 @@ namespace Planeta
         {
 #if ENABLE_INPUT_SYSTEM
             var m = Mouse.current;
-            return m == null ? 0f : m.scroll.ReadValue().y / 120f;
+            if (m == null) return 0f;
+            // Unity 6 entrega ±1 por clique ("uniforme"); o modo antigo do Windows entrega ±120.
+            // Normaliza os dois para 1 por clique da roda.
+            float y = m.scroll.ReadValue().y;
+            return Mathf.Abs(y) >= 20f ? y / 120f : y;
 #elif ENABLE_LEGACY_INPUT_MANAGER
             return Input.mouseScrollDelta.y;
 #else

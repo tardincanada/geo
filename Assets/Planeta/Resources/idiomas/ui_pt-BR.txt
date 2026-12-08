@@ -1,0 +1,385 @@
+# Textos da interface em português (Brasil). Formato: chave = texto; "\n" quebra a linha; {0}, {1}... são valores.
+# Para um idioma novo: copie este arquivo como ui_<código>.txt (ex.: ui_es.txt), troque só o texto depois do "=",
+# e faça o mesmo com nomes_pt-BR.txt. O idioma aparece sozinho no seletor (aba Tempo). Chave que faltar usa o pt-BR.
+
+# Idioma
+idioma.nome = Português
+idioma.decimal = ,
+
+# Título do painel
+titulo.preparando = Preparando o planeta...
+titulo.pausado = pausado
+titulo.novo_polo = Novo polo
+titulo.data = {0} {1}, ano {2}
+mes.1 = jan
+mes.2 = fev
+mes.3 = mar
+mes.4 = abr
+mes.5 = mai
+mes.6 = jun
+mes.7 = jul
+mes.8 = ago
+mes.9 = set
+mes.10 = out
+mes.11 = nov
+mes.12 = dez
+
+# Abas
+aba.0 = Camadas
+aba.1 = Tempo
+aba.2 = Parâmetros
+aba.3 = Dados
+aba.4 = Ponto
+aba.5 = Relevo
+aba.6 = Cenários
+aba.7 = Partidas
+painel.iniciando = iniciando...
+
+# Dicas no rodapé
+dica.editando_vr = Editando o relevo · gatilho direito: esculpe · grip direito: inverte\nGrip esquerdo: gira o globo · A/B: desfazer/refazer · X: aplica
+dica.editando_pc = Editando o relevo · esquerdo: esculpe · direito: gira · roda: tamanho\nShift+roda: intensidade · Ctrl+roda: zoom · Ctrl+Z/Y · T: ferramenta · E: sair
+dica.vr = Gatilho direito: aponta e clica (no painel ou no globo)\nGrip: gira o globo · os dois grips: tamanho · Y: centraliza
+dica.pc = Clique no globo para ver um ponto · arraste para girar · roda: zoom\nH: painel · O: telescópio · espaço: pausa · L: camada · +/-: velocidade
+
+# Aba Camadas
+camada.0 = Natural
+camada.1 = Temperatura agora
+camada.2 = Temperatura média do ano
+camada.3 = Insolação (média do dia)
+camada.4 = Albedo
+camada.5 = Correntes do oceano
+camada.6 = Profundidade da termoclina
+camada.7 = Salinidade do mar
+camada.8 = Densidade e afundamento
+camada.9 = Temperatura do mar
+camada.10 = Temperatura do ar
+camada.11 = Umidade relativa
+camada.12 = Água no ar
+camada.13 = Zonas climáticas (Köppen real)
+camada.14 = Terra vista do espaço (real)
+camada.15 = Zonas climáticas (modelo)
+camada.16 = Mudança das zonas climáticas
+camadas.nomes_ligados = Nomes: ligados
+camadas.nomes_desligados = Nomes: desligados
+camadas.latitudes_ligadas = Latitudes: ligadas
+camadas.latitudes_desligadas = Latitudes: desligadas
+camadas.luz = Luz do Sol no globo
+camadas.luz.0 = Automática
+camadas.luz.1 = Dia e noite
+camadas.luz.2 = Média do dia
+camadas.luz.3 = Luz total
+camadas.mes_segue = Segue a simulação
+camadas.mes_animar = Animar (um ano em 12 s)
+
+# Legendas das camadas
+legenda.temperatura = Temperatura da superfície neste momento.\nBranco = 0 °C.
+legenda.media_ano = Média do último ano completo.
+legenda.media_ano_aguardando = Aguardando o primeiro ano completo.
+legenda.insolacao = Energia do Sol que chega no topo da\natmosfera, média do dia.
+legenda.albedo_min = 0 (absorve tudo)
+legenda.albedo_max = 1 (reflete tudo)
+legenda.albedo = Quanto da luz do Sol a superfície reflete.\nGelo e neve refletem muito.
+legenda.correntes_min = parado
+legenda.correntes_max = 0,5 m/s ou mais
+legenda.correntes_real = Correntes de superfície, movidas pelo vento\nreal (NOAA/NCEP). As partículas seguem a água.
+legenda.correntes_aprox = Correntes de superfície (vento aproximado).
+legenda.termoclina_min = 150 m mais rasa
+legenda.termoclina_max = 150 m mais funda
+legenda.termoclina = Profundidade da água quente. Rasa: água fria\nsobe. Funda: água quente se acumula.
+legenda.salinidade_min = 32 g/kg (mais doce)
+legenda.salinidade_max = 38 g/kg (mais salgado)
+legenda.salinidade = Sal na água de cima. A evaporação concentra,\na chuva dilui, as correntes misturam.
+legenda.densidade_min = leve
+legenda.densidade_max = densa · rosa = afundando
+legenda.densidade = Água fria e salgada é densa e afunda (rosa):\né o motor da circulação profunda (AMOC).
+legenda.temperatura_mar = Temperatura da água na superfície do mar.\nBranco = 15 °C. -1,8 °C = a água congela.
+legenda.temperatura_ar = Temperatura do ar a 2 m do chão.\nBranco = 0 °C.
+legenda.temperatura_ar_sem_atmosfera = Ar a 2 m do chão. No modelo atual é igual\nà da superfície; a atmosfera nova separa.
+legenda.umidade_min = 0 % (seco)
+legenda.umidade_max = 100 % (saturado)
+legenda.umidade = Umidade relativa do ar perto do chão.
+legenda.atmosfera_nova = Vem com a atmosfera nova (ainda em teste).
+legenda.agua_no_ar = Vapor de água em toda a coluna de ar\n(1 kg/m² = 1 mm se chovesse tudo).
+legenda.koppen_real = Zonas climáticas reais, 1991-2020 (Beck et al. 2023).\nToque num lugar para ver o nome da zona.
+legenda.koppen_falta = Mapa de Köppen não encontrado no projeto\n(rode Tools/fetch_camadas_reais.py).
+legenda.koppen_mudanca = Coloridas: zonas que mudaram (cor = zona nova).\nCinza: igual.
+legenda.koppen_modelo = Calculadas do clima simulado.
+legenda.imagens_falta = Imagens não encontradas no projeto\n(rode Tools/fetch_camadas_reais.py).
+legenda.imagens_carregando = Carregando as imagens: {0} de {1}
+legenda.imagens_erro = (houve erro, ver log)
+legenda.imagens = Fotos de satélite sem nuvens (NASA Blue Marble,\n2004), uma por mês: neve e verde mudam no ano.
+legenda.natural = Relevo, mares, neve e gelo.
+
+# Aba Tempo
+tempo.continuar = Continuar
+tempo.pausar = Pausar
+tempo.velocidade = Velocidade (tempo simulado por segundo)
+velocidade.0 = 1 hora/s
+velocidade.1 = 6 horas/s
+velocidade.2 = 1 dia/s
+velocidade.3 = 5 dias/s
+velocidade.4 = 15 dias/s
+velocidade.5 = 1 mês/s
+velocidade.6 = 2 meses/s
+velocidade.7 = 4 meses/s
+tempo.equilibrio = Calculando o equilíbrio do planeta (o tempo do jogo\nfica parado até terminar; leva alguns minutos).
+tempo.pausado = Pausado.
+tempo.rodando = Rodando a {0} dias por segundo.
+tempo.aquecendo = Aquecendo a atmosfera...
+tempo.limite_gpu = Limitado pela atmosfera (placa de vídeo).
+tempo.limite_cpu = Limitado pelo processador.
+tempo.estacoes = Hemisfério norte: {0}\nHemisfério sul: {1}
+estacao.0 = inverno
+estacao.1 = primavera
+estacao.2 = verão
+estacao.3 = outono
+tempo.recentrar = Trazer o globo para a frente
+tempo.camera_inicio = Câmera de volta ao início
+tempo.telescopio = Vista telescópica (O)
+tempo.recomecar = Recomeçar a Terra do zero
+tempo.atmosfera_ligada = Atmosfera (experimental): ligada
+tempo.atmosfera_desligada = Atmosfera (experimental): desligada
+tempo.idioma = Idioma · Language
+
+# Aba Parâmetros
+parametro.0 = Inclinação do eixo
+parametro.1 = CO2
+parametro.2 = Constante solar
+parametro.3 = Excentricidade
+parametros.na_epoca = Na época
+parametros.terra = Terra
+parametros.terra_hoje = Terra hoje
+parametros.voltar = Voltar aos valores da Terra
+parametros.tempo_gelo = Tempo dos mantos de gelo (derreter ou crescer)
+parametros.gelo_real = real
+parametros.ajuda = Segure - ou + para mudar. O clima leva alguns\nanos simulados para se ajustar.
+
+# Aba Dados
+dados.temperatura = Temperatura média global
+dados.gelo = Neve e gelo (N azul, S branco)
+dados.gelo_valor = N {0}%  S {1}%
+dados.amoc = AMOC a 26° N (Terra real: ~17 Sv)
+dados.desde_1 = Gráficos desde que você abriu: {0} ano simulado.
+dados.desde = Gráficos desde que você abriu: {0} anos simulados.
+dados.afundando = Água afundando: norte {0} Sv, sul {1} Sv.
+dados.gelo_continentes = Gelo nos continentes: {0}% do início.
+dados.juntando = juntando dados...
+
+# Aba Ponto
+ponto.aponte_vr = Aponte o controle direito para um lugar\ndo globo e aperte o gatilho.
+ponto.clique_pc = Clique num lugar do globo para ver\nos dados dele.
+dir.n = N
+dir.s = S
+dir.l = L
+dir.o = O
+ponto.tipo = Tipo
+ponto.tipo_gelo = Gelo continental, {0} m de espessura
+ponto.tipo_oceano = Oceano, {0} m de profundidade
+ponto.tipo_terra = Terra, {0} m de altitude
+ponto.temperatura = Temperatura da superfície
+ponto.agora = {0} °C agora
+ponto.media_ano = {0} °C média do ano
+ponto.media_aguardando = média: aguardando 1 ano
+ponto.temperatura_mar = Temperatura do mar
+ponto.ar = Ar junto ao chão (2 m)
+ponto.umidade = Umidade do ar
+ponto.umidade_valor = {0} % relativa · {1} kg/m² na coluna
+ponto.atmosfera_nova = vem com a atmosfera nova
+ponto.koppen_real = Zona climática real (Köppen)
+ponto.koppen_modelo = Zona climática calculada (modelo)
+ponto.sem_zona = sem zona
+ponto.zona_antes = (era {0})
+ponto.latitude_eixo = Latitude em relação ao eixo novo
+ponto.sol = Sol (média do dia) · albedo
+ponto.neve_gelo = Neve / gelo
+ponto.neve = neve
+ponto.gelo_marinho = gelo marinho
+ponto.nenhuma = nenhuma
+ponto.gelo_continental = gelo continental
+ponto.manto = Manto de gelo
+ponto.manto_valor = {0} m em média (início {1} m)
+ponto.geleiras = geleiras em {0}% da área
+ponto.verao_derrete = o verão derrete toda a neve
+ponto.balanco = balanço {0} m/ano
+ponto.corrente = Corrente
+ponto.quase_parada = quase parada
+ponto.corrente_valor = {0} m/s para {1}
+rumo.0 = o leste
+rumo.1 = o nordeste
+rumo.2 = o norte
+rumo.3 = o noroeste
+rumo.4 = o oeste
+rumo.5 = o sudoeste
+rumo.6 = o sul
+rumo.7 = o sudeste
+ponto.salinidade = Salinidade e densidade
+ponto.afundando = afundando
+ponto.termoclina = Termoclina
+ponto.termoclina_normal = no normal
+ponto.termoclina_funda = {0} m mais funda que o normal
+ponto.termoclina_rasa = {0} m mais rasa que o normal
+ponto.limpar = Limpar ponto
+
+# Aba Relevo
+ferramenta.0 = Elevar
+ferramenta.0.ajuda = Levanta o terreno: montanhas, planaltos,\nilhas novas saindo do mar.
+ferramenta.1 = Rebaixar
+ferramenta.1.ajuda = Afunda o terreno: vales, mares interiores,\nestreitos, fossas.
+ferramenta.2 = Aplainar
+ferramenta.2.ajuda = Puxa o terreno para a altura do ponto onde\na pincelada começa (ou a altura alvo fixa).
+ferramenta.3 = Suavizar
+ferramenta.3.ajuda = Tira picos e degraus, como erosão.
+ferramenta.4 = Cordilheira
+ferramenta.4.ajuda = Arraste ao longo de uma linha: cristas e vales\nnaturais, até a altura dos picos escolhida.
+relevo.sem_mapa = Mapa de relevo (noaa_etopo) não encontrado.
+relevo.editando = Editando o relevo (tempo parado) · sair (E)
+relevo.editar = Editar o relevo (E)
+relevo.ferramenta = Ferramenta (T troca)
+relevo.tamanho = Tamanho do pincel
+relevo.raio = {0} km de raio
+relevo.intensidade = Intensidade
+relevo.irregularidade = Irregularidade natural
+relevo.picos = Altura dos picos
+relevo.alvo = Altura alvo (o clique define)
+relevo.desfazer = Desfazer
+relevo.refazer = Refazer
+relevo.original = Relevo original
+relevo.aplicando = Aplicando...
+relevo.aplicar = Aplicar ao clima
+relevo.ja_usa = Clima já usa este relevo
+relevo.acelerar = Acelerar até o equilíbrio
+relevo.sob_mar = Sob o pincel: mar, {0} m de profundidade
+relevo.sob_terra = Sob o pincel: terra, {0} m de altitude
+relevo.editado = ({0} m editado)
+relevo.ultimo = Último relevo aplicado: {0}.
+relevo.abriu = Abriu com o planeta editado da última vez.
+relevo.ao_aplicar = Ao aplicar (ou sair da edição), o clima segue do\nestado atual. O planeta editado fica salvo.
+relevo.ajuda_vr = Gatilho: esculpe · grip direito: inverte · A/B: desfazer/refazer
+relevo.ajuda_pc = Esquerdo: esculpe · direito: gira · roda: tamanho\nShift+roda: intensidade · Ctrl+roda: zoom · Ctrl+Z/Y
+relevo.relatorio_sem_costas = o relevo mudou, sem mudar costas na malha do oceano
+relevo.relatorio = {0} células viraram mar e {1} viraram terra (malha do oceano)
+
+# Aba Cenários
+cenario.terra = Terra atual
+cenario.invertida = Rotação invertida
+cenario.polo_norte_em = Polo norte em {0}
+cenario.polo_sul_em = Polo sul em {0}
+cenario.era = Era
+cenarios.atual = Cenário atual
+cenarios.iniciando = iniciando
+cenarios.primeira_vez = Na primeira vez cada cenário leva alguns minutos.
+cenarios.eras = A Terra em outras eras
+cenarios.era_info = {0}.\n{1}\nCO2 {2} ppm · Sol {3} W/m² · dia de {4} h
+cenarios.eixo = Mover o eixo: o ponto escolhido vira um polo
+cenarios.ponto = Ponto escolhido: {0}
+cenarios.polo_norte = Vira o polo norte
+cenarios.polo_sul = Vira o polo sul
+cenarios.aponte_vr = Aponte para um lugar do globo e aperte o gatilho.
+cenarios.clique_pc = Clique num lugar do globo para escolher o ponto.
+cenarios.koppen = Zonas climáticas calculadas (Köppen)
+cenarios.ver_zonas = Ver as zonas
+cenarios.ver_mudou = Ver o que mudou
+cenarios.notas = Rotação invertida: Coriolis, ventos e correntes trocam de\nsentido. Novo polo: relevo, mares e gelo continuam onde\nestão; o eixo, as estações e os ventos se reorganizam.\nEras: relevo PALEOMAP (Scotese e Wright 2018); era glacial:\nICE-6G_C (Peltier et al. 2015).
+
+# Eras
+era.pangeia.nome = Pangeia
+era.pangeia.quando = 250 milhões de anos (Triássico)
+era.pangeia.nota = Um só supercontinente, interior seco, polos sem gelo.
+era.cretaceo.nome = Cretáceo
+era.cretaceo.quando = 90 milhões de anos
+era.cretaceo.nota = Mar alto; um mar raso corta a América do Norte.
+era.eoceno.nome = Eoceno
+era.eoceno.quando = 50 milhões de anos
+era.eoceno.nota = Estufa: Antártida sem gelo, Índia chegando à Ásia.
+era.glacial.nome = Era glacial
+era.glacial.quando = 21 mil anos (Último Máximo Glacial)
+era.glacial.nota = Gelo sobre o Canadá e a Europa; mar 120 m mais baixo.
+
+# Zonas de Köppen
+koppen.ref_era_modelo = ao {0} com os valores da época
+koppen.ref_era_real = ao mapa real de hoje (outra geografia!)
+koppen.ref_terra_modelo = à Terra atual no modelo
+koppen.ref_real = ao mapa real (inclui erros do modelo)
+koppen.ultimo_ano = do último ano
+koppen.ultimos_anos = dos últimos {0} anos
+koppen.mudou = Zonas {0}. Mudou {1}% da terra\nem relação {2}.
+koppen.zonas = Zonas {0}.
+koppen.sem_atmosfera = As zonas precisam da chuva da atmosfera:\nligue a atmosfera (aba Tempo).
+koppen.aquecendo = Aquecendo a atmosfera; depois são 12 meses\nsimulados até o primeiro mapa.
+koppen.juntando = Juntando médias mensais: {0} de 12 meses\n(o primeiro mês incompleto não conta).
+koppen.0 = Mar ou sem dado
+koppen.1 = Tropical úmido (floresta equatorial)
+koppen.2 = Tropical de monção
+koppen.3 = Tropical de savana (inverno seco)
+koppen.4 = Desértico quente
+koppen.5 = Desértico frio
+koppen.6 = Semiárido quente (estepe)
+koppen.7 = Semiárido frio (estepe)
+koppen.8 = Mediterrâneo, verão quente
+koppen.9 = Mediterrâneo, verão ameno
+koppen.10 = Mediterrâneo, verão frio
+koppen.11 = Subtropical de inverno seco, verão quente
+koppen.12 = Subtropical de altitude, inverno seco
+koppen.13 = Subtropical de altitude, inverno seco e verão frio
+koppen.14 = Subtropical úmido
+koppen.15 = Temperado oceânico
+koppen.16 = Subpolar oceânico
+koppen.17 = Continental de verão seco e quente
+koppen.18 = Continental de verão seco e ameno
+koppen.19 = Continental de verão seco e frio
+koppen.20 = Continental de verão seco, inverno extremo
+koppen.21 = Continental de inverno seco, verão quente
+koppen.22 = Continental de inverno seco, verão ameno
+koppen.23 = Subártico de inverno seco
+koppen.24 = Subártico de inverno seco extremo
+koppen.25 = Continental úmido, verão quente
+koppen.26 = Continental úmido, verão ameno
+koppen.27 = Subártico (taiga)
+koppen.28 = Subártico de inverno extremo
+koppen.29 = Tundra
+koppen.30 = Gelo permanente
+koppen.grupo.a = A  tropical
+koppen.grupo.b = B  seco
+koppen.grupo.c = C  temperado
+koppen.grupo.d = D  continental
+koppen.grupo.e = E  polar
+
+# Mensagens da simulação
+status.preparando = preparando o planeta
+status.equilibrando_clima = equilibrando o clima: {0}%
+status.equilibrando_oceano = equilibrando o oceano: {0}%
+status.relevo = aplicando o relevo novo
+status.abrindo_partida = abrindo a partida
+
+# Partidas salvas (aba Partidas)
+partidas.espere = Espere o planeta ficar pronto para salvar.
+partidas.gravando_anterior = Ainda gravando a partida anterior...
+partidas.nao_parou = A simulação não parou para salvar; tente de novo.
+partidas.salvo = Salvo: {0} ({1} MB)
+partidas.erro_salvar = Não deu para salvar: {0}
+partidas.salvando = Salvando...
+partidas.nome_auto = {0} · ano {1} · {2}
+partidas.formato_data_curta = dd/MM HH:mm
+partidas.formato_data = dd/MM/yyyy HH:mm
+partidas.automatico = Salvamento automático
+partidas.versao_antiga = Partida de uma versão antiga do jogo; não dá para abrir.
+partidas.ilegivel = Arquivo ilegível.
+partidas.cenario_desconhecido = Cenário desconhecido: {0}
+partidas.aberta_outra_fisica = Aberta. Foi salva em outra versão da física:\no clima vai se reajustar um pouco.
+partidas.aberta = Aberta: {0}
+partidas.item_antigo = {0} (versão antiga)
+partidas.salvar = Salvar a partida agora
+partidas.salvar_espere = Salvar (espere o planeta ficar pronto)
+partidas.origem_calculada = Esta partida foi calculada agora.
+partidas.origem_pronto = Esta partida começou de um cenário pronto.
+partidas.origem_arquivo = Esta partida veio de: {0}
+partidas.nenhuma = Nenhuma partida salva ainda.
+partidas.lista = Partidas salvas (a mais nova primeiro)
+partidas.item = {0} · ano {1} · {2} °C · {3}
+partidas.abrir = Abrir
+partidas.certeza = Certeza?
+partidas.apagar = Apagar
+partidas.erro_apagar = Não deu para apagar: {0}
+partidas.mais_novas = Mais novas
+partidas.mais_antigas = Mais antigas
+partidas.rodape = Ao sair do jogo a partida é salva sozinha\n("Salvamento automático").
