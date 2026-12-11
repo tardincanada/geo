@@ -302,6 +302,16 @@ namespace Planeta
         static readonly Color[] RampSalt = { new Color(0.10f, 0.45f, 0.40f), new Color(0.92f, 0.92f, 0.88f), new Color(0.90f, 0.45f, 0.10f) };
         static readonly Color[] RampHumidity = { new Color(0.85f, 0.72f, 0.45f), new Color(0.45f, 0.75f, 0.40f), new Color(0.15f, 0.35f, 0.85f) };
         static readonly Color[] RampWater = { new Color(0.95f, 0.95f, 0.92f), new Color(0.40f, 0.70f, 0.95f), new Color(0.10f, 0.25f, 0.75f), new Color(0.35f, 0.10f, 0.50f) };
+        static readonly Color[] RampWind =
+        {
+            new Color(0.20f, 0.25f, 0.45f), new Color(0.15f, 0.55f, 0.75f), new Color(0.35f, 0.80f, 0.45f),
+            new Color(0.98f, 0.85f, 0.25f), new Color(0.90f, 0.30f, 0.15f), new Color(0.75f, 0.15f, 0.60f),
+        };
+        static readonly Color[] RampRange =
+        {
+            new Color(0.25f, 0.55f, 0.65f), new Color(0.85f, 0.92f, 0.80f), new Color(0.98f, 0.80f, 0.35f),
+            new Color(0.88f, 0.35f, 0.15f), new Color(0.45f, 0.08f, 0.35f),
+        };
         static readonly Color[] RampDensity = { new Color(0.95f, 0.90f, 0.55f), new Color(0.30f, 0.65f, 0.75f), new Color(0.08f, 0.12f, 0.45f), new Color(1f, 0.3f, 0.8f) };
 
         void Legend(out Color[] stops, out string lo, out string hi, out string text)
@@ -345,6 +355,14 @@ namespace Planeta
                 case DataLayer.ColumnWater:
                     stops = RampWater; lo = "0"; hi = "70 kg/m²";
                     text = Loc.T(Ready && _snap.ColumnWater != null ? "legenda.agua_no_ar" : "legenda.atmosfera_nova"); break;
+                case DataLayer.WindSpeed:
+                    stops = RampWind; lo = "0"; hi = F(GlobeRenderer.WindMaxMs, "0") + " m/s";
+                    text = Loc.T(_windX != null ? "legenda.vento" : WindLive ? "legenda.vento_lendo" : "legenda.vento_sem_atmosfera"); break;
+                case DataLayer.AnnualRange:
+                    stops = RampRange; lo = "0 °C"; hi = F(GlobeRenderer.RangeMaxC, "0") + " °C";
+                    text = _range == null ? Loc.T("legenda.amplitude_aguardando", RangeMonthsReady)
+                         : _rangeFromZones ? Loc.T("legenda.amplitude_zonas", _rangeYears) : Loc.T("legenda.amplitude");
+                    break;
                 case DataLayer.KoppenObserved:
                     text = Loc.T(_globe.HasKoppen ? "legenda.koppen_real" : "legenda.koppen_falta"); break;
                 case DataLayer.KoppenModel:
@@ -651,6 +669,12 @@ namespace Planeta
             rows.Add((Loc.T("ponto.umidade"), s.RelHumidity != null && s.ColumnWater != null
                 ? Loc.T("ponto.umidade_valor", F(100f * s.RelHumidity[i2], "0"), F(s.ColumnWater[i2], "0"))
                 : Loc.T("ponto.atmosfera_nova")));
+            if (SampleWind(plat, plon, out float wu, out float wv))
+            {
+                float ws = Mathf.Sqrt(wu * wu + wv * wv);
+                rows.Add((Loc.T("ponto.vento"), ws < 0.3f ? Loc.T("ponto.vento_calmo") : Loc.T("ponto.vento_valor", F(ws, "0.0"), CompassFrom(wu, wv))));
+            }
+            if (_range != null) rows.Add((Loc.T("ponto.amplitude"), F(_range[i2], "0.0") + " °C"));
             var kg = KoppenGeiger.Observed;
             int kc = kg != null ? kg.Sample(lat, lon) : 0;
             if (kc > 0 && kc <= KoppenGeiger.ClassCount) rows.Add((Loc.T("ponto.koppen_real"), $"{KoppenGeiger.Codes[kc]} · {KoppenGeiger.Name(kc)}"));
@@ -691,6 +715,14 @@ namespace Planeta
 
         bool SampleCurrent(float lat, float lon, out float u, out float v) =>
             OceanModel.SampleVelocity(_runner.Ocean.Grid, _snap.OceanVX, _snap.OceanVY, _snap.OceanVZ, lat, lon, out u, out v);
+
+        /// <summary>De onde o vento vem (como se diz na meteorologia: vento norte = vem do norte).</summary>
+        static string CompassFrom(float u, float v)
+        {
+            float ang = Mathf.Atan2(-v, -u) * Mathf.Rad2Deg;
+            int k = Mathf.RoundToInt(((ang % 360f) + 360f) % 360f / 45f) % 8;
+            return Loc.T("rumo_de." + k);
+        }
 
         static string Compass(float u, float v)
         {

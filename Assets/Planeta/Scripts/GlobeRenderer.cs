@@ -5,7 +5,8 @@ namespace Planeta
 {
     public enum DataLayer { Natural = 0, Temperature = 1, AnnualTemperature = 2, Insolation = 3, Albedo = 4, Currents = 5, Thermocline = 6, Salinity = 7, Density = 8,
         SeaTemperature = 9, AirTemperature = 10, RelativeHumidity = 11, ColumnWater = 12,
-        KoppenObserved = 13, RealEarth = 14, KoppenModel = 15, KoppenChange = 16 }
+        KoppenObserved = 13, RealEarth = 14, KoppenModel = 15, KoppenChange = 16,
+        WindSpeed = 17, AnnualRange = 18 }
 
     /// <summary>Malha do globo com relevo exagerado, textura do relevo e textura da simulação.</summary>
     public partial class GlobeRenderer : MonoBehaviour
@@ -221,6 +222,7 @@ namespace Planeta
                 _texW[4 * k] = (1 - fi) * (1 - fj); _texW[4 * k + 1] = fi * (1 - fj); _texW[4 * k + 2] = fi * fj; _texW[4 * k + 3] = (1 - fi) * fj;
             }
             _lastDay = -1; _lastRedraw = float.NegativeInfinity;
+            _windX = _windY = _windZ = _rangeV = null; _windVer++; _rangeVer++;
             ClearKoppenModel();
         }
 
@@ -354,13 +356,16 @@ namespace Planeta
         {
             SetLayer(layer);
             if (_texClimate == null) return;
-            if (m.Day == _lastDay && layer == _lastLayer && m.HasAnnualMean == _lastAnnual) return;
+            bool extraDirty = (layer == DataLayer.WindSpeed && _windVer != _windDrawn) || (layer == DataLayer.AnnualRange && _rangeVer != _rangeDrawn);
+            if (!extraDirty && m.Day == _lastDay && layer == _lastLayer && m.HasAnnualMean == _lastAnnual) return;
             // quando só o dia mudou, refaz a textura no máximo 30 vezes por segundo: a conta é toda da CPU (65 mil texels)
             // e acima disso o olho não vê diferença; o retrato mais novo é desenhado no próximo quadro liberado
             float now = Time.unscaledTime;
             if (layer == _lastLayer && m.HasAnnualMean == _lastAnnual && now - _lastRedraw < MinRedrawSeconds) return;
             _lastRedraw = now;
             _lastDay = m.Day; _lastLayer = layer; _lastAnnual = m.HasAnnualMean;
+            if (layer == DataLayer.WindSpeed) _windDrawn = _windVer;
+            if (layer == DataLayer.AnnualRange) _rangeDrawn = _rangeVer;
             float[] T = m.SurfaceT;
             float[] annual = m.HasAnnualMean ? m.AnnualMean : m.SurfaceT;
             // neve e manto que derreteu: das células para os vértices, interpolados em cada texel (bordas sem blocos)
@@ -412,6 +417,22 @@ namespace Planeta
                     case DataLayer.AirTemperature: v = ((m.AirT ?? T)[i] + 40f) / 80f; break;
                     case DataLayer.RelativeHumidity: v = m.RelHumidity != null ? m.RelHumidity[i] : -1f; break;   // -1 = sem dado
                     case DataLayer.ColumnWater: v = m.ColumnWater != null ? m.ColumnWater[i] / 70f : -1f; break;    // 0 a 70 kg/m²
+                    case DataLayer.WindSpeed:
+                    {
+                        if (_windX == null) { v = -1f; break; }
+                        float wx = 0, wy = 0, wz = 0;
+                        for (int q = 0; q < 4; q++) { float w = _texCW[4 * k + q]; int vv = _texCV[4 * k + q]; wx += w * _windX[vv]; wy += w * _windY[vv]; wz += w * _windZ[vv]; }
+                        v = Mathf.Sqrt(wx * wx + wy * wy + wz * wz) / WindMaxMs;
+                        break;
+                    }
+                    case DataLayer.AnnualRange:
+                    {
+                        if (_rangeV == null) { v = -1f; break; }
+                        float rr = 0f;
+                        for (int q = 0; q < 4; q++) rr += _texCW[4 * k + q] * _rangeV[_texCV[4 * k + q]];
+                        v = Mathf.Sqrt(Mathf.Max(rr, 0f) / RangeMaxC);   // raiz: 1, 4, 16, 36 e 64 °C caem em 1/8, 1/4, 1/2, 3/4 e 1
+                        break;
+                    }
                     default: v = 0f; break;
                 }
                 // g = neve sobre terra, a = gelo sobre o mar; o shader escolhe pela máscara de alta resolução
@@ -423,6 +444,37 @@ namespace Planeta
             }
             _simTex.SetPixels(_simPixels);
             _simTex.Apply(false);
+        }
+
+        // ---------- Vento perto do chão e amplitude térmica (vêm do controlador, não do retrato) ----------
+
+        /// <summary>Vento (m/s) que dá a cor máxima.</summary>
+        public const float WindMaxMs = 20f;
+        /// <summary>Amplitude (°C) que dá a cor máxima.</summary>
+        public const float RangeMaxC = 64f;
+        float[] _windX, _windY, _windZ, _rangeV;
+        int _windVer, _windDrawn = -1, _rangeVer, _rangeDrawn = -1;
+
+        /// <summary>Vento da camada mais baixa do ar por vértice da malha do clima (cartesiano, m/s); null = sem atmosfera.</summary>
+        public void SetWind(float[] x, float[] y, float[] z)
+        {
+            _windX = x; _windY = y; _windZ = z; _windVer++;
+        }
+
+        /// <summary>Amplitude térmica anual por célula do clima (°C, mês mais quente menos mês mais frio); null = ainda sem 12 meses.</summary>
+        public void SetAnnualRange(float[] perCell)
+        {
+            _rangeVer++;
+            if (perCell == null || _climateGrid == null) { _rangeV = null; return; }
+            var g = _climateGrid;
+            var vtx = new float[g.VertexCount];
+            for (int v = 0; v < g.VertexCount; v++)
+            {
+                float s = 0f; int n = 0;
+                for (int q = 0; q < 4; q++) { int c = g.VCells[4 * v + q]; if (c < 0) continue; s += perCell[c]; n++; }
+                vtx[v] = n > 0 ? s / n : 0f;
+            }
+            _rangeV = vtx;
         }
 
         public void SetLighting(int shadeMode, Vector3 sunDirLocal)
