@@ -28,7 +28,7 @@ namespace Planeta
     public static class BakeScenarios
     {
         const string Key = "Planeta.BakeScenarios";
-        public static readonly string[] All = { "terra", "invertida", "era:pangeia", "era:cretaceo", "era:eoceno", "era:glacial" };
+        public static readonly string[] All = { "terra", "invertida", "era:pangeia", "era:cretaceo", "era:eoceno", "era:glacial", "era:oceano", "era:terras" };
 
         enum Stage { Start, WaitCoupled, Run, Verify, VerifyRun, Pause }
 

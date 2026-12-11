@@ -269,6 +269,8 @@ cenarios.iniciando = starting
 cenarios.primeira_vez = The first time, each scenario takes a few minutes.
 cenarios.eras = The Earth in other eras
 cenarios.era_info = {0}.\n{1}\nCO2 {2} ppm · Sun {3} W/m² · {4} h day
+cenarios.brancos = Blank planets (build them with the terrain editor)
+cenarios.branco_dica = Sculpt continents and mountains in the Terrain tab.
 cenarios.eixo = Move the axis: the chosen point becomes a pole
 cenarios.ponto = Chosen point: {0}
 cenarios.polo_norte = Make it the North Pole
@@ -293,9 +295,16 @@ era.eoceno.nota = Greenhouse: ice-free Antarctica, India reaching Asia.
 era.glacial.nome = Ice age
 era.glacial.quando = 21 thousand years ago (Last Glacial Maximum)
 era.glacial.nota = Ice over Canada and Europe; sea 120 m lower.
+era.oceano.nome = Ocean planet
+era.oceano.quando = Blank planet
+era.oceano.nota = Ocean only, with a flat floor at 3,700 m. Present-day Sun, CO2 and orbit.
+era.terras.nome = Lowland planet
+era.terras.quando = Blank planet
+era.terras.nota = Flat land at 200 m only, no sea or mountains. Present-day Sun, CO2 and orbit.
 
 # Zonas de Köppen
 koppen.ref_era_modelo = to the {0} with that era's values
+koppen.ref_branco_modelo = to the blank planet before your edits
 koppen.ref_era_real = to today's real map (different geography!)
 koppen.ref_terra_modelo = to present-day Earth in the model
 koppen.ref_real = to the real map (includes model errors)

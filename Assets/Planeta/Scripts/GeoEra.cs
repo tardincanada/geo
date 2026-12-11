@@ -24,6 +24,12 @@ namespace Planeta
         public float DayHours;       // dia solar (h)
         public float ObliquityDeg = 23.44f, Eccentricity = 0.0167f, PerihelionLonDeg = 282.9f;
         public string Note => Loc.T("era." + Id + ".nota");     // uma linha para o painel
+        /// <summary>
+        /// Planeta em branco para o jogador esculpir: relevo todo numa altitude só (FlatElevationM; negativo = fundo do mar),
+        /// sem arquivo; parâmetros da Terra de hoje.
+        /// </summary>
+        public bool Blank;
+        public short FlatElevationM;
 
         /// <summary>Constante solar da época: o Sol brilha menos no passado (Gough 1981).</summary>
         public float SolarConstant => (float)SolarAt(AgeMa, 1361.0, 4570.0);
@@ -60,9 +66,32 @@ namespace Planeta
                 Co2Ppm = 190f, DayHours = 24f, ObliquityDeg = 22.949f, Eccentricity = 0.018994f, PerihelionLonDeg = 294.42f },
         };
 
+        /// <summary>
+        /// Planetas em branco: só oceano com fundo plano (profundidade média do oceano da Terra, ~3,7 km) e só terra baixa
+        /// e plana, sem mar nem montanhas. Sol, CO2, órbita e dia da Terra de hoje.
+        /// </summary>
+        public static readonly GeoEra[] Blanks =
+        {
+            new GeoEra { Id = "oceano", Blank = true, AgeMa = 0, Resource = FlatPrefix + "oceano", FlatElevationM = -3700, Co2Ppm = 420f, DayHours = 24f },
+            new GeoEra { Id = "terras", Blank = true, AgeMa = 0, Resource = FlatPrefix + "terras", FlatElevationM = 200, Co2Ppm = 420f, DayHours = 24f },
+        };
+
+        /// <summary>Prefixo dos relevos gerados por código (planetas em branco), no lugar de um arquivo em Resources.</summary>
+        public const string FlatPrefix = "plano_";
+
+        /// <summary>Relevo plano de um planeta em branco (nome em Resource), ou false se o nome não for de um.</summary>
+        public static bool TryFlatRelief(string resource, out short elevationM)
+        {
+            elevationM = 0;
+            if (resource == null || !resource.StartsWith(FlatPrefix, StringComparison.Ordinal)) return false;
+            foreach (var e in Blanks) if (e.Resource == resource) { elevationM = e.FlatElevationM; return true; }
+            return false;
+        }
+
         public static GeoEra Find(string id)
         {
             foreach (var e in All) if (string.Equals(e.Id, id, StringComparison.OrdinalIgnoreCase)) return e;
+            foreach (var e in Blanks) if (string.Equals(e.Id, id, StringComparison.OrdinalIgnoreCase)) return e;
             return null;
         }
     }
