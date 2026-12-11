@@ -302,6 +302,26 @@ namespace Planeta
         static readonly Color[] RampSalt = { new Color(0.10f, 0.45f, 0.40f), new Color(0.92f, 0.92f, 0.88f), new Color(0.90f, 0.45f, 0.10f) };
         static readonly Color[] RampHumidity = { new Color(0.85f, 0.72f, 0.45f), new Color(0.45f, 0.75f, 0.40f), new Color(0.15f, 0.35f, 0.85f) };
         static readonly Color[] RampWater = { new Color(0.95f, 0.95f, 0.92f), new Color(0.40f, 0.70f, 0.95f), new Color(0.10f, 0.25f, 0.75f), new Color(0.35f, 0.10f, 0.50f) };
+        static readonly Color[] RampWind =
+        {
+            new Color(0.20f, 0.25f, 0.45f), new Color(0.15f, 0.55f, 0.75f), new Color(0.35f, 0.80f, 0.45f),
+            new Color(0.98f, 0.85f, 0.25f), new Color(0.90f, 0.30f, 0.15f), new Color(0.75f, 0.15f, 0.60f),
+        };
+        static readonly Color[] RampRange =
+        {
+            new Color(0.25f, 0.55f, 0.65f), new Color(0.85f, 0.92f, 0.80f), new Color(0.98f, 0.80f, 0.35f),
+            new Color(0.88f, 0.35f, 0.15f), new Color(0.45f, 0.08f, 0.35f),
+        };
+        static readonly Color[] RampPressure =
+        {
+            new Color(0.35f, 0.15f, 0.55f), new Color(0.20f, 0.45f, 0.85f), new Color(0.95f, 0.95f, 0.95f),
+            new Color(0.98f, 0.65f, 0.30f), new Color(0.75f, 0.12f, 0.12f),
+        };
+        static readonly Color[] RampPrecip =
+        {
+            new Color(0.55f, 0.38f, 0.20f), new Color(0.92f, 0.85f, 0.55f), new Color(0.40f, 0.75f, 0.35f),
+            new Color(0.15f, 0.55f, 0.80f), new Color(0.12f, 0.20f, 0.65f), new Color(0.45f, 0.12f, 0.55f),
+        };
         static readonly Color[] RampDensity = { new Color(0.95f, 0.90f, 0.55f), new Color(0.30f, 0.65f, 0.75f), new Color(0.08f, 0.12f, 0.45f), new Color(1f, 0.3f, 0.8f) };
 
         void Legend(out Color[] stops, out string lo, out string hi, out string text)
@@ -345,6 +365,25 @@ namespace Planeta
                 case DataLayer.ColumnWater:
                     stops = RampWater; lo = "0"; hi = "70 kg/m²";
                     text = Loc.T(Ready && _snap.ColumnWater != null ? "legenda.agua_no_ar" : "legenda.atmosfera_nova"); break;
+                case DataLayer.WindSpeed:
+                    stops = RampWind; lo = "0"; hi = F(GlobeRenderer.WindMaxMs, "0") + " m/s";
+                    text = Loc.T(_windX != null ? "legenda.vento" : WindLive ? "legenda.vento_lendo" : "legenda.vento_sem_atmosfera"); break;
+                case DataLayer.AnnualRange:
+                    stops = RampRange; lo = "0 °C"; hi = F(GlobeRenderer.RangeMaxC, "0") + " °C";
+                    text = _range == null ? Loc.T("legenda.amplitude_aguardando", RangeMonthsReady)
+                         : _rangeFromZones ? Loc.T("legenda.amplitude_zonas", _rangeYears) : Loc.T("legenda.amplitude");
+                    break;
+                case DataLayer.SeaLevelPressure:
+                    stops = RampPressure; lo = F(GlobeRenderer.PressureLoHpa, "0") + " hPa"; hi = F(GlobeRenderer.PressureHiHpa, "0") + " hPa";
+                    text = Loc.T(_slp != null ? "legenda.pressao" : WindLive ? "legenda.vento_lendo" : "legenda.vento_sem_atmosfera"); break;
+                case DataLayer.AnnualPrecip:
+                    stops = RampPrecip; lo = "0"; hi = F(GlobeRenderer.PrecipYearMaxMm, "0") + " mm";
+                    text = _precipYear != null ? Loc.T("legenda.chuva_ano", _rangeYears) : Loc.T(WindLive ? "legenda.chuva_ano_aguardando" : "legenda.vento_sem_atmosfera", _runner.KoppenMonthsReady);
+                    break;
+                case DataLayer.RecentPrecip:
+                    stops = RampPrecip; lo = "0"; hi = F(GlobeRenderer.PrecipDayMaxMm, "0") + " mm/" + Loc.T("legenda.dia");
+                    text = _precipRecent != null ? Loc.T("legenda.chuva_15", _precipRecentDays) : Loc.T(WindLive ? "legenda.chuva_15_aguardando" : "legenda.vento_sem_atmosfera");
+                    break;
                 case DataLayer.KoppenObserved:
                     text = Loc.T(_globe.HasKoppen ? "legenda.koppen_real" : "legenda.koppen_falta"); break;
                 case DataLayer.KoppenModel:
@@ -385,9 +424,9 @@ namespace Planeta
             for (int i = 0; i < LayerCount; i++)
             {
                 int col = i / rowsN, row = i % rowsN;
-                if (ui.Button(new Rect(a.x + col * (lbw + 1f), y + row * 7.3f, lbw, 6.6f), LayerName(i), (int)_layer == i, 2.8f)) _layer = (DataLayer)i;
+                if (ui.Button(new Rect(a.x + col * (lbw + 1f), y + row * 6.9f, lbw, 6.3f), LayerName(i), (int)_layer == i, 2.8f)) _layer = (DataLayer)i;
             }
-            y += rowsN * 7.3f;
+            y += rowsN * 6.9f;
             if (ui.Button(new Rect(a.x, y, lbw, 6.6f), Loc.T(_showNames ? "camadas.nomes_ligados" : "camadas.nomes_desligados"), _showNames, 2.8f)) SetShowNames(!_showNames);
             if (ui.Button(new Rect(a.x + lbw + 1f, y, lbw, 6.6f), Loc.T(_showGrid ? "camadas.latitudes_ligadas" : "camadas.latitudes_desligadas"), _showGrid, 2.8f))
             {
@@ -651,6 +690,18 @@ namespace Planeta
             rows.Add((Loc.T("ponto.umidade"), s.RelHumidity != null && s.ColumnWater != null
                 ? Loc.T("ponto.umidade_valor", F(100f * s.RelHumidity[i2], "0"), F(s.ColumnWater[i2], "0"))
                 : Loc.T("ponto.atmosfera_nova")));
+            // vento e pressão numa linha só (a aba já tem muitas linhas)
+            if (SampleWind(plat, plon, out float wu, out float wv))
+            {
+                float ws = Mathf.Sqrt(wu * wu + wv * wv);
+                string wind = ws < 0.3f ? Loc.T("ponto.vento_calmo") : Loc.T("ponto.vento_valor", F(ws, "0.0"), CompassFrom(wu, wv));
+                rows.Add(_slp != null ? (Loc.T("ponto.vento_pressao"), wind + " · " + F(_slp[i2], "0") + " hPa") : (Loc.T("ponto.vento"), wind));
+            }
+            else if (_slp != null) rows.Add((Loc.T("ponto.pressao"), F(_slp[i2], "0") + " hPa"));
+            if (_range != null) rows.Add((Loc.T("ponto.amplitude"), F(_range[i2], "0.0") + " °C"));
+            if (_precipYear != null || _precipRecent != null)
+                rows.Add((Loc.T("ponto.chuva"), (_precipYear != null ? F(_precipYear[i2], "0") + " mm/" + Loc.T("ponto.ano") : "-") + " · " +
+                    (_precipRecent != null ? Loc.T("ponto.chuva_15", F(_precipRecent[i2], "0.0")) : "-")));
             var kg = KoppenGeiger.Observed;
             int kc = kg != null ? kg.Sample(lat, lon) : 0;
             if (kc > 0 && kc <= KoppenGeiger.ClassCount) rows.Add((Loc.T("ponto.koppen_real"), $"{KoppenGeiger.Codes[kc]} · {KoppenGeiger.Name(kc)}"));
@@ -680,17 +731,28 @@ namespace Planeta
                 rows.Add((Loc.T("ponto.salinidade"), $"{F(s.OceanS[io], "0.00")} g/kg · {F(1000f + s.OceanSigma[io], "0.00")} kg/m³" + (s.OceanSink[io] > 0f ? " · " + Loc.T("ponto.afundando") : "")));
                 rows.Add((Loc.T("ponto.termoclina"), Mathf.Abs(hh) < 5f ? Loc.T("ponto.termoclina_normal") : Loc.T(hh > 0 ? "ponto.termoclina_funda" : "ponto.termoclina_rasa", F(Mathf.Abs(hh), "0"))));
             }
+            // as linhas encolhem um pouco quando não cabem acima do botão (mar com atmosfera: umas 15 linhas)
+            float avail = a.yMax - 10f - y;
+            float f = rows.Count > 0 ? Mathf.Clamp(avail / (rows.Count * 9.3f), 0.72f, 1f) : 1f;
             foreach (var (label, value) in rows)
             {
-                ui.Text(new Rect(a.x, y, a.width, 3.6f), label, 2.7f, UiPanel.TextDim);
-                ui.Text(new Rect(a.x, y + 3.7f, a.width, 4.8f), value, 3.4f, UiPanel.TextCol);
-                y += 9.3f;
+                ui.Text(new Rect(a.x, y, a.width, 3.6f * f), label, 2.7f * Mathf.Max(f, 0.85f), UiPanel.TextDim);
+                ui.Text(new Rect(a.x, y + 3.7f * f, a.width, 4.8f * f), value, 3.4f * Mathf.Max(f, 0.85f), UiPanel.TextCol);
+                y += 9.3f * f;
             }
             if (ui.Button(new Rect(a.x, a.yMax - 9f, a.width, 9f), Loc.T("ponto.limpar"), false, 3.4f)) _hasPick = false;
         }
 
         bool SampleCurrent(float lat, float lon, out float u, out float v) =>
             OceanModel.SampleVelocity(_runner.Ocean.Grid, _snap.OceanVX, _snap.OceanVY, _snap.OceanVZ, lat, lon, out u, out v);
+
+        /// <summary>De onde o vento vem (como se diz na meteorologia: vento norte = vem do norte).</summary>
+        static string CompassFrom(float u, float v)
+        {
+            float ang = Mathf.Atan2(-v, -u) * Mathf.Rad2Deg;
+            int k = Mathf.RoundToInt(((ang % 360f) + 360f) % 360f / 45f) % 8;
+            return Loc.T("rumo_de." + k);
+        }
 
         static string Compass(float u, float v)
         {

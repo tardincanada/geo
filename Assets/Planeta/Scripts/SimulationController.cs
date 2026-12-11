@@ -27,7 +27,7 @@ namespace Planeta
         // textos: Resources/idiomas/ui_<idioma>.txt (Loc)
         static string SpeedName(int i) => Loc.T("velocidade." + i);
         static string LayerName(int i) => Loc.T("camada." + i);
-        const int LayerCount = 17;
+        const int LayerCount = 22;
         static string MonthName(int m) => Loc.T("mes." + (m + 1));
         static readonly int[] MonthStart = { 0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334 };
 
@@ -254,6 +254,7 @@ namespace Planeta
             if (s != null) { InjectAtmosphere(s); _snap = s; _particles.SetSnapshot(s); if (_runner.Ready) _history.Add(s); }
             UpdateAtmosphere();
             UpdateKoppen();
+            UpdateExtraLayers(s);
 
             // atraso máximo de meio segundo da velocidade escolhida: no limite do processador o excesso é
             // descartado, e ao pausar o planeta para logo (antes seguia gastando até 30 dias de atraso)

@@ -27,6 +27,7 @@ namespace Planeta
             "GlobeRenderer", "GlobeLabels", "GlobeGrid", "UiPanel", "AppInput", "CurrentParticles", "SurfaceImagery", "KoppenRaster",
             "SimulationController.cs", "SimulationController.Panel", "SimulationController.Relief", "SimulationController.Scenario",
             "SimulationController.SaveGame", "SaveGame", "PhysicsCode", "ReliefMap", "VrSetup",
+            "SimulationController.Layers", "WindParticles",
         };
 
         /// <summary>Dados de Resources que entram na partida (prefixos).</summary>

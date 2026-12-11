@@ -80,6 +80,7 @@ namespace Planeta
             SetShowNames(_showNames);   // nomes da época
             if (_particles != null) Destroy(_particles.gameObject);
             BuildParticles();
+            BuildWindParticles();
             _snap = null;
             _history.Clear();
             _koppenSeen = -1; _koppenCells = null; _koppenTask = null;
