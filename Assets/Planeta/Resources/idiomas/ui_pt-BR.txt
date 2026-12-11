@@ -222,6 +222,7 @@ ponto.corrente = Corrente
 ponto.quase_parada = quase parada
 ponto.corrente_valor = {0} m/s para {1}
 ponto.vento = Vento perto do chão
+ponto.vento_pressao = Vento perto do chão · pressão ao nível do mar
 ponto.vento_calmo = calmo
 ponto.vento_valor = {0} m/s, vindo {1}
 ponto.amplitude = Amplitude térmica anual

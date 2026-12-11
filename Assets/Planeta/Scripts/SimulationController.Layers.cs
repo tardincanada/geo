@@ -252,6 +252,7 @@ namespace Planeta
 
         float[] _precipYear;   // mm/ano por célula (soma das médias mensais das zonas); null = sem 12 meses com atmosfera
         const int RecentDays = 15;
+        const int RingDays = RecentDays + 1;   // 15 dias completos mais o dia em curso
         double[][] _rpDay;     // chuva acumulada (mm) em cada um dos últimos dias, anel
         double[] _rpCover;     // dias de atmosfera cobertos em cada posição do anel
         long _rpDayIndex = long.MinValue;
@@ -277,25 +278,25 @@ namespace Planeta
             int n = cl.Count;
             if (_rpDay == null)
             {
-                _rpDay = new double[RecentDays][]; _rpCover = new double[RecentDays];
-                for (int k = 0; k < RecentDays; k++) _rpDay[k] = new double[n];
+                _rpDay = new double[RingDays][]; _rpCover = new double[RingDays];
+                for (int k = 0; k < RingDays; k++) _rpDay[k] = new double[n];
             }
             long di = (long)Math.Floor(day);
             if (_rpDayIndex == long.MinValue) _rpDayIndex = di;
             if (di != _rpDayIndex)
             {
                 // dias que passaram sem retrato (tempo rápido): a posição do anel é limpa para o dia novo
-                long steps = Math.Min(di - _rpDayIndex, RecentDays);
+                long steps = Math.Min(di - _rpDayIndex, RingDays);
                 for (long q = 1; q <= steps; q++)
                 {
-                    int slot = (int)(((_rpDayIndex + q) % RecentDays + RecentDays) % RecentDays);
+                    int slot = (int)(((_rpDayIndex + q) % RingDays + RingDays) % RingDays);
                     Array.Clear(_rpDay[slot], 0, n); _rpCover[slot] = 0;
                 }
                 _rpDayIndex = di;
                 PublishRecentPrecip(n);
             }
             if (!on) return;
-            int cur = (int)((di % RecentDays + RecentDays) % RecentDays);
+            int cur = (int)((di % RingDays + RingDays) % RingDays);
             var acc = _rpDay[cur];
             double sec = dd * 86400.0;
             for (int i = 0; i < n; i++) acc[i] += Math.Max(0f, pr[i]) * sec;
@@ -305,11 +306,11 @@ namespace Planeta
         void PublishRecentPrecip(int n)
         {
             double cover = 0; int days = 0;
-            int cur = (int)((_rpDayIndex % RecentDays + RecentDays) % RecentDays);
-            for (int k = 0; k < RecentDays; k++) if (k != cur && _rpCover[k] > 0) { cover += _rpCover[k]; days++; }
+            int cur = (int)((_rpDayIndex % RingDays + RingDays) % RingDays);
+            for (int k = 0; k < RingDays; k++) if (k != cur && _rpCover[k] > 0) { cover += _rpCover[k]; days++; }
             if (cover < 0.9) { if (_precipRecent != null) { _precipRecent = null; _globe.SetCellField(DataLayer.RecentPrecip, null); } _precipRecentDays = 0; return; }
             var m = new float[n];
-            for (int k = 0; k < RecentDays; k++)
+            for (int k = 0; k < RingDays; k++)
             {
                 if (k == cur || _rpCover[k] <= 0) continue;
                 var a = _rpDay[k];

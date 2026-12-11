@@ -221,6 +221,7 @@ ponto.corrente = Current
 ponto.quase_parada = almost still
 ponto.corrente_valor = {0} m/s heading {1}
 ponto.vento = Near-surface wind
+ponto.vento_pressao = Near-surface wind · sea-level pressure
 ponto.vento_calmo = calm
 ponto.vento_valor = {0} m/s from the {1}
 ponto.amplitude = Annual temperature range

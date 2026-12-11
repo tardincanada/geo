@@ -424,9 +424,9 @@ namespace Planeta
             for (int i = 0; i < LayerCount; i++)
             {
                 int col = i / rowsN, row = i % rowsN;
-                if (ui.Button(new Rect(a.x + col * (lbw + 1f), y + row * 7.3f, lbw, 6.6f), LayerName(i), (int)_layer == i, 2.8f)) _layer = (DataLayer)i;
+                if (ui.Button(new Rect(a.x + col * (lbw + 1f), y + row * 6.9f, lbw, 6.3f), LayerName(i), (int)_layer == i, 2.8f)) _layer = (DataLayer)i;
             }
-            y += rowsN * 7.3f;
+            y += rowsN * 6.9f;
             if (ui.Button(new Rect(a.x, y, lbw, 6.6f), Loc.T(_showNames ? "camadas.nomes_ligados" : "camadas.nomes_desligados"), _showNames, 2.8f)) SetShowNames(!_showNames);
             if (ui.Button(new Rect(a.x + lbw + 1f, y, lbw, 6.6f), Loc.T(_showGrid ? "camadas.latitudes_ligadas" : "camadas.latitudes_desligadas"), _showGrid, 2.8f))
             {
@@ -690,12 +690,14 @@ namespace Planeta
             rows.Add((Loc.T("ponto.umidade"), s.RelHumidity != null && s.ColumnWater != null
                 ? Loc.T("ponto.umidade_valor", F(100f * s.RelHumidity[i2], "0"), F(s.ColumnWater[i2], "0"))
                 : Loc.T("ponto.atmosfera_nova")));
+            // vento e pressão numa linha só (a aba já tem muitas linhas)
             if (SampleWind(plat, plon, out float wu, out float wv))
             {
                 float ws = Mathf.Sqrt(wu * wu + wv * wv);
-                rows.Add((Loc.T("ponto.vento"), ws < 0.3f ? Loc.T("ponto.vento_calmo") : Loc.T("ponto.vento_valor", F(ws, "0.0"), CompassFrom(wu, wv))));
+                string wind = ws < 0.3f ? Loc.T("ponto.vento_calmo") : Loc.T("ponto.vento_valor", F(ws, "0.0"), CompassFrom(wu, wv));
+                rows.Add(_slp != null ? (Loc.T("ponto.vento_pressao"), wind + " · " + F(_slp[i2], "0") + " hPa") : (Loc.T("ponto.vento"), wind));
             }
-            if (_slp != null) rows.Add((Loc.T("ponto.pressao"), F(_slp[i2], "0") + " hPa"));
+            else if (_slp != null) rows.Add((Loc.T("ponto.pressao"), F(_slp[i2], "0") + " hPa"));
             if (_range != null) rows.Add((Loc.T("ponto.amplitude"), F(_range[i2], "0.0") + " °C"));
             if (_precipYear != null || _precipRecent != null)
                 rows.Add((Loc.T("ponto.chuva"), (_precipYear != null ? F(_precipYear[i2], "0") + " mm/" + Loc.T("ponto.ano") : "-") + " · " +
@@ -729,11 +731,14 @@ namespace Planeta
                 rows.Add((Loc.T("ponto.salinidade"), $"{F(s.OceanS[io], "0.00")} g/kg · {F(1000f + s.OceanSigma[io], "0.00")} kg/m³" + (s.OceanSink[io] > 0f ? " · " + Loc.T("ponto.afundando") : "")));
                 rows.Add((Loc.T("ponto.termoclina"), Mathf.Abs(hh) < 5f ? Loc.T("ponto.termoclina_normal") : Loc.T(hh > 0 ? "ponto.termoclina_funda" : "ponto.termoclina_rasa", F(Mathf.Abs(hh), "0"))));
             }
+            // as linhas encolhem um pouco quando não cabem acima do botão (mar com atmosfera: umas 15 linhas)
+            float avail = a.yMax - 10f - y;
+            float f = rows.Count > 0 ? Mathf.Clamp(avail / (rows.Count * 9.3f), 0.72f, 1f) : 1f;
             foreach (var (label, value) in rows)
             {
-                ui.Text(new Rect(a.x, y, a.width, 3.6f), label, 2.7f, UiPanel.TextDim);
-                ui.Text(new Rect(a.x, y + 3.7f, a.width, 4.8f), value, 3.4f, UiPanel.TextCol);
-                y += 9.3f;
+                ui.Text(new Rect(a.x, y, a.width, 3.6f * f), label, 2.7f * Mathf.Max(f, 0.85f), UiPanel.TextDim);
+                ui.Text(new Rect(a.x, y + 3.7f * f, a.width, 4.8f * f), value, 3.4f * Mathf.Max(f, 0.85f), UiPanel.TextCol);
+                y += 9.3f * f;
             }
             if (ui.Button(new Rect(a.x, a.yMax - 9f, a.width, 9f), Loc.T("ponto.limpar"), false, 3.4f)) _hasPick = false;
         }
