@@ -18,6 +18,14 @@ namespace Planeta
         public static short[] LoadInt16Layer(string resourceName, int layer, out int w, out int h)
         {
             w = h = 0;
+            if (GeoEra.TryFlatRelief(resourceName, out short flat))
+            {
+                // planeta em branco: superfície e rocha na mesma altitude, na grade de 1/4° do ETOPO
+                w = 1440; h = 720;
+                var f = new short[w * h];
+                for (int i = 0; i < f.Length; i++) f[i] = flat;
+                return f;
+            }
             var a = Resources.Load<TextAsset>(resourceName);
             if (a == null) return null;
             var b = a.bytes;

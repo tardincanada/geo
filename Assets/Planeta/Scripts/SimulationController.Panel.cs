@@ -524,11 +524,12 @@ namespace Planeta
             {
                 var p = (Param)i;
                 string val, def;
-                string who = Loc.T(_scenario.Era != null ? "parametros.na_epoca" : "parametros.terra");
+                bool era = _scenario.Era != null && !_scenario.Era.Blank;   // planetas em branco usam os valores da Terra de hoje
+                string who = Loc.T(era ? "parametros.na_epoca" : "parametros.terra");
                 switch (p)
                 {
                     case Param.Obliquity: val = F(_model.ObliquityDeg, "0.0") + "°"; def = $"{who}: {F(DefObliquity, "0.0")}°"; break;
-                    case Param.Co2: val = F(_model.Co2Ppm, "0") + " ppm"; def = $"{(_scenario.Era != null ? who : Loc.T("parametros.terra_hoje"))}: {F(DefCo2, "0")} ppm"; break;
+                    case Param.Co2: val = F(_model.Co2Ppm, "0") + " ppm"; def = $"{(era ? who : Loc.T("parametros.terra_hoje"))}: {F(DefCo2, "0")} ppm"; break;
                     case Param.Solar: val = F(_model.SolarConstant, "0") + " W/m²"; def = $"{who}: {F(DefSolar, "0")} W/m²"; break;
                     default: val = F(_model.Eccentricity, "0.0000"); def = $"{who}: {F(DefEccentricity, "0.0000")}"; break;
                 }

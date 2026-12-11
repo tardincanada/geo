@@ -248,7 +248,7 @@ namespace Planeta
                 float f = _globe.KoppenChangedFraction;
                 bool hasBase = _koppenBaseT != null;
                 string refName = _scenario.Type == Scenario.Kind.Era
-                    ? (hasBase ? Loc.T("koppen.ref_era_modelo", _scenario.Era.Name) : Loc.T("koppen.ref_era_real"))
+                    ? (hasBase ? (_scenario.Era.Blank ? Loc.T("koppen.ref_branco_modelo") : Loc.T("koppen.ref_era_modelo", _scenario.Era.Name)) : Loc.T("koppen.ref_era_real"))
                     : (hasBase ? Loc.T("koppen.ref_terra_modelo") : Loc.T("koppen.ref_real"));
                 int yrs = Mathf.Max(1, _runner.KoppenYearsInMap);
                 string per = yrs == 1 ? Loc.T("koppen.ultimo_ano") : Loc.T("koppen.ultimos_anos", yrs);
@@ -293,7 +293,7 @@ namespace Planeta
                 if (ui.Button(rc, era.Name, on, 3.2f) && !on) ApplyScenario(new Scenario { Type = Scenario.Kind.Era, Era = era });
             }
             y += ((GeoEra.All.Length + 1) / 2) * 10f + 1f;
-            if (_scenario.Type == Scenario.Kind.Era && _scenario.Era != null)
+            if (_scenario.Type == Scenario.Kind.Era && _scenario.Era != null && !_scenario.Era.Blank)
             {
                 var e = _scenario.Era;
                 // uma ideia por linha: as frases longas passavam da borda do painel
@@ -301,6 +301,23 @@ namespace Planeta
                     Loc.T("cenarios.era_info", e.When, e.Note, F(e.Co2Ppm, "0"), F(e.SolarConstant, "0"), F(e.DayHours, "0.0")),
                     2.7f, UiPanel.TextCol, TextAnchor.UpperLeft);
                 y += 15f;
+            }
+
+            // planetas em branco para esculpir com o editor de relevo
+            ui.Text(new Rect(a.x, y, a.width, 5f), Loc.T("cenarios.brancos"), 3.0f, UiPanel.TextDim);
+            y += 5.5f;
+            for (int k = 0; k < GeoEra.Blanks.Length; k++)
+            {
+                var b = GeoEra.Blanks[k];
+                bool on = _scenario.Type == Scenario.Kind.Era && _scenario.Era == b;
+                var rc = new Rect(a.x + (k % 2) * (hw + 1f), y + (k / 2) * 10f, hw, 9f);
+                if (ui.Button(rc, b.Name, on, 3.2f) && !on) ApplyScenario(new Scenario { Type = Scenario.Kind.Era, Era = b });
+            }
+            y += ((GeoEra.Blanks.Length + 1) / 2) * 10f + 1f;
+            if (_scenario.Type == Scenario.Kind.Era && _scenario.Era != null && _scenario.Era.Blank)
+            {
+                ui.Text(new Rect(a.x, y, a.width, 10f), _scenario.Era.Note + "\n" + Loc.T("cenarios.branco_dica"), 2.7f, UiPanel.TextCol, TextAnchor.UpperLeft);
+                y += 10f;
             }
 
             ui.Text(new Rect(a.x, y, a.width, 5f), Loc.T("cenarios.eixo"), 3.0f, UiPanel.TextDim);

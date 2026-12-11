@@ -270,6 +270,8 @@ cenarios.iniciando = iniciando
 cenarios.primeira_vez = Na primeira vez cada cenário leva alguns minutos.
 cenarios.eras = A Terra em outras eras
 cenarios.era_info = {0}.\n{1}\nCO2 {2} ppm · Sol {3} W/m² · dia de {4} h
+cenarios.brancos = Planetas em branco (crie com o editor de relevo)
+cenarios.branco_dica = Esculpa continentes e montanhas na aba Relevo.
 cenarios.eixo = Mover o eixo: o ponto escolhido vira um polo
 cenarios.ponto = Ponto escolhido: {0}
 cenarios.polo_norte = Vira o polo norte
@@ -294,9 +296,16 @@ era.eoceno.nota = Estufa: Antártida sem gelo, Índia chegando à Ásia.
 era.glacial.nome = Era glacial
 era.glacial.quando = 21 mil anos (Último Máximo Glacial)
 era.glacial.nota = Gelo sobre o Canadá e a Europa; mar 120 m mais baixo.
+era.oceano.nome = Planeta oceano
+era.oceano.quando = Planeta em branco
+era.oceano.nota = Só oceano, com fundo plano a 3.700 m. Sol, CO2 e órbita de hoje.
+era.terras.nome = Planeta de terras baixas
+era.terras.quando = Planeta em branco
+era.terras.nota = Só terra plana a 200 m, sem mar nem montanhas. Sol, CO2 e órbita de hoje.
 
 # Zonas de Köppen
 koppen.ref_era_modelo = ao {0} com os valores da época
+koppen.ref_branco_modelo = ao planeta em branco, antes das edições
 koppen.ref_era_real = ao mapa real de hoje (outra geografia!)
 koppen.ref_terra_modelo = à Terra atual no modelo
 koppen.ref_real = ao mapa real (inclui erros do modelo)
