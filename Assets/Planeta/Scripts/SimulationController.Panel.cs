@@ -312,6 +312,16 @@ namespace Planeta
             new Color(0.25f, 0.55f, 0.65f), new Color(0.85f, 0.92f, 0.80f), new Color(0.98f, 0.80f, 0.35f),
             new Color(0.88f, 0.35f, 0.15f), new Color(0.45f, 0.08f, 0.35f),
         };
+        static readonly Color[] RampPressure =
+        {
+            new Color(0.35f, 0.15f, 0.55f), new Color(0.20f, 0.45f, 0.85f), new Color(0.95f, 0.95f, 0.95f),
+            new Color(0.98f, 0.65f, 0.30f), new Color(0.75f, 0.12f, 0.12f),
+        };
+        static readonly Color[] RampPrecip =
+        {
+            new Color(0.55f, 0.38f, 0.20f), new Color(0.92f, 0.85f, 0.55f), new Color(0.40f, 0.75f, 0.35f),
+            new Color(0.15f, 0.55f, 0.80f), new Color(0.12f, 0.20f, 0.65f), new Color(0.45f, 0.12f, 0.55f),
+        };
         static readonly Color[] RampDensity = { new Color(0.95f, 0.90f, 0.55f), new Color(0.30f, 0.65f, 0.75f), new Color(0.08f, 0.12f, 0.45f), new Color(1f, 0.3f, 0.8f) };
 
         void Legend(out Color[] stops, out string lo, out string hi, out string text)
@@ -362,6 +372,17 @@ namespace Planeta
                     stops = RampRange; lo = "0 °C"; hi = F(GlobeRenderer.RangeMaxC, "0") + " °C";
                     text = _range == null ? Loc.T("legenda.amplitude_aguardando", RangeMonthsReady)
                          : _rangeFromZones ? Loc.T("legenda.amplitude_zonas", _rangeYears) : Loc.T("legenda.amplitude");
+                    break;
+                case DataLayer.SeaLevelPressure:
+                    stops = RampPressure; lo = F(GlobeRenderer.PressureLoHpa, "0") + " hPa"; hi = F(GlobeRenderer.PressureHiHpa, "0") + " hPa";
+                    text = Loc.T(_slp != null ? "legenda.pressao" : WindLive ? "legenda.vento_lendo" : "legenda.vento_sem_atmosfera"); break;
+                case DataLayer.AnnualPrecip:
+                    stops = RampPrecip; lo = "0"; hi = F(GlobeRenderer.PrecipYearMaxMm, "0") + " mm";
+                    text = _precipYear != null ? Loc.T("legenda.chuva_ano", _rangeYears) : Loc.T(WindLive ? "legenda.chuva_ano_aguardando" : "legenda.vento_sem_atmosfera", _runner.KoppenMonthsReady);
+                    break;
+                case DataLayer.RecentPrecip:
+                    stops = RampPrecip; lo = "0"; hi = F(GlobeRenderer.PrecipDayMaxMm, "0") + " mm/" + Loc.T("legenda.dia");
+                    text = _precipRecent != null ? Loc.T("legenda.chuva_15", _precipRecentDays) : Loc.T(WindLive ? "legenda.chuva_15_aguardando" : "legenda.vento_sem_atmosfera");
                     break;
                 case DataLayer.KoppenObserved:
                     text = Loc.T(_globe.HasKoppen ? "legenda.koppen_real" : "legenda.koppen_falta"); break;
@@ -674,7 +695,11 @@ namespace Planeta
                 float ws = Mathf.Sqrt(wu * wu + wv * wv);
                 rows.Add((Loc.T("ponto.vento"), ws < 0.3f ? Loc.T("ponto.vento_calmo") : Loc.T("ponto.vento_valor", F(ws, "0.0"), CompassFrom(wu, wv))));
             }
+            if (_slp != null) rows.Add((Loc.T("ponto.pressao"), F(_slp[i2], "0") + " hPa"));
             if (_range != null) rows.Add((Loc.T("ponto.amplitude"), F(_range[i2], "0.0") + " °C"));
+            if (_precipYear != null || _precipRecent != null)
+                rows.Add((Loc.T("ponto.chuva"), (_precipYear != null ? F(_precipYear[i2], "0") + " mm/" + Loc.T("ponto.ano") : "-") + " · " +
+                    (_precipRecent != null ? Loc.T("ponto.chuva_15", F(_precipRecent[i2], "0.0")) : "-")));
             var kg = KoppenGeiger.Observed;
             int kc = kg != null ? kg.Sample(lat, lon) : 0;
             if (kc > 0 && kc <= KoppenGeiger.ClassCount) rows.Add((Loc.T("ponto.koppen_real"), $"{KoppenGeiger.Codes[kc]} · {KoppenGeiger.Name(kc)}"));

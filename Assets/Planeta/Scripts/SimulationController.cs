@@ -27,7 +27,7 @@ namespace Planeta
         // textos: Resources/idiomas/ui_<idioma>.txt (Loc)
         static string SpeedName(int i) => Loc.T("velocidade." + i);
         static string LayerName(int i) => Loc.T("camada." + i);
-        const int LayerCount = 19;
+        const int LayerCount = 22;
         static string MonthName(int m) => Loc.T("mes." + (m + 1));
         static readonly int[] MonthStart = { 0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334 };
 

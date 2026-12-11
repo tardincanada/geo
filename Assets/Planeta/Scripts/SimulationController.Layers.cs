@@ -8,6 +8,8 @@ namespace Planeta
     /// Camadas de desenho que não vêm prontas no retrato da simulação:
     /// - vento perto do chão (camada mais baixa da atmosfera, σ 0,90 a 1, uns 0 a 900 m), lido da placa de vídeo a
     ///   cada meio segundo, com partículas que mostram a direção;
+    /// - pressão ao nível do mar (da atmosfera, lida com o vento) e chuva: total do ano (médias mensais das zonas) e
+    ///   média dos últimos 15 dias (juntada aqui, dos retratos);
     /// - amplitude térmica anual (média do mês mais quente menos a do mês mais frio). Usa as médias mensais das zonas
     ///   climáticas (até 5 anos, guardadas nas partidas e nos cenários prontos) quando existem; sem atmosfera, junta as
     ///   próprias médias mensais dos retratos (precisa de um ano simulado).
@@ -55,7 +57,11 @@ namespace Planeta
         {
             if (!WindLive)
             {
-                if (_windShown) { _windX = _windY = _windZ = null; _globe.SetWind(null, null, null); _wind.SetWind(null, null, null); _windShown = false; }
+                if (_windShown)
+                {
+                    _windX = _windY = _windZ = null; _globe.SetWind(null, null, null); _wind.SetWind(null, null, null); _windShown = false;
+                    _slp = null; _globe.SetCellField(DataLayer.SeaLevelPressure, null);
+                }
                 return;
             }
             _windTimer -= Time.deltaTime;
@@ -67,6 +73,7 @@ namespace Planeta
             var c = _coupler;
             var elev = new float[_runner.Climate.Count];
             for (int i = 0; i < elev.Length; i++) elev[i] = _runner.Climate.SurfaceElev(i);
+            RequestPressure(atm, c);
             UnityEngine.Rendering.AsyncGPUReadback.Request(buf, nv * 12, k * nv * 12, r =>
             {
                 if (r.hasError || _coupler != c || _wind == null) return;
@@ -112,7 +119,9 @@ namespace Planeta
             Array.Clear(_rgValid, 0, 12);
             _rgKoppenVer = int.MinValue;
             _range = null; _rangeFromZones = false; _rangeYears = 0;
-            _globe.SetAnnualRange(null);
+            _globe.SetCellField(DataLayer.AnnualRange, null);
+            _precipYear = null; _globe.SetCellField(DataLayer.AnnualPrecip, null);
+            ResetRecentPrecip();
         }
 
         static int RangeMonthOf(double day)
@@ -138,6 +147,7 @@ namespace Planeta
             double dd = s.Day - _rgLastDay;
             if (dd <= 0) return;
             _rgLastDay = s.Day;
+            AccumulateRecentPrecip(s.Day, dd);
             if (month != _rgMonth)
             {
                 // mês que acabou: só entra se foi acompanhado quase inteiro (o 1º mês da partida em geral não foi)
@@ -171,11 +181,19 @@ namespace Planeta
                     for (int m = 0; m < 12; m++) { t[m] = new float[n]; p[m] = new float[n]; }
                     if (_runner.KoppenMonthlyAll(t, p))
                     {
+                        var year = new float[n];
+                        for (int m = 0; m < 12; m++) for (int i = 0; i < n; i++) year[i] += p[m][i];
+                        _precipYear = year;
+                        _globe.SetCellField(DataLayer.AnnualPrecip, year);
                         SetRange(RangeOf(t, n), true, Math.Max(1, _runner.KoppenYearsInMap));
                         return;
                     }
                 }
-                else if (_rangeFromZones) { _range = null; _rangeFromZones = false; _globe.SetAnnualRange(null); _rgDirty = true; }
+                else
+                {
+                    if (_precipYear != null) { _precipYear = null; _globe.SetCellField(DataLayer.AnnualPrecip, null); }
+                    if (_rangeFromZones) { _range = null; _rangeFromZones = false; _globe.SetCellField(DataLayer.AnnualRange, null); _rgDirty = true; }
+                }
             }
             // 2º: as próprias médias (sem atmosfera não há zonas)
             if (_rangeFromZones || !_rgDirty) return;
@@ -199,7 +217,108 @@ namespace Planeta
         void SetRange(float[] r, bool fromZones, int years)
         {
             _range = r; _rangeFromZones = fromZones; _rangeYears = years;
-            _globe.SetAnnualRange(r);
+            _globe.SetCellField(DataLayer.AnnualRange, r);
+        }
+
+        // ----- Pressão ao nível do mar -----
+
+        static readonly FieldInfo PsField = typeof(AtmosphereModel).GetField("_ps0", BindingFlags.NonPublic | BindingFlags.Instance);
+        float[] _slp;   // hPa por célula do clima; null = sem atmosfera
+
+        /// <summary>Pressão no chão lida da placa e reduzida ao nível do mar como em AtmosphereModel.SeaLevelHpa (ar a 2 m e meia queda padrão até o chão).</summary>
+        void RequestPressure(AtmosphereModel atm, AtmosphereCoupler c)
+        {
+            if (!(PsField?.GetValue(atm) is ComputeBuffer buf)) return;
+            int nc = atm.NC;
+            var elev = atm.SurfaceElevM; float g = atm.Gravity, rd = atm.Rd;
+            var t2 = _atmAirT;
+            UnityEngine.Rendering.AsyncGPUReadback.Request(buf, nc * 4, 0, r =>
+            {
+                if (r.hasError || _coupler != c) return;
+                var ps = r.GetData<float>();
+                var slp = new float[nc];
+                for (int i = 0; i < nc; i++)
+                {
+                    float z = Mathf.Max(elev[i], 0f);
+                    float tv = (t2 != null ? t2[i] + 273.15f : 288f) + 0.00325f * z;
+                    slp[i] = ps[i] * Mathf.Exp(g * z / (rd * tv)) / 100f;
+                }
+                _slp = slp;
+                _globe.SetCellField(DataLayer.SeaLevelPressure, slp);
+            });
+        }
+
+        // ----- Chuva -----
+
+        float[] _precipYear;   // mm/ano por célula (soma das médias mensais das zonas); null = sem 12 meses com atmosfera
+        const int RecentDays = 15;
+        double[][] _rpDay;     // chuva acumulada (mm) em cada um dos últimos dias, anel
+        double[] _rpCover;     // dias de atmosfera cobertos em cada posição do anel
+        long _rpDayIndex = long.MinValue;
+        float[] _precipRecent; // mm/dia, média dos dias completos guardados
+        int _precipRecentDays;
+
+        void ResetRecentPrecip()
+        {
+            _rpDay = null; _rpCover = null; _rpDayIndex = long.MinValue; _precipRecent = null; _precipRecentDays = 0;
+            _globe.SetCellField(DataLayer.RecentPrecip, null);
+        }
+
+        /// <summary>
+        /// Chuva da atmosfera (a da última hora simulada, kg/m²/s = mm/s) vezes os dias que o retrato cobre, em dias
+        /// inteiros; a média dos últimos 15 dias completos sai a cada dia novo. Com o tempo muito rápido a hora lida é
+        /// uma amostra de cada quadro (a média de 15 dias continua boa).
+        /// </summary>
+        void AccumulateRecentPrecip(double day, double dd)
+        {
+            var cl = _runner.Climate;
+            var pr = cl.AtmPrecip;
+            bool on = WindLive && cl.AtmosphereFluxes && pr != null && pr.Length == cl.Count;
+            int n = cl.Count;
+            if (_rpDay == null)
+            {
+                _rpDay = new double[RecentDays][]; _rpCover = new double[RecentDays];
+                for (int k = 0; k < RecentDays; k++) _rpDay[k] = new double[n];
+            }
+            long di = (long)Math.Floor(day);
+            if (_rpDayIndex == long.MinValue) _rpDayIndex = di;
+            if (di != _rpDayIndex)
+            {
+                // dias que passaram sem retrato (tempo rápido): a posição do anel é limpa para o dia novo
+                long steps = Math.Min(di - _rpDayIndex, RecentDays);
+                for (long q = 1; q <= steps; q++)
+                {
+                    int slot = (int)(((_rpDayIndex + q) % RecentDays + RecentDays) % RecentDays);
+                    Array.Clear(_rpDay[slot], 0, n); _rpCover[slot] = 0;
+                }
+                _rpDayIndex = di;
+                PublishRecentPrecip(n);
+            }
+            if (!on) return;
+            int cur = (int)((di % RecentDays + RecentDays) % RecentDays);
+            var acc = _rpDay[cur];
+            double sec = dd * 86400.0;
+            for (int i = 0; i < n; i++) acc[i] += Math.Max(0f, pr[i]) * sec;
+            _rpCover[cur] += dd;
+        }
+
+        void PublishRecentPrecip(int n)
+        {
+            double cover = 0; int days = 0;
+            int cur = (int)((_rpDayIndex % RecentDays + RecentDays) % RecentDays);
+            for (int k = 0; k < RecentDays; k++) if (k != cur && _rpCover[k] > 0) { cover += _rpCover[k]; days++; }
+            if (cover < 0.9) { if (_precipRecent != null) { _precipRecent = null; _globe.SetCellField(DataLayer.RecentPrecip, null); } _precipRecentDays = 0; return; }
+            var m = new float[n];
+            for (int k = 0; k < RecentDays; k++)
+            {
+                if (k == cur || _rpCover[k] <= 0) continue;
+                var a = _rpDay[k];
+                for (int i = 0; i < n; i++) m[i] += (float)a[i];
+            }
+            float inv = (float)(1.0 / cover);
+            for (int i = 0; i < n; i++) m[i] *= inv;
+            _precipRecent = m; _precipRecentDays = days;
+            _globe.SetCellField(DataLayer.RecentPrecip, m);
         }
 
         /// <summary>Meses próprios já completos (0 a 12), para a legenda enquanto a amplitude não sai.</summary>

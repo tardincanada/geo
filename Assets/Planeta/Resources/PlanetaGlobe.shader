@@ -211,6 +211,38 @@ Shader "Planeta/Globe"
                 return lerp(c3, c4, s - 3);
             }
 
+            float3 rampPressure(float t)
+            {
+                // baixa = azul e roxo, 1013 hPa = branco, alta = laranja e vermelho
+                float3 c0 = float3(0.35, 0.15, 0.55);
+                float3 c1 = float3(0.20, 0.45, 0.85);
+                float3 c2 = float3(0.95, 0.95, 0.95);
+                float3 c3 = float3(0.98, 0.65, 0.30);
+                float3 c4 = float3(0.75, 0.12, 0.12);
+                float s = saturate(t) * 4.0;
+                if (s < 1) return lerp(c0, c1, s);
+                if (s < 2) return lerp(c1, c2, s - 1);
+                if (s < 3) return lerp(c2, c3, s - 2);
+                return lerp(c3, c4, s - 3);
+            }
+
+            float3 rampPrecip(float t)
+            {
+                // seco = marrom, médio = verde, muito = azul e roxo
+                float3 c0 = float3(0.55, 0.38, 0.20);
+                float3 c1 = float3(0.92, 0.85, 0.55);
+                float3 c2 = float3(0.40, 0.75, 0.35);
+                float3 c3 = float3(0.15, 0.55, 0.80);
+                float3 c4 = float3(0.12, 0.20, 0.65);
+                float3 c5 = float3(0.45, 0.12, 0.55);
+                float s = saturate(t) * 5.0;
+                if (s < 1) return lerp(c0, c1, s);
+                if (s < 2) return lerp(c1, c2, s - 1);
+                if (s < 3) return lerp(c2, c3, s - 2);
+                if (s < 4) return lerp(c3, c4, s - 3);
+                return lerp(c4, c5, s - 4);
+            }
+
             fixed4 frag (v2f i) : SV_Target
             {
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
@@ -249,6 +281,8 @@ Shader "Planeta/Globe"
                 else if (layer == 12 && sim.r >= 0) col = lerp(col, rampWater(sim.r), 0.85);
                 else if (layer == 17 && sim.r >= 0) col = lerp(col, rampWind(sim.r), 0.8);
                 else if (layer == 18 && sim.r >= 0) col = lerp(col, rampRange(sim.r), 0.85);
+                else if (layer == 19 && sim.r >= 0) col = lerp(col, rampPressure(sim.r), 0.85);
+                else if ((layer == 20 || layer == 21) && sim.r >= 0) col = lerp(col, rampPrecip(sim.r), 0.85);
                 else if (layer == 13)
                 {
                     float4 k = tex2D(_KoppenTex, i.uv);   // a = 1 em terra classificada
